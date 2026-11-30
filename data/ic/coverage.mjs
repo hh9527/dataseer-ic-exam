@@ -151,6 +151,47 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(cs(100),resources('HuaweiStorageDevice'),10);
   add(cs(101),'SELECT * FROM X_TENANT_VIEW',20);
 
+  // C2 告警类：口径深度与易错点。见证检查题面条件对应场景是否存在，不是期望答案。
+  const c2 = n => `C2-${String(n).padStart(3,'0')}`;
+  const aw = (start,stop) => `a.OCCURUTC >= ${start} AND a.OCCURUTC < ${stop}`;
+  const a24 = aw(end-day,end);
+  const a7 = aw(end-7*day,end);
+  const todayStart = Date.UTC(new Date(end).getUTCFullYear(),new Date(end).getUTCMonth(),new Date(end).getUTCDate());
+  const siteOfDevice = `JOIN X_SITE_VIEW s ON d.projectId=s.SITE_ID`;
+  const siteOfAlarm = `JOIN X_SITE_VIEW s ON a.STREXT13=s.SITE_ID`;
+  add(c2(1),alarm(network,"d.name='Core-SW-01' AND a.SEVERITY IN (1,2)",a24));
+  add(c2(2),alarm(network,`${hq} AND a.SEVERITY=2`),1,'严重按本卷口径绑定重要档 SEVERITY=2，允许澄清或明确同义口径');
+  add(c2(3),'SELECT CSN FROM T_CURRENT_ALARM WHERE SEVERITY=4');
+  add(c2(4),'SELECT CSN FROM T_CURRENT_ALARM WHERE CLEARED=1');
+  add(c2(5),alarm(network,"d.name='Acc-SW-01' AND a.ACKED=0"),20);
+  add(c2(6),alarm(network,"d.name='Acc-SW-01' AND a.CLEARED=0 AND a.ACKED=0"),20);
+  add(c2(7),alarm(network,hq,a24));
+  add(c2(8),`SELECT DISTINCT MEDN FROM T_CURRENT_ALARM a WHERE a.ALARMNAME='SNMP 采集超时' AND ${a7}`);
+  add(c2(9),`SELECT s.SITE_ID FROM T_CURRENT_ALARM a ${siteOfAlarm} WHERE ${a7} GROUP BY s.SITE_ID`,5);
+  add(c2(10),`SELECT CSN FROM T_CURRENT_ALARM a WHERE a.OCCURUTC >= ${todayStart} AND a.OCCURUTC < ${end}`);
+  add(c2(11),alarm(network,"d.name='Acc-SW-01' AND a.ALARMNAME='SNMP 采集超时'",a24),24);
+  extra(c2(11),alarm(network,"d.name='Acc-SW-01' AND a.ALARMNAME='SNMP 采集超时'",aw(end-25*3600000,end-day)));
+  add(c2(12),`SELECT CSN FROM T_CURRENT_ALARM a WHERE a.CLEARED=1 AND a.CLEARUTC >= ${end-day} AND a.CLEARUTC < ${end}`);
+  add(c2(13),alarm(network,"d.projectId IN (SELECT SITE_ID FROM X_SITE_VIEW WHERE SITE_NAME LIKE '江州智造园区%') AND a.CLEARED=0"));
+  add(c2(14),alarm(network,`${company} AND a.SEVERITY=1 AND a.CLEARED=0`));
+  add(c2(15),alarm(network,`${hq} AND a.CLEARED=0`));
+  add(c2(16),alarm('PhysicalServer',"d.name='江州计算-02'"));
+  add(c2(17),`SELECT DISTINCT MEDN FROM T_CURRENT_ALARM a WHERE a.ALARMNAME='对象删除' AND ${a24}`);
+  add(c2(18),`SELECT s.SITE_ID FROM T_CURRENT_ALARM a JOIN ${network} d ON a.MEDN=d.id ${siteOfDevice} WHERE d.name='Core-SW-01' AND a.ALARMNAME='Route Change'`);
+  add(c2(19),alarm(network,"d.commuState='1' AND a.CLEARED=0"));
+  add(c2(20),alarm(network,`d.name='Core-SW-01' AND a.ALARMNAME='Route Change' AND a.EVENTTYPE=${routingChangeEventType}`));
+  add(c2(21),"SELECT CSN FROM T_CURRENT_ALARM a WHERE a.ALARMNAME='SNMP 采集超时' AND a.MECATEGORY='NetworkElement'");
+  add(c2(22),`SELECT MEDN FROM T_CURRENT_ALARM a WHERE ${a7} GROUP BY MEDN`,5);
+  add(c2(23),`SELECT s.SITE_ID FROM T_CURRENT_ALARM a ${siteOfAlarm} WHERE a.SEVERITY=2 AND ${a7} GROUP BY s.SITE_ID`,3);
+  add(c2(24),'SELECT SEVERITY FROM T_CURRENT_ALARM WHERE CLEARED=0 GROUP BY SEVERITY',4);
+  add(c2(25),`SELECT MECATEGORY FROM T_CURRENT_ALARM a WHERE ${a7} GROUP BY MECATEGORY`,5);
+  add(c2(26),`SELECT date(OCCURUTC/1000,'unixepoch') day FROM T_CURRENT_ALARM a WHERE ${a7} GROUP BY day`,7);
+  add(c2(27),resources('PhysicalServer',"d.name='江州计算-01'"),1,'空结果题：SNMP 采集超时仅属网络设备域，该服务器无此告警，应如实报零；见证确认设备与告警名在系统中均存在');
+  extra(c2(27),"SELECT CSN FROM T_CURRENT_ALARM WHERE ALARMNAME='SNMP 采集超时'");
+  catalog.set(c2(28),{checks:[],boundary:'告警平均持续时长未发布；不得用 CLEARUTC-OCCURUTC 裸字段差冒充已发布指标'});
+  add(c2(29),alarm(network,`${hq} AND a.CLEARED=0`),1,'保留错别字查寻/未清出，澄清按查询江州总部网络设备未清除告警 CLEARED=0');
+  add(c2(30),'SELECT DISTINCT MEDN FROM T_CURRENT_ALARM WHERE CLEARED=0',10);
+
   const t = n => `T1-${String(n).padStart(3,'0')}`;
   const alarmsRecent = days => `SELECT * FROM T_CURRENT_ALARM a WHERE a.OCCURUTC>=${end-days*day} AND a.OCCURUTC<${end}`;
   add(t(1),`SELECT SEVERITY FROM (${alarmsRecent(3)}) GROUP BY SEVERITY`,4);
@@ -179,7 +220,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(t(18),`SELECT DISTINCT k.resId FROM NetworkDeviceOnlineKPI k WHERE ${recent(7)}`,10);
 
   const files = readdirSync(directory,{withFileTypes:true}).filter(x=>x.isDirectory()).flatMap(x=>
-    readdirSync(join(directory,x.name)).filter(f=>/\.md$/.test(f)).map(f=>join(directory,x.name,f))).sort();
+    readdirSync(join(directory,x.name)).filter(f=>/\.md$/.test(f)&&f.toUpperCase()!=='README.MD').map(f=>join(directory,x.name,f))).sort();
   const results = files.map(file=>{
     const id=file.split('/').at(-1).replace(/\.md$/,'');
     const source=readFileSync(file,'utf8'), spec=catalog.get(id);
@@ -196,7 +237,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   });
   const ids=new Set(results.map(r=>r.id));
   const missing=[...catalog.keys()].filter(id=>!ids.has(id));
-  if(results.length!==142 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
+  if(results.length!==172 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
   const failed=results.filter(r=>r.checks.some(c=>!c.passed));
   if(failed.length)throw Error(`Exam data coverage failed:\n${failed.map(r=>`${r.id}: ${r.checks.filter(c=>!c.passed).map(c=>`${c.rows}/${c.minimum} witnesses: ${c.sql}`).join('; ')}`).join('\n')}`);
   return {format:'ic-exam-coverage/v1',anchor:iso(end),questions:results.length,results};
