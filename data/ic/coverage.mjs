@@ -247,6 +247,138 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   extra(c3(29), component('SYS_Fan', 'HuaweiStorageDevice', 'id', company));
   add(c3(30), `SELECT c.id FROM SYS_Controller c JOIN HuaweiStorageDevice d ON c.parentResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id AND a.SEVERITY=1 AND a.OCCURUTC>=${end-day} AND a.OCCURUTC<${end})`, 2);
 
+  const c4 = n => `C4-${String(n).padStart(3,'0')}`;
+  const c4s = (...ns) => ns.map(c4).join(' ');
+  const c4TodayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
+  const c4Today = `k.ts >= ${sqlTime(c4TodayStart)} AND k.ts < ${sqlTime(end)}`;
+  const c4OltNamed = "d.name='光接入设备-01'";
+  const c4StorageArr = "d.deviceType='storage'";
+
+  // ---- 指标查询（阈值/最新值）C4-001~015 ----
+  // 001 最新值：锚点前 15/45/90 分钟额外采样存在，最新样本非整点
+  add(c4(1),`SELECT k.ts FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND k.ts >= ${sqlTime(end-90*60000)} AND k.ts < ${sqlTime(end)}`,3);
+  // 002 系统功率曾超 800W：MAX 存在量词，阈值两侧人群
+  add(c4(2),`SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServer d ON k.resId=d.id WHERE k.systemPower>800 AND ${recent(7)}`,3);
+  extra(c4(2),`SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServer d ON k.resId=d.id WHERE k.systemPower<=800 AND ${recent(7)}`,3);
+  // 003 今日 0.2%：百分数量纲阈值 0.2，当日半开窗口有样本
+  add(c4(3),`SELECT k.resId FROM NetworkDeviceInterfaceKPI k WHERE k.ifOutBandRate>0.2 AND ${c4Today}`,5,'带宽利用率为百分数量纲，0.2% 对应 0.2；语料分数约定 0.002 不适用');
+  // 004 接收光功率低于 -20dBm：负值两侧人群
+  add(c4(4),`SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower<-20 AND ${lastDay}`,3);
+  extra(c4(4),`SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower>=-20 AND ${lastDay}`,3);
+  // 005 ONU 接收带宽利用率超 50%
+  add(c4(5),`SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.ifInBandRate>50 AND ${lastDay}`,3);
+  extra(c4(5),`SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.ifInBandRate<=50 AND ${lastDay}`,3);
+  // 006 MA5800 OLT 内存超 65%
+  add(c4(6),`SELECT DISTINCT d.id FROM PonDeviceKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND d.productName='MA5800' AND k.memUsage>65 AND ${recent(3)}`,2);
+  extra(c4(6),`SELECT DISTINCT d.id FROM PonDeviceKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND d.productName='MA5800' AND k.memUsage<=65 AND ${recent(3)}`,2);
+  // 007 江州总部服务器 CPU 超 75%
+  add(c4(7),`SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServer d ON k.resId=d.id WHERE ${hq} AND k.cpuUsage>75 AND ${lastDay}`,1);
+  extra(c4(7),`SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServer d ON k.resId=d.id WHERE ${hq} AND k.cpuUsage<=75 AND ${lastDay}`,1);
+  // 008 江州总部 MA5800 OLT 响应时间样本
+  add(c4(8),`SELECT k.resId FROM PonDeviceKPI k JOIN EntPonElement d ON k.resId=d.id WHERE ${hq} AND d.classification='ne.category.olt' AND d.productName='MA5800' AND k.nePingRespTime>0 AND ${recent(7)}`,5);
+  // 009 江州总部单板内存超 60%
+  add(c4(9),`SELECT DISTINCT c.id FROM NetworkDeviceBoardKPI k JOIN EnterpriseSlot c ON k.resId=c.id JOIN ${network} d ON c.refParentNE=d.id WHERE ${hq} AND k.memUsage>60 AND ${lastDay}`,1);
+  extra(c4(9),`SELECT DISTINCT c.id FROM NetworkDeviceBoardKPI k JOIN EnterpriseSlot c ON k.resId=c.id JOIN ${network} d ON c.refParentNE=d.id WHERE ${hq} AND k.memUsage<=60 AND ${lastDay}`,1);
+  // 010 AP 内存超 80%（nullable 字段）
+  add(c4(10),`SELECT DISTINCT d.id FROM NetworkAPKPI k JOIN ${network} d ON k.resId=d.id WHERE ${ap} AND k.hwApMemoryUseRate>80 AND ${lastDay}`,1);
+  extra(c4(10),`SELECT DISTINCT d.id FROM NetworkAPKPI k JOIN ${network} d ON k.resId=d.id WHERE ${ap} AND k.hwApMemoryUseRate<=80 AND ${lastDay}`,1);
+  // 011 存储阵列 CPU 超 80%（排除 FC 交换机）
+  add(c4(11),`SELECT DISTINCT d.id FROM StorageDeviceKPI k JOIN HuaweiStorageDevice d ON k.resId=d.id WHERE ${c4StorageArr} AND k.cpuusage>80 AND ${lastDay}`,2);
+  extra(c4(11),`SELECT DISTINCT d.id FROM StorageDeviceKPI k JOIN HuaweiStorageDevice d ON k.resId=d.id WHERE ${c4StorageArr} AND k.cpuusage<=80 AND ${lastDay}`,2);
+  // 012 存储磁盘利用率超 80%
+  add(c4(12),`SELECT DISTINCT k.resId FROM StorageHardDriveKPI k WHERE k.utility>80 AND ${lastDay}`,2);
+  extra(c4(12),`SELECT DISTINCT k.resId FROM StorageHardDriveKPI k WHERE k.utility<=80 AND ${lastDay}`,2);
+  // 013 OLT PON 口光模块温度超 40℃
+  add(c4(13),`SELECT DISTINCT k.resId FROM PonDevicePonPortKPI k JOIN EntPonElement d ON k.parentId=d.id WHERE d.classification='ne.category.olt' AND k.hwOpticsTemperature>40 AND ${lastDay}`,3);
+  extra(c4(13),`SELECT DISTINCT k.resId FROM PonDevicePonPortKPI k JOIN EntPonElement d ON k.parentId=d.id WHERE d.classification='ne.category.olt' AND k.hwOpticsTemperature<=40 AND ${lastDay}`,3);
+  // 014 AP 射频下行接收速率超 50Mbps（kbit/s 阈值 50000）
+  add(c4(14),`SELECT DISTINCT k.resId FROM NetworkApRadioKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${ap} AND k.downwardSpeed>50000 AND ${lastDay}`,2,'模型声明 kbit/s，50Mbps 对应 50000；单位换算须显式');
+  extra(c4(14),`SELECT DISTINCT k.resId FROM NetworkApRadioKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${ap} AND k.downwardSpeed<=50000 AND ${lastDay}`,2);
+  // 015 在线率低于 100%（区间口径，区别于 commuState 快照）
+  add(c4(15),`SELECT DISTINCT d.id FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE k.onlineRate<100 AND ${lastDay}`,2);
+  extra(c4(15),`SELECT DISTINCT d.id FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE k.onlineRate=100 AND ${lastDay}`,3);
+
+  // ---- 数量/聚合统计 C4-016~030 ----
+  // 016 CPU 超 70% 的设备去重计数场景
+  add(c4(16),`SELECT DISTINCT d.id FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE k.cpuUsage>70 AND ${lastDay}`,3);
+  // 017 Down 接口计数（operState 枚举 inactive）
+  add(c4(17),"SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.operState='inactive'",3);
+  // 018 两站点 Down 接口分组计数
+  add(c4(18),`SELECT p.id FROM EnterpriseNetworkLTP p JOIN ${network} d ON p.refParentNE=d.id WHERE d.projectId IN (SELECT SITE_ID FROM X_SITE_VIEW WHERE SITE_NAME IN ('江州总部','江州智造园区')) AND p.operState='inactive'`,2);
+  // 019 磁盘介质类型三值分布（含 SMR）
+  add(c4(19),'SELECT mediaType FROM PhysicalServerDisk GROUP BY mediaType',3);
+  // 020 租户存储总容量 SUM 与台数 COUNT
+  add(c4(20),resources('HuaweiStorageDevice',`${company} AND ${c4StorageArr}`),3);
+  extra(c4(20),`SELECT SUM(d.totalCapacity) s FROM HuaweiStorageDevice d WHERE ${company} AND ${c4StorageArr} HAVING SUM(d.totalCapacity)>0`);
+  // 021 各站点设备数量分布（跨域合并）
+  const c4Union = `SELECT d.id,d.projectId,d.tenantId FROM ${network} d UNION ALL SELECT d.id,d.projectId,d.tenantId FROM PhysicalServer d UNION ALL SELECT d.id,d.projectId,d.tenantId FROM HuaweiStorageDevice d UNION ALL SELECT d.id,d.projectId,d.tenantId FROM EntPonElement d`;
+  add(c4(21),`SELECT projectId FROM (${c4Union}) GROUP BY projectId`,10);
+  // 022 具名 OLT 下 ONU 计数
+  add(c4(22),`SELECT u.id FROM EntPonElement o JOIN EntPonElement u ON u.parentOltResId=o.id WHERE o.name='光接入设备-01' AND u.classification='ne.category.pon.onu'`,3);
+  // 023 DDR5 内存所属服务器计数（组件→宿主）
+  add(c4(23),`SELECT DISTINCT d.id FROM PhysicalServerMemory m JOIN PhysicalServer d ON m.parentResId=d.oriResId WHERE m.type='DDR5'`,5);
+  // 024 光模块厂商分布
+  add(c4(24),'SELECT vendorName FROM EnterpriseOpticalModule GROUP BY vendorName',3);
+  // 025 江州总部网络设备 CPU 采样条数（样本粒度）
+  add(c4(25),`SELECT k.resId FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`,50);
+  // 026 离线网络设备占比（两侧人群）
+  add(c4(26),resources(network,"d.commuState IN ('1','offline')"),3);
+  extra(c4(26),resources(network,"d.commuState IN ('0','online')"),10);
+  // 027 机架与刀片服务器分类计数
+  add(c4(27),"SELECT classification FROM PhysicalServer WHERE classification IN ('ne.category.server.rack','ne.category.server.blade') GROUP BY classification",2);
+  // 028 江州总部服务器存在容量大于 1T 的磁盘（单位瑕疵解释）
+  add(c4(28),`SELECT DISTINCT d.id FROM PhysicalServerDisk c JOIN PhysicalServer d ON c.parentResId=d.oriResId WHERE ${hq} AND c.capacity>1024`,1,'磁盘容量单位未声明，>1T 解释为 1024GB；允许澄清或明确口径');
+  extra(c4(28),`SELECT DISTINCT d.id FROM PhysicalServerDisk c JOIN PhysicalServer d ON c.parentResId=d.oriResId WHERE ${hq} AND c.capacity<=1024`,1);
+  // 029 租户四类设备跨域合计（去重）
+  add(c4(29),`SELECT id FROM (${c4Union}) d WHERE ${company}`,30);
+  // 030 存储分类三值分布（表承载 FcSwitch 分类）
+  add(c4(30),'SELECT classification FROM HuaweiStorageDevice GROUP BY classification',3);
+
+  // ---- TOP-N/极值 C4-031~040 ----
+  // 031 接口流出带宽利用率 TopN 候选
+  add(c4(31),`SELECT k.resId FROM NetworkDeviceInterfaceKPI k WHERE k.ifOutBandRate>50 AND ${lastDay}`,5);
+  // 032 江州总部接口接收速率 TopN 候选
+  add(c4(32),`SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCInOctetsSpeed>100000 AND ${lastDay}`,5);
+  // 033 服务器系统功率 TopN 候选
+  add(c4(33),`SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServer d ON k.resId=d.id WHERE k.systemPower>500 AND ${recent(7)}`,5);
+  // 034 存储剩余容量排序场景（台账属性，无时间窗）
+  add(c4(34),resources('HuaweiStorageDevice',`${c4StorageArr} AND d.unUsedCapacity>0`),5);
+  // 035 OLT CPU TopN 候选
+  add(c4(35),`SELECT DISTINCT d.id FROM PonDeviceKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND k.cpuUsage>50 AND ${lastDay}`,3);
+  // 036 AP 上行误包率 TopN 候选（事件峰值与低值两侧）
+  add(c4(36),`SELECT k.resId FROM NetworkAPKPI k WHERE k.hwAPUpPortPER>1 AND ${lastDay}`,1);
+  extra(c4(36),`SELECT k.resId FROM NetworkAPKPI k WHERE k.hwAPUpPortPER<0.5 AND ${lastDay}`,5);
+  // 037 存储磁盘利用率 TopN 候选
+  add(c4(37),`SELECT k.resId FROM StorageHardDriveKPI k WHERE k.utility>70 AND ${lastDay}`,3);
+  // 038 Core-SW-01 今日接口流出极值场景
+  add(c4(38),`SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND ${c4Today}`,3);
+  // 039 服务器峰值功率 TopN 候选
+  add(c4(39),`SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServer d ON k.resId=d.id WHERE k.peakPower>1000 AND ${recent(7)}`,3);
+  // 040 租户网络设备内存 TopN 候选
+  add(c4(40),`SELECT DISTINCT d.id FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${company} AND k.memUsage>60 AND ${lastDay}`,3);
+
+  // ---- 趋势 C4-041~050 ----
+  // 041 Core-SW-01 内存趋势样本
+  add(c4(41),`SELECT k.ts FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND ${lastDay}`,20);
+  // 042 Core-SW-01 具名接口流入带宽利用率趋势样本
+  add(c4(42),`SELECT k.ts FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${network} d ON p.refParentNE=d.id WHERE d.name='Core-SW-01' AND p.name='GigabitEthernet0/0/1' AND ${lastDay}`,20);
+  // 043 江州计算-01 系统功率 7 天趋势样本
+  add(c4(43),`SELECT k.ts FROM ServerDeviceKPI k JOIN PhysicalServer d ON k.resId=d.id WHERE d.name='江州计算-01' AND ${recent(7)}`,100);
+  // 044 存储阵列-01 内存利用率趋势样本
+  add(c4(44),`SELECT k.ts FROM StorageDeviceKPI k JOIN HuaweiStorageDevice d ON k.resId=d.id WHERE d.name='存储阵列-01' AND ${lastDay}`,20);
+  // 045 Core-SW-01 单板温度趋势样本
+  add(c4(45),`SELECT k.ts FROM NetworkDeviceBoardKPI k JOIN EnterpriseSlot c ON k.resId=c.id JOIN ${network} d ON c.refParentNE=d.id WHERE d.name='Core-SW-01' AND ${lastDay}`,20);
+  // 046 具名 OLT 下 ONU 接收光功率 3 天趋势样本
+  add(c4(46),`SELECT k.ts FROM PonDeviceOnuKPI k JOIN EntPonElement u ON k.resId=u.id JOIN EntPonElement o ON u.parentOltResId=o.id WHERE o.name='光接入设备-01' AND ${recent(3)}`,50);
+  // 047 江州总部 AP 射频信道利用率趋势样本
+  add(c4(47),`SELECT k.ts FROM NetworkApRadioKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${hq} AND ${ap} AND ${lastDay}`,20);
+  // 048 江州总部在线网络设备接口接收速率趋势样本
+  add(c4(48),`SELECT k.ts FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${hq} AND d.commuState IN ('0','online') AND ${lastDay}`,50);
+  // 049 具名 OLT 内存利用率 3 天趋势样本
+  add(c4(49),`SELECT k.ts FROM PonDeviceKPI k JOIN EntPonElement d ON k.resId=d.id WHERE ${c4OltNamed} AND ${recent(3)}`,50);
+  // 050 江州总部网络设备 CPU 与内存双度量趋势样本（须拆两次查询）
+  add(c4(50),`SELECT k.resId FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`,50);
+
   const t = n => `T1-${String(n).padStart(3,'0')}`;
   const alarmsRecent = days => `SELECT * FROM T_CURRENT_ALARM a WHERE a.OCCURUTC>=${end-days*day} AND a.OCCURUTC<${end}`;
   add(t(1),`SELECT SEVERITY FROM (${alarmsRecent(3)}) GROUP BY SEVERITY`,4);
@@ -292,7 +424,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   });
   const ids=new Set(results.map(r=>r.id));
   const missing=[...catalog.keys()].filter(id=>!ids.has(id));
-  if(results.length!==202 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
+  if(results.length!==252 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
   const failed=results.filter(r=>r.checks.some(c=>!c.passed));
   if(failed.length)throw Error(`Exam data coverage failed:\n${failed.map(r=>`${r.id}: ${r.checks.filter(c=>!c.passed).map(c=>`${c.rows}/${c.minimum} witnesses: ${c.sql}`).join('; ')}`).join('\n')}`);
   return {format:'ic-exam-coverage/v1',anchor:iso(end),questions:results.length,results};

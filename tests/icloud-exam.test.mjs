@@ -9,9 +9,10 @@ assert(database && questions && anchor,'Usage: node scripts/tests/icloud-exam.te
 const db=new DatabaseSync(database);
 try {
   const report=checkExamCoverage(db,questions,{anchor});
-  assert.equal(report.questions,202);
+  assert.equal(report.questions,252);
   assert.equal(report.results.find(q=>q.id==='A2-004').status,'requires-interpretation');
   assert.match(report.results.find(q=>q.id==='A2-004').task,/30MB/);
+  assert.equal(report.results.find(q=>q.id==='C4-028').status,'requires-interpretation');
   for(const [question,sql]of [
     ['A1-001',"UPDATE HuaweiStorageDevice SET version='nonmatching' WHERE subClassName='EnterpriseStorage'"],
     ['B3-004',"UPDATE EntNetworkElement SET sn='different' WHERE sn='121516516546'"],
@@ -28,6 +29,10 @@ try {
     ['C3-027',"UPDATE SYS_StorageDisk SET totalCapacity='placeholder'"],
     ['C3-030',`UPDATE T_CURRENT_ALARM SET SEVERITY=3 WHERE SEVERITY=1 AND MEDN IN (SELECT id FROM HuaweiStorageDevice) AND OCCURUTC>=${Date.parse(anchor)-86400000} AND OCCURUTC<${Date.parse(anchor)}`],
     ['C3-015',"UPDATE NetworkDeviceInterfaceKPI SET ifInBandRate=0"],
+    ['C4-001',`DELETE FROM NetworkDeviceKPI WHERE resId=(SELECT id FROM EntNetworkElement WHERE name='Core-SW-01') AND ts>='${new Date(Date.parse(anchor)-90*60000).toISOString()}'`],
+    ['C4-019',"UPDATE PhysicalServerDisk SET mediaType='HDD'"],
+    ['C4-004',"UPDATE PonDeviceOnuKPI SET onuHwOpticsRxPower=-10"],
+    ['C4-022',"UPDATE EntPonElement SET parentOltResId='' WHERE parentOltResId=(SELECT id FROM EntPonElement WHERE name='光接入设备-01')"],
   ]) {
     db.exec('SAVEPOINT coverage_counterexample');
     try {
@@ -35,5 +40,5 @@ try {
       assert.throws(()=>checkExamCoverage(db,questions,{anchor}),e=>e.message.includes(question),question);
     } finally {db.exec('ROLLBACK TO coverage_counterexample; RELEASE coverage_counterexample');}
   }
-  console.log('Passed: 202 question contracts, preserved ambiguous task, fifteen missing-scenario counterexamples');
+  console.log('Passed: 252 question contracts, preserved ambiguous task, nineteen missing-scenario counterexamples');
 } finally {db.close();}
