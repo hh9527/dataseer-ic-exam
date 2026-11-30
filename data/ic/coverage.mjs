@@ -192,6 +192,61 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(c2(29),alarm(network,`${hq} AND a.CLEARED=0`),1,'保留错别字查寻/未清出，澄清按查询江州总部网络设备未清除告警 CLEARED=0');
   add(c2(30),'SELECT DISTINCT MEDN FROM T_CURRENT_ALARM WHERE CLEARED=0',10);
 
+
+  const c3 = n => `C3-${String(n).padStart(3, '0')}`;
+
+  // 子部件清单/状态（12）
+  add(c3(1), component('PhysicalServerDisk', 'PhysicalServer', 'oriResId', company));
+  extra(c3(1), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', company));
+  add(c3(2), component('PhysicalServerDisk', 'PhysicalServer', 'oriResId', hq));
+  extra(c3(2), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', hq));
+  add(c3(3), `SELECT c.role FROM SYS_Controller c JOIN HuaweiStorageDevice d ON c.parentResId=d.id WHERE ${company} GROUP BY c.role`, 3);
+  add(c3(4), component('SYS_BackupPower', 'HuaweiStorageDevice', 'id', `${company} AND c.healthStatus IN ('2','3','12')`));
+  add(c3(5), component('PhysicalServerDisk', 'PhysicalServer', 'oriResId', `${company} AND c.mediaType IN ('HDD','SMR')`));
+  extra(c3(5), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', `${company} AND c.diskType IN ('NL_SAS','sas_disk','sata_disk')`));
+  extra(c3(5), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', `${company} AND c.diskType IN ('m2_disk','ssd_disk','ssd_card')`));
+  add(c3(6), 'SELECT DISTINCT d.id FROM PhysicalServerDisk c JOIN PhysicalServer d ON c.parentResId=d.oriResId WHERE c.healthStatus!=0', 2);
+  add(c3(7), component('PhysicalServerMemory', 'PhysicalServer', 'oriResId', hq), 4);
+  add(c3(8), resources('PhysicalServerProcessor', 'd.frequency=-1'));
+  extra(c3(8), resources('PhysicalServerProcessor', 'd.frequency IS NULL'));
+  add(c3(9), component('PhysicalServerPSU', 'PhysicalServer', 'oriResId', company));
+  extra(c3(9), component('SYS_PowerSupply', 'HuaweiStorageDevice', 'id', company));
+  add(c3(10), component('SYS_Fan', 'HuaweiStorageDevice', 'id', `${company} AND c.type='定速风扇'`));
+  extra(c3(10), component('SYS_Fan', 'HuaweiStorageDevice', 'id', `${company} AND c.type='定速风扇' AND c.runningStatus='1'`));
+  add(c3(11), `SELECT DISTINCT d.id FROM EnterpriseOpticalModule c JOIN ${network} d ON c.neResId=d.id WHERE c.vendorName='华为'`, 2);
+  add(c3(12), `SELECT c.id FROM EnterpriseSlot c JOIN ${network} d ON c.refParentNE=d.id JOIN EnterpriseFrame f ON c.frameNativeId=f.frameDn WHERE d.name='Core-SW-01'`);
+
+  // 子部件指标（8）
+  add(c3(13), `SELECT DISTINCT substr(k.ts,1,10) FROM NetworkDeviceBoardKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${hq} AND ${recent(7)}`, 7);
+  add(c3(14), `SELECT DISTINCT k.resId FROM NetworkDeviceBoardKPI k WHERE k.hwEntityTemperature>45 AND ${recent(3)}`);
+  add(c3(15), `SELECT DISTINCT k.resId FROM NetworkDeviceInterfaceKPI k WHERE k.ifInBandRate>0.2 AND ${lastDay}`, 10, '保留 0.2% 量纲瑕疵：ifInBandRate 为百分数，阈值 0.2 而非 0.002；允许澄清或明确口径');
+  add(c3(16), `SELECT k.ts FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP l ON k.resId=l.id JOIN ${network} d ON l.refParentNE=d.id WHERE d.name='Core-SW-01' AND l.name='GigabitEthernet0/0/1' AND ${recent(7)}`, 24);
+  add(c3(17), `SELECT k.resId FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND ${lastDay} GROUP BY k.resId HAVING AVG(k.onuHwOpticsRxPower)<-20`, 3);
+  add(c3(18), `SELECT DISTINCT k.parentId FROM PonDevicePonPortKPI k WHERE k.hwOpticsTemperature>20 AND ${recent(3)}`, 1, '保留错别字「查寻」，按查询处理；双源 PON 口与 ONU 光模块温度');
+  extra(c3(18), `SELECT DISTINCT k.resId FROM PonDeviceOnuKPI k WHERE k.onuhwOpticsTemperature>20 AND ${recent(3)}`);
+  add(c3(19), `SELECT DISTINCT k.resId FROM StorageHardDriveKPI k WHERE ${recent(3)}`, 5);
+  add(c3(20), `SELECT DISTINCT k.resId FROM NetworkApRadioKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${hq} AND ${ap} AND ${lastDay}`, 2);
+
+  // 链路关系（6）
+  add(c3(21), 'SELECT x FROM (SELECT aNeResId x FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3,4) UNION SELECT zNeResId FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3,4))', 4);
+  const linkDeviceFamilies = '(SELECT id,projectId FROM EntNetworkElement UNION ALL SELECT id,projectId FROM PhysicalServer UNION ALL SELECT id,projectId FROM HuaweiStorageDevice UNION ALL SELECT id,projectId FROM EntPonElement UNION ALL SELECT id,projectId FROM FCSwitchDevice)';
+  add(c3(22), `SELECT DISTINCT s.SITE_NAME FROM (SELECT aNeResId x FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3,4) UNION SELECT zNeResId FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3,4)) e JOIN ${linkDeviceFamilies} d ON e.x=d.id JOIN X_SITE_VIEW s ON d.projectId=s.SITE_ID`, 2);
+  add(c3(23), `SELECT l.id FROM EnterprisePhysicalLink l JOIN EnterpriseNetworkLTP p ON p.id=l.aPortDn OR p.id=l.zPortDn JOIN ${network} d ON p.refParentNE=d.id WHERE d.name='Core-SW-01' AND p.name='GigabitEthernet0/0/1'`);
+  add(c3(24), resources('EnterprisePhysicalLink', company), 5);
+  extra(c3(24), resources('EnterprisePhysicalLink', `${company} AND d.linkStatus IN (2,3)`));
+  add(c3(25), `SELECT l.id FROM EnterprisePhysicalLink l JOIN PhysicalServer d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company}`);
+  add(c3(26), `SELECT l.id FROM EnterprisePhysicalLink l JOIN ${linkDeviceFamilies} a ON l.aNeResId=a.id JOIN ${linkDeviceFamilies} z ON l.zNeResId=z.id`, 3, '跨站点链路为零命中：当前场景两端同站点；见证证明两端可回关联，须如实报空');
+
+  // 跨源/多步（4）
+  add(c3(27), `SELECT c.id FROM PhysicalServerDisk c JOIN PhysicalServer d ON c.parentResId=d.oriResId WHERE c.capacity IN (SELECT capacity FROM PhysicalServerDisk WHERE parentResId=(SELECT oriResId FROM PhysicalServer WHERE name='江州计算-01')) AND d.name!='江州计算-01'`);
+  extra(c3(27), `SELECT c.id FROM SYS_StorageDisk c WHERE CAST(c.totalCapacity AS INTEGER) IN (SELECT capacity FROM PhysicalServerDisk WHERE parentResId=(SELECT oriResId FROM PhysicalServer WHERE name='江州计算-01'))`);
+  add(c3(28), component('PhysicalServerDisk', 'PhysicalServer', 'oriResId', `${hq} AND c.capacity>1024`), 1, '保留容量量纲瑕疵：按 GB 解释 1T=1024GB 命中，按 MB 解释零命中；允许澄清或明确口径');
+  add(c3(29), component('PhysicalServerDisk', 'PhysicalServer', 'oriResId', company));
+  extra(c3(29), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', company));
+  extra(c3(29), component('PhysicalServerPSU', 'PhysicalServer', 'oriResId', company));
+  extra(c3(29), component('SYS_Fan', 'HuaweiStorageDevice', 'id', company));
+  add(c3(30), `SELECT c.id FROM SYS_Controller c JOIN HuaweiStorageDevice d ON c.parentResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id AND a.SEVERITY=1 AND a.OCCURUTC>=${end-day} AND a.OCCURUTC<${end})`, 2);
+
   const t = n => `T1-${String(n).padStart(3,'0')}`;
   const alarmsRecent = days => `SELECT * FROM T_CURRENT_ALARM a WHERE a.OCCURUTC>=${end-days*day} AND a.OCCURUTC<${end}`;
   add(t(1),`SELECT SEVERITY FROM (${alarmsRecent(3)}) GROUP BY SEVERITY`,4);
@@ -237,7 +292,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   });
   const ids=new Set(results.map(r=>r.id));
   const missing=[...catalog.keys()].filter(id=>!ids.has(id));
-  if(results.length!==172 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
+  if(results.length!==202 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
   const failed=results.filter(r=>r.checks.some(c=>!c.passed));
   if(failed.length)throw Error(`Exam data coverage failed:\n${failed.map(r=>`${r.id}: ${r.checks.filter(c=>!c.passed).map(c=>`${c.rows}/${c.minimum} witnesses: ${c.sql}`).join('; ')}`).join('\n')}`);
   return {format:'ic-exam-coverage/v1',anchor:iso(end),questions:results.length,results};
