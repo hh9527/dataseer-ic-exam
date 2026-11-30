@@ -45,6 +45,8 @@ const tableCategories = {
   PhysicalServerDisk: {capacity: [960, 1920, 3840]},
   SYS_Fan: {type: ['调速风扇', '定速风扇']},
   SYS_Controller: {cpuCount: [2, 4], memorySize: [64, 128, 256]},
+  // 存储盘标称容量数值化（MB 文本），与服务器盘 capacity 同量纲，支撑跨源容量等值匹配（C3-027）
+  SYS_StorageDisk: {totalCapacity: [960, 1920, 3840]},
 };
 
 // Organizations use a mix of city, province and unprefixed names.

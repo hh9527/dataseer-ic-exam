@@ -77,6 +77,9 @@ export function finishExamAssets(rows,s){
  Object.assign(psus[2], {parentResId:s.servers[0].oriResId, tenantId:s.servers[0].tenantId, projectId:s.servers[0].projectId, unifiedHealthStatus:8});
  Object.assign(psus[3], {parentResId:s.servers[2].oriResId, tenantId:s.servers[2].tenantId, projectId:s.servers[2].projectId, unifiedHealthStatus:3});
  const disks = rows.get('PhysicalServerDisk');
+ const referenceDisk = disks.find(disk => disk.parentResId === s.servers[0].oriResId);
+ const storageDisk = rows.get('SYS_StorageDisk').find(disk => disk.parentResId === s.flash[0].id);
+ storageDisk.totalCapacity = String(referenceDisk.capacity);
  disks[0].unifiedHealthStatus = 0;
  disks[1].unifiedHealthStatus = null;
  const terminals=rows.get('EntTerminalElement');
@@ -103,6 +106,14 @@ export function finishExamAssets(rows,s){
   link(row, source, target, row.linkStatus);
  }
  link(links[0],s.core,s.access,2);link(links[1],s.core,s.ipSwitch,0);link(links[2],s.controller,s.core,2);
+ const server = s.servers.find(row => row.tenantId === s.core.tenantId);
+ const serverPort = rows.get('PhysicalServerPort').find(port => port.parentResId === server.oriResId);
+ const serverLink = links[3];
+ link(serverLink, s.core, s.access, 0);
+ Object.assign(serverLink, {
+  zNeResId: server.id, zNeName: server.name, zNeIp: server.ipAddress,
+  zPortDn: serverPort.id, zPortName: serverPort.name, zPortAlias: '', zPortIp: '',
+ });
 }
 export function appendExamAlarms(alarms,rows,s,alarmProfile){
  const add=(family,owner,name,time,{severity=2,acked=1,cleared=0,serial=false}={})=>{
