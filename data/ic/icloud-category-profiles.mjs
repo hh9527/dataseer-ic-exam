@@ -16,7 +16,7 @@ function vendors(table) {
   if (/OpticalModule/.test(table)) return ['华为', '中际旭创', '光迅科技'];
   if (/FCSwitch/.test(table)) return ['博科', '思科'];
   if (/Storage|^SYS_/.test(table)) return ['华为', '联想', 'HPE'];
-  if (/PhysicalServer/.test(table)) return ['华为', '戴尔', '浪潮'];
+  if (/PhysicalServerView/.test(table)) return ['华为', '戴尔', '浪潮'];
   if (table === 'EntTerminalElement') return ['联想', '戴尔', '惠普', '苹果'];
   return ['华为', '新华三', '锐捷', '思科'];
 }
@@ -70,7 +70,7 @@ export function tenantPresentation(index) {
 }
 
 export function categoryValue(table, column, index, seed) {
-  if (table === 'X_TENANT_VIEW') {
+  if (table === 'V_TENANT') {
     const tenant = tenantPresentation(index);
     if (column === 'TENANT_NAME') return tenant.name;
     if (column === 'INDUSTRY') return tenant.industry;

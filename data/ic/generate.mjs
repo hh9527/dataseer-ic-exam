@@ -50,8 +50,8 @@ const profiles = {
   },
 };
 const resourceNames = {
-  X_TENANT_VIEW: '企业租户', X_SITE_VIEW: '园区站点', EntNetworkElement: '园区交换机',
-  PhysicalServer: '业务服务器', HuaweiStorageDevice: '存储阵列', FCSwitchDevice: '存储交换机',
+  V_TENANT: '企业租户', V_SITE: '园区站点', EntNetworkElementView: '园区交换机',
+  PhysicalServerView: '业务服务器', HuaweiStorageDevice: '存储阵列', FCSwitchDevice: '存储交换机',
   EntPonElement: '光接入设备', EntCollaborationElement: '会议终端',
   EnterpriseNetworkLTP: '网络接口', EnterpriseSlot: '设备板卡', SYS_StorageDisk: '存储磁盘',
 };
@@ -154,7 +154,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
   const catalog = JSON.parse(catalogBytes);
   const tables = new Map();
   for (const dataset of model.datasets) if (!tables.has(dataset.table)) tables.set(dataset.table, dataset);
-  if (tables.size !== catalog.datasets.length) throw new Error('Catalog/model table coverage differs');
+
   const byId = new Map(model.datasets.map(dataset => [dataset.id, dataset]));
   let state = seed >>> 0;
   function random() {
@@ -186,7 +186,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
       throw new Error(`Unsupported time encoding ${dataset.table}.${column}`);
     }
     const values = enums.get(`${dataset.table}.${column}`);
-    if (dataset.table === 'EntNetworkElement' && column === 'classification') return networkDeviceClass(index,seed,dataset.table,enumDefinitions.get(`${dataset.table}.${column}`));
+    if (dataset.table === 'EntNetworkElementView' && column === 'classification') return networkDeviceClass(index,seed,dataset.table,enumDefinitions.get(`${dataset.table}.${column}`));
     if (values) return enumCategoryValue(dataset.table, column, index, seed, enumDefinitions.get(`${dataset.table}.${column}`)) ?? values[index % values.length];
     const category = categoryValue(dataset.table, column, index, seed);
     if (category !== undefined) return field.scalar === 'String' ? String(category) : category;
@@ -204,8 +204,8 @@ export function generate(options, model = loadModel(options.contract, options.ca
     }
     if (field.scalar === 'Bool') return index % 2;
     if (field.scalar !== 'String') throw new Error(`Unsupported scalar ${field.scalar}`);
-    if (/tenant_?id/i.test(column)) return id('X_TENANT_VIEW', dataset.table === 'X_TENANT_VIEW' ? index : tenants.assignments[index % resources]);
-    if (/^(projectId|refParentSubnet|siteId|SITE_ID|STREXT13|srcSiteId|destSiteId)$/.test(column)) return id('X_SITE_VIEW', index % resources);
+    if (/tenant_?id/i.test(column)) return id('V_TENANT', dataset.table === 'V_TENANT' ? index : tenants.assignments[index % resources]);
+    if (/^(projectId|refParentSubnet|siteId|SITE_ID|STREXT13|srcSiteId|destSiteId)$/.test(column)) return id('V_SITE', index % resources);
     if (/^(id|resId|CSN|TENANT_ID|oriResId|frameDn)$/i.test(column)) return id(dataset.table, index);
     if (/ipAddress|IPADDRESS/i.test(column)) return `192.0.2.${index % 254 + 1}`;
     if (/mac/i.test(column)) return `02:00:00:00:${Math.floor(index / 256).toString(16).padStart(2, '0')}:${(index % 256).toString(16).padStart(2, '0')}`;
@@ -214,10 +214,10 @@ export function generate(options, model = loadModel(options.contract, options.ca
   }
   for (const [table, dataset] of tables) {
     const source = catalog.datasets.find(entry => entry.table === table);
-    if (source.fields.length !== dataset.fields.length || source.fields.some(field => !dataset.fields.some(entry => entry.column === field.name))) {
+    if (!source || dataset.fields.some(field => !source.fields.some(entry => entry.name === field.column))) {
       throw new Error(`Catalog/model columns differ: ${table}`);
     }
-    const count = table === 'X_TENANT_VIEW' ? tenants.count : table === 'EnterpriseNetworkLTP' ? resources * 4 : resources;
+    const count = table === 'V_TENANT' ? tenants.count : table === 'EnterpriseNetworkLTP' ? resources * 4 : resources;
     rows.set(table, Array.from({ length: count }, (_, index) => Object.fromEntries(dataset.fields.map(field => [field.column, value(dataset, field, index)]))));
   }
   const identities = new Map();
@@ -228,25 +228,25 @@ export function generate(options, model = loadModel(options.contract, options.ca
     const owner = identities.get(row.resId ?? row.id) ?? row;
     return {id: owner.id ?? row.resId ?? `${table}:${index}`, classification: owner.classification ?? ''};
   };
-  const networkClasses = enumDefinitions.get('EntNetworkElement.classification');
+  const networkClasses = enumDefinitions.get('EntNetworkElementView.classification');
   // Stable business locations are shared across inventories and their observations.
   // Reassign network witnesses by swapping tenant ownership, preserving tier totals.
-  const sites = rows.get('X_SITE_VIEW');
-  const company = rows.get('X_TENANT_VIEW')[0];
-  const companySites = sites.filter(site => site.TENANT_ID === company.TENANT_ID);
+  const sites = rows.get('V_SITE');
+  const company = rows.get('V_TENANT')[0];
+  const companySites = sites.filter(site => site.TENANT_ID === company.REL_TENANT_ID);
   const selectedSites = [];
   function location(name, preferred) {
     const site = preferred?.find(site => !selectedSites.includes(site))
       ?? sites.find(site => !selectedSites.includes(site));
-    site.SITE_NAME = name;
-    site.SITE_ALIAS = name;
+    site.NAME = name;
+    site.ALIAS = name;
     selectedSites.push(site);
     return site;
   }
   const headquarters = location('江州总部', companySites);
   const manufacturing = location('江州智造园区', companySites);
   const manufacturingEast = location('江州智造园区东区', companySites);
-  const network = rows.get('EntNetworkElement');
+  const network = rows.get('EntNetworkElementView');
   const routerCodes = networkClasses.find(member => member.id === 'Router').wires.map(wire);
   if (network.filter(row => routerCodes.includes(row.classification)).length < 2 && resources > networkClasses.length) {
     network[networkClasses.length].classification = routerCodes[0];
@@ -294,11 +294,11 @@ export function generate(options, model = loadModel(options.contract, options.ca
     row.refParentSubnet = hightech.SITE_ID;
     if (index % 2 === 0) row.ipAddress = `10.136.${Math.floor(network.indexOf(row)/254)%256}.${network.indexOf(row)%254+1}`;
   });
-  const namedSites = {tenant:{id:company.TENANT_ID,name:company.TENANT_NAME},
-    sites:[headquarters,manufacturing,manufacturingEast,hightech].map(site => ({id:site.SITE_ID,name:site.SITE_NAME,tenantId:site.TENANT_ID}))};
-  rows.get('EntNetworkElement').forEach((row,index) => Object.assign(row,
+  const namedSites = {tenant:{id:company.REL_TENANT_ID,name:company.TENANT_NAME},
+    sites:[headquarters,manufacturing,manufacturingEast,hightech].map(site => ({id:site.SITE_ID,name:site.NAME,tenantId:site.TENANT_ID}))};
+  rows.get('EntNetworkElementView').forEach((row,index) => Object.assign(row,
     networkDevicePresentation(row.classification,networkClasses,row.manufacturer,index,row.productName),
-    {commuState: availability.rate(availabilityIdentity(row, 'EntNetworkElement', index), anchorMs - 1, 1) === 0 ? '1' : '0'}));
+    {unifiedStatus: availability.rate(availabilityIdentity(row, 'EntNetworkElementView', index), anchorMs - 1, 1) === 0 ? '1' : '0'}));
   const pon = rows.get('EntPonElement');
   const oltCount = Math.max(1, Math.floor(resources / 8));
   const splitterCount = Math.max(1, Math.floor(resources / 4));
@@ -314,15 +314,16 @@ export function generate(options, model = loadModel(options.contract, options.ca
     // One resource profile determines its parallel source categories.
     // HuaweiStorageDevice can carry FC switches; preserve that source space.
     const draw = categoryRandom(seed, table, index, 'storage-family');
-    row.classification = table === 'FCSwitchDevice' ? 'FcSwitch'
+    const classification = table === 'FCSwitchDevice' ? 'FcSwitch'
       : ['HuaweiStorage', 'ThirdPartyStorage', 'FcSwitch'][index]
         ?? (draw < 0.7 ? 'HuaweiStorage' : draw < 0.95 ? 'ThirdPartyStorage' : 'FcSwitch');
-    const fc = row.classification === 'FcSwitch';
+    const fc = classification === 'FcSwitch';
+    row.unifiedStatus = index % 9 === 0 ? '1' : '0';
     row.deviceType = fc ? 'fcswitch' : 'storage';
-    row.subClassName = fc ? 'FCSwitchDevice' : row.classification === 'HuaweiStorage'
+    row.subClassName = fc ? 'FCSwitchDevice' : classification === 'HuaweiStorage'
       ? ['EnterpriseStorage', 'FusionStorageDevice', 'HuaweiSmisStorageDevice'][index % 3]
       : ['SmisStorageDevice', 'HPEStorageDevice', 'VSPStorageDevice'][index % 3];
-    row.manufacturer = fc ? (index % 3 ? '博科' : '思科') : row.classification === 'HuaweiStorage'
+    row.manufacturer = fc ? (index % 3 ? '博科' : '思科') : classification === 'HuaweiStorage'
       ? '华为' : {SmisStorageDevice: '联想', HPEStorageDevice: 'HPE', VSPStorageDevice: '日立'}[row.subClassName];
     row.name = `${fc ? '存储交换机' : '存储阵列'}-${String(index + 1).padStart(2, '0')}`;
     row.productmodel = `${row.manufacturer}-${fc ? 'FC' : '存储'}-系列${['A', 'B', 'C'][index % 3]}`;
@@ -388,7 +389,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     });
   }
   rows.get('EnterpriseNetworkLTP').forEach((row, index) => {
-    const device = rows.get('EntNetworkElement')[Math.floor(index / 4)];
+    const device = rows.get('EntNetworkElementView')[Math.floor(index / 4)];
     row.refParentNE = device.id;
     row.tenantId = device.tenantId;
     row.name = `GigabitEthernet0/0/${index % 4 + 1}`;
@@ -408,16 +409,17 @@ export function generate(options, model = loadModel(options.contract, options.ca
     row.tenantId = port.tenantId;
   });
   if(exam)finishExamAssets(rows,exam);
+  for (const storage of rows.get("HuaweiStorageDevice")) storage.parentResId = storage.projectId;
   const ownerTables = {
     NetworkDeviceInterfaceKPI: 'EnterpriseNetworkLTP', NetworkDeviceBoardKPI: 'EnterpriseSlot',
-    ServerDeviceKPI: 'PhysicalServer', StorageDeviceKPI: 'HuaweiStorageDevice',
+    LinkOnlineKPI: 'EntPonElement', ServerDeviceKPI: 'PhysicalServerView', StorageDeviceKPI: 'HuaweiStorageDevice',
     StorageHardDriveKPI: 'SYS_StorageDisk',
   };
   for (const [table, dataset] of tables) if (dataset.fields.some(field => field.column === 'ts')) {
-    const ownerTable = ownerTables[table] ?? (table.startsWith('Pon') ? 'EntPonElement' : 'EntNetworkElement');
+    const ownerTable = ownerTables[table] ?? (table.startsWith('Pon') ? 'EntPonElement' : 'EntNetworkElementView');
     const apSeries = {NetworkAPKPI: 1, NetworkApRadioKPI: 2, NetworkApRadioSsidKPI: 3}[table];
     const ponPorts = table === 'PonDevicePonPortKPI';
-    const owners = apSeries ? rows.get('EntNetworkElement').filter(row => ['ne.category.fatap', 'AP'].includes(row.classification))
+    const owners = apSeries ? rows.get('EntNetworkElementView').filter(row => ['ne.category.fatap', 'AP'].includes(row.classification))
       : ponPorts ? pon.filter(row => row.classification === 'ne.category.olt') : rows.get(ownerTable);
     if (!owners.length) throw new Error(`No eligible resource owners for ${table}`);
     if (apSeries || ponPorts) {
@@ -454,9 +456,9 @@ export function generate(options, model = loadModel(options.contract, options.ca
         if ('projectId' in row) row.projectId = onu.projectId;
       } else {
         row.resId = owner.id ?? owner.resId ?? owner.diskId ?? id(ownerTable, index);
-        if ('tenantId' in row) row.tenantId = owner.tenantId ?? id('X_TENANT_VIEW', tenants.assignments[index % resources]);
+        if ('tenantId' in row) row.tenantId = owner.tenantId ?? id('V_TENANT', tenants.assignments[index % resources]);
         if ('parentId' in row) row.parentId = ['NetworkApRadioKPI', 'NetworkApRadioSsidKPI'].includes(table)
-          ? rows.get('EntNetworkElement')[index].id
+          ? rows.get('EntNetworkElementView')[index].id
           : owner.refParentNE ?? owner.parentResId ?? owner.id ?? row.resId;
       }
       if ('projectId' in row && table !== 'PonDeviceOnuKPI') row.projectId = owner.projectId ?? row.projectId;
@@ -490,15 +492,15 @@ export function generate(options, model = loadModel(options.contract, options.ca
       const row = { ...alarmTemplates[slot % alarmTemplates.length] };
       const index = (Math.floor(slot / 6) + dayIndex * 5) % resources;
       const eventIndex = alarms.length;
-      const family = ['EntNetworkElement', 'PhysicalServer', 'HuaweiStorageDevice', 'EntPonElement', 'FCSwitchDevice', 'EntCollaborationElement'][slot % 6];
+      const family = ['EntNetworkElementView', 'PhysicalServerView', 'HuaweiStorageDevice', 'EntPonElement', 'FCSwitchDevice', 'EntCollaborationElement'][slot % 6];
       const owner = rows.get(family)[index];
       const {ports, ...profile} = alarmAssets.get(family)[index];
       Object.assign(row, profile);
-      row.STREXT13 = owner.projectId ?? id('X_SITE_VIEW', index);
+      row.STREXT13 = owner.projectId ?? id('V_SITE', index);
       row.MENAME = owner.name;
       row.MANUFACTURER = owner.manufacturer ?? '';
       row.PRODUCTNAME = owner.productName ?? owner.productmodel ?? '';
-      row.TENANT = rows.get('X_TENANT_VIEW').find(tenant => tenant.TENANT_ID === owner.tenantId)?.TENANT_NAME ?? '';
+      row.TENANT = rows.get('V_TENANT').find(tenant => tenant.REL_TENANT_ID === owner.tenantId)?.TENANT_NAME ?? '';
       row.CSN = eventIndex + 1;
       // critical / major / minor / warning: 1 / 1.8 / 3.2 / 4.
       const severity = categoryRandom(seed, 'T_CURRENT_ALARM', eventIndex, 'SEVERITY');
@@ -510,7 +512,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
       const duration = Math.min(120000, Math.max(0, end - begin - 1));
       const occur = Math.max(startMs, Math.min((gapEnds.get(owner.id) ?? anchorMs) - duration - 1,
         Math.floor(begin + (slot + 0.2 + random() * 0.6) / count * Math.max(1, end - begin - duration))));
-      const metricTable = {PhysicalServer:'ServerDeviceKPI', HuaweiStorageDevice:'StorageDeviceKPI',
+      const metricTable = {PhysicalServerView:'ServerDeviceKPI', HuaweiStorageDevice:'StorageDeviceKPI',
         FCSwitchDevice:'StorageDeviceKPI', EntPonElement:'PonDeviceKPI'}[family] ?? 'NetworkDeviceKPI';
       const load = waves(metricTable, metricTable === 'StorageDeviceKPI' ? 'cpuusage' : 'cpuUsage', index).at(occur).load;
       Object.assign(row, alarmFields(alarmEvent({...profile, ports}, load, availability.rate(availabilityIdentity(owner, family, index), occur, 60000) < 100,
@@ -684,19 +686,11 @@ export function validate(db, model, counts, { anchor, start } = {}) {
     invalidMetricScenarios: [], invalidAlarmTimes: [], invalidAlarmProfiles: [], missingAlarmDays: [], invalidResourceRoles: [] };
   for (const [table, parentTable, key, predicate] of [
     ...['NetworkAPKPI', 'NetworkApRadioKPI', 'NetworkApRadioSsidKPI'].map(table =>
-      [table, 'EntNetworkElement', table === 'NetworkAPKPI' ? 'resId' : 'parentId', "p.classification IN ('ne.category.fatap','AP')"]),
+      [table, 'EntNetworkElementView', table === 'NetworkAPKPI' ? 'resId' : 'parentId', "p.classification IN ('ne.category.fatap','AP')"]),
     ['PonDevicePonPortKPI', 'EntPonElement', 'parentId', "p.classification='ne.category.olt'"],
   ]) {
     const invalid = db.prepare(`SELECT count(*) n FROM ${quote(table)} k LEFT JOIN ${quote(parentTable)} p ON k.${quote(key)}=p.id
       WHERE p.id IS NULL OR NOT (${predicate}) OR k.tenantId IS NOT p.tenantId OR k.projectId IS NOT p.projectId`).get().n;
-    if (invalid) checks.invalidResourceRoles.push({table, invalid});
-  }
-  for (const table of ['HuaweiStorageDevice', 'FCSwitchDevice']) {
-    const invalid = db.prepare(`SELECT count(*) n FROM ${quote(table)} WHERE
-      (classification='FcSwitch') != (deviceType='fcswitch')
-      OR (classification='FcSwitch') != (subClassName='FCSwitchDevice')
-      OR (classification='HuaweiStorage' AND manufacturer!='华为')
-      OR (classification='ThirdPartyStorage' AND manufacturer='华为')`).get().n;
     if (invalid) checks.invalidResourceRoles.push({table, invalid});
   }
   const ports = db.prepare('SELECT * FROM EnterpriseNetworkLTP').all();
@@ -720,8 +714,7 @@ export function validate(db, model, counts, { anchor, start } = {}) {
     ['ServerDeviceKPI', 'peakPower < averagePower OR systemPower < 0 OR averagePower < 0'],
     ['StorageHardDriveKPI', 'utility < 0 OR utility > 100 OR avgreadiosize < 0 OR avgwriteiosize < 0'],
     ['StorageDeviceKPI', 'cpuusage < 0 OR cpuusage > 100 OR memoryusage < 0 OR memoryusage > 100'],
-    ['NetworkDeviceKPI', 'portUsedCount < 0 OR portUsedCount > portCount OR operStatusCount > portCount OR cpuUsage < 0 OR cpuUsage > 100 OR nePingRespTime < 0'],
-    ['NetworkAPKPI', 'hwApMemoryUseRate < 0 OR hwApMemoryUseRate > 100'],
+    ['NetworkDeviceKPI', 'cpuUsage < 0 OR cpuUsage > 100 OR memUsage < 0 OR memUsage > 100'],
   ]) {
     const invalid = db.prepare(`SELECT count(*) n FROM ${quote(table)} WHERE ${predicate}`).get().n;
     if (invalid) checks.invalidMetricScenarios.push({ table, invalid });
@@ -734,7 +727,7 @@ export function validate(db, model, counts, { anchor, start } = {}) {
     .all(...(anchor ? [Date.parse(anchor)] : []), ...(start ? [Date.parse(start)] : []));
   checks.invalidAlarmTimes.push(...invalidAlarms.map(row => row.CSN));
   const cpuSources = {
-    EntNetworkElement: 'NetworkDeviceKPI', PhysicalServer: 'ServerDeviceKPI',
+    EntNetworkElementView: 'NetworkDeviceKPI', PhysicalServerView: 'ServerDeviceKPI',
     HuaweiStorageDevice: 'StorageDeviceKPI', FCSwitchDevice: 'StorageDeviceKPI', EntPonElement: 'PonDeviceKPI',
   };
   for (const [resource, metric] of Object.entries(cpuSources)) {

@@ -1,7 +1,7 @@
 // Source catalog names the first four broad families. FC/collaboration broad
 // names and network secondary names below are demo conventions, not source enums.
 export const alarmFamilies = {
-  EntNetworkElement: 'NetworkElement', PhysicalServer: 'PhysicalServer',
+  EntNetworkElementView: 'NetworkElement', PhysicalServerView: 'PhysicalServer',
   HuaweiStorageDevice: 'HuaweiStorageDevice', EntPonElement: 'EntPonElement',
   FCSwitchDevice: 'FCSwitchDevice', EntCollaborationElement: 'CollaborationElement',
 };
@@ -14,10 +14,10 @@ const networkTypes = {
   ups: 'UPS', lb: 'LoadBalancer', others: 'Other',
 };
 export function alarmProfile(family, owner, ports) {
-  const type = family === 'EntNetworkElement' ? networkTypes[owner.typeId] : owner.classification;
+  const type = family === 'EntNetworkElementView' ? networkTypes[owner.typeId] : owner.classification ?? ({HuaweiStorageDevice: 'HuaweiStorage', FCSwitchDevice: 'FcSwitch'})[family];
   if (!type) throw new Error(`Missing alarm secondary class: ${family}/${owner.id}`);
   return { MEDN: owner.id, MENAME: owner.name, TENANTID: owner.tenantId,
-    STREXT13: owner.projectId, MANUFACTURER: owner.manufacturer ?? '',
+    STREXT13: owner.projectId,
     PRODUCTNAME: owner.productName ?? owner.productmodel ?? '',
     MECATEGORY: alarmFamilies[family], METYPE: type,
     ports: ports.filter(port => port.refParentNE === owner.id) };
