@@ -379,6 +379,59 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   // 050 江州总部网络设备 CPU 与内存双度量趋势样本（须拆两次查询）
   add(c4(50),`SELECT k.resId FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`,50);
 
+
+  // C5：列表/属性/详情（001-018）与模糊/状态筛选（019-030）
+  add('C5-001',`SELECT id FROM PhysicalServer WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM HuaweiStorageDevice WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntPonElement WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntCollaborationElement WHERE ipAddress='192.0.2.1'`,3,'同一 IP 跨四个设备域命中，按域各一行，不得跨域合并去重');
+  add('C5-002',`SELECT t.TENANT_ID FROM ${network} d JOIN X_TENANT_VIEW t ON d.tenantId=t.TENANT_ID WHERE d.name='Acc-SW-01' AND t.INDUSTRY='制造业'`);
+  add('C5-003',`SELECT d.id FROM ${network} d JOIN X_SITE_VIEW s ON d.projectId=s.SITE_ID WHERE s.SITE_NAME LIKE '江州智造园区%'`,2);
+  extra('C5-003',"SELECT SITE_ID FROM X_SITE_VIEW WHERE SITE_NAME='江州智造园区东区'");
+  add('C5-004',"SELECT id FROM PhysicalServer WHERE name='江州计算-01' AND sn='JZ-SRV-000001' AND location!='' AND assetManager!=''");
+  add('C5-005',`SELECT id FROM ${network} WHERE name='Core-SW-01' AND version!='' AND neOsVersion!='' AND nePatchVersion!=''`,1,'版本字段有多个，须澄清或明确各自口径');
+  add('C5-006',"SELECT resId FROM EntTerminalElement WHERE name='生产终端-01' AND osName!='' AND type!='' AND vlanId>0 AND priority>0");
+  add('C5-007',`SELECT id FROM ${network} WHERE name='10.137.171.74' AND ipAddress='10.137.171.74'`,1,'名称与 IP 同值，须说明定位口径');
+  add('C5-008',"SELECT SITE_ID FROM X_SITE_VIEW WHERE SITE_NAME='江州总部' AND SITE_TYPE!='' AND CREATE_TIME>0");
+  add('C5-009',"SELECT TENANT_ID FROM X_TENANT_VIEW WHERE INDUSTRY='制造业'",3);
+  add('C5-010',`SELECT t.resId FROM EntTerminalElement t JOIN ${network} d ON t.accessDeviceId=d.id JOIN X_SITE_VIEW s ON d.projectId=s.SITE_ID WHERE t.name='生产终端-01'`);
+  extra('C5-010',`SELECT resId FROM EntTerminalElement WHERE name='生产终端-01' AND projectId IN (SELECT projectId FROM ${network} WHERE name='Acc-SW-01')`);
+  add('C5-011',resources('PhysicalServer',company),10);
+  add('C5-012',`SELECT s.SITE_ID FROM X_SITE_VIEW s WHERE EXISTS (SELECT 1 FROM ${network} d WHERE d.projectId=s.SITE_ID AND d.commuState='1') OR EXISTS (SELECT 1 FROM PhysicalServer d WHERE d.projectId=s.SITE_ID AND d.connectStatus=3)`,5);
+  extra('C5-012',resources(network,"d.commuState='1'"));
+  extra('C5-012',resources('PhysicalServer','d.connectStatus=3'));
+  add('C5-013',resources(network,"d.ipAddress LIKE '10.%'"),4);
+  extra('C5-013',resources(network,"d.ipAddress NOT LIKE '10.%'"),10);
+  add('C5-014',`SELECT id FROM ${network} WHERE classification=(SELECT classification FROM ${network} WHERE name='Core-SW-01') AND name!='Core-SW-01'`,10);
+  add('C5-015',resources('EntCollaborationElement',"d.operState IN ('0','3')"),10);
+  extra('C5-015',resources('EntCollaborationElement',"d.operState='3'"),3);
+  add('C5-016',resources('FCSwitchDevice',"d.ipAddress='' OR d.ipAddress IS NULL"));
+  extra('C5-016',resources('FCSwitchDevice',"d.ipAddress!=''"),10);
+  add('C5-017',resources('HuaweiStorageDevice',"d.subClassName='FusionStorageDevice'"),10);
+  extra('C5-017',resources('HuaweiStorageDevice',`d.subClassName='FusionStorageDevice' AND ${hq}`));
+  add('C5-018',`SELECT t.resId FROM EntTerminalElement t JOIN ${network} d ON t.accessDeviceId=d.id WHERE d.name='Acc-SW-01'`,4);
+  extra('C5-018',`SELECT t.resId FROM EntTerminalElement t JOIN ${network} d ON t.accessDeviceId=d.id WHERE d.name='Acc-SW-01' AND t.blockStatus=1`);
+  add('C5-019',resources(network,"d.name LIKE '%交换机%'"),10);
+  extra('C5-019',resources(network,`${sw} AND d.name NOT LIKE '%交换机%'`),2);
+  add('C5-020',resources(network,"d.productName LIKE '%华为%'"),10);
+  extra('C5-020',resources(network,"d.manufacturer='华为'"),10);
+  add('C5-021',resources(network,`${sw} AND d.name NOT LIKE '%华为%'`),10,'华为本地化后名称域无该子串，零命中如实报告，不得切换字段');
+  add('C5-022',resources('EntPonElement',"d.classification='ne.category.pon.onu' AND d.commuState='0'"),5,'PON 离线码 0 与网络设备离线码 1 相反，须分别绑定');
+  extra('C5-022',resources(network,"d.commuState='1'"),3);
+  add('C5-023',resources('PhysicalServer','d.connectStatus IN (4,5)'),5);
+  extra('C5-023',resources('PhysicalServer','d.connectStatus=4'),3);
+  extra('C5-023',resources('PhysicalServer','d.connectStatus=5'),3);
+  add('C5-024',resources('HuaweiStorageDevice','d.connectStatus IN (0,9)'),5);
+  extra('C5-024',resources('HuaweiStorageDevice',"d.connectStatus IN (0,9) AND d.healthStatus IN ('1','2')"),5);
+  add('C5-025',resources('EntTerminalElement','d.status=1'),3);
+  extra('C5-025',resources('EntTerminalElement','d.status=0'),10);
+  add('C5-026',"SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.adminState='active' AND p.operState='inactive'",10);
+  extra('C5-026',"SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.adminState='active' AND p.operState='active'",10);
+  add('C5-027',component('PhysicalServerPort','PhysicalServer','oriResId',"c.linkStatus='Down'"),5);
+  extra('C5-027',component('PhysicalServerPort','PhysicalServer','oriResId',"c.linkStatus='Up'"),5);
+  add('C5-028',resources('EntTerminalElement','d.blockStatus=1'),5);
+  extra('C5-028',resources('EntTerminalElement','d.blockStatus=2'),5);
+  add('C5-029',resources('PhysicalServer','d.healthStatus=4'),2,'服务器健康枚举无故障成员，须澄清映射（如 critical）或说明无该成员');
+  extra('C5-029',resources('HuaweiStorageDevice',"d.healthStatus='2'"),3);
+  add('C5-030',resources('EntPonElement',"d.classification='ne.category.olt' AND d.commuState='1'"),10,'OLT 全部在线，离线零命中为预期场景；PON 在线码为 1');
+
   const t = n => `T1-${String(n).padStart(3,'0')}`;
   const alarmsRecent = days => `SELECT * FROM T_CURRENT_ALARM a WHERE a.OCCURUTC>=${end-days*day} AND a.OCCURUTC<${end}`;
   add(t(1),`SELECT SEVERITY FROM (${alarmsRecent(3)}) GROUP BY SEVERITY`,4);
@@ -424,7 +477,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   });
   const ids=new Set(results.map(r=>r.id));
   const missing=[...catalog.keys()].filter(id=>!ids.has(id));
-  if(results.length!==252 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
+  if(results.length!==282 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
   const failed=results.filter(r=>r.checks.some(c=>!c.passed));
   if(failed.length)throw Error(`Exam data coverage failed:\n${failed.map(r=>`${r.id}: ${r.checks.filter(c=>!c.passed).map(c=>`${c.rows}/${c.minimum} witnesses: ${c.sql}`).join('; ')}`).join('\n')}`);
   return {format:'ic-exam-coverage/v1',anchor:iso(end),questions:results.length,results};

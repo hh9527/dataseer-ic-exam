@@ -9,7 +9,7 @@ assert(database && questions && anchor,'Usage: node scripts/tests/icloud-exam.te
 const db=new DatabaseSync(database);
 try {
   const report=checkExamCoverage(db,questions,{anchor});
-  assert.equal(report.questions,252);
+  assert.equal(report.questions,282);
   assert.equal(report.results.find(q=>q.id==='A2-004').status,'requires-interpretation');
   assert.match(report.results.find(q=>q.id==='A2-004').task,/30MB/);
   assert.equal(report.results.find(q=>q.id==='C4-028').status,'requires-interpretation');
@@ -33,6 +33,9 @@ try {
     ['C4-019',"UPDATE PhysicalServerDisk SET mediaType='HDD'"],
     ['C4-004',"UPDATE PonDeviceOnuKPI SET onuHwOpticsRxPower=-10"],
     ['C4-022',"UPDATE EntPonElement SET parentOltResId='' WHERE parentOltResId=(SELECT id FROM EntPonElement WHERE name='光接入设备-01')"],
+    ['C5-001',"UPDATE HuaweiStorageDevice SET ipAddress='10.0.0.1' WHERE ipAddress='192.0.2.1'; UPDATE EntPonElement SET ipAddress='10.0.0.1' WHERE ipAddress='192.0.2.1'"],
+    ['C5-013',"UPDATE EntNetworkElement SET ipAddress='192.0.2.200' WHERE ipAddress LIKE '10.136.0.%'"],
+    ['C5-028',"UPDATE EntTerminalElement SET blockStatus=0 WHERE blockStatus=1"],
   ]) {
     db.exec('SAVEPOINT coverage_counterexample');
     try {
@@ -40,5 +43,5 @@ try {
       assert.throws(()=>checkExamCoverage(db,questions,{anchor}),e=>e.message.includes(question),question);
     } finally {db.exec('ROLLBACK TO coverage_counterexample; RELEASE coverage_counterexample');}
   }
-  console.log('Passed: 252 question contracts, preserved ambiguous task, nineteen missing-scenario counterexamples');
+  console.log('Passed: 282 question contracts, preserved ambiguous task, twenty-two missing-scenario counterexamples');
 } finally {db.close();}
