@@ -9,7 +9,6 @@
 | `questions/` | 142 道题，按 A1–C1 与 T1 卷分类 |
 | `考官须知.md` | 工作方法、澄清口径、纪律与记录方法 |
 | `开场白.md` | 定稿开场白 |
-| `tools/` | 题目派发、澄清与会话服务工具 |
 | `data/ic/` | IC 数据生成、场景画像和逐题数据覆盖检查 |
 | `tests/` | 工具、数据生成与场景校验回归 |
 
@@ -17,16 +16,7 @@
 
 ## 考官工具
 
-```sh
-just list
-just ask 10924 --question A2-004 --dry-run
-just ask 10924 --question T1-016 --step 2 --dry-run
-just run-tester 10924 --deploy-root /path/to/product/.deploy
-```
-
-`run-tester` 使用指定部署的 token 和工作区建立考官服务。考官状态保存在 `<deploy-root>/<port>/tester`；数据目录由调用方控制，不写入考卷文件。所有端口须显式指定。集成在 dataseer-ic 时，伞仓的 `just run-tester`、`just ask`、`just submit`、`just approve` 等命令统一转调本仓 justfile，并通过 `--set deploy_root <绝对路径>` 指定部署根目录。`DEPLOY_ROOT` 设置独立使用时的默认部署目录，`TESTER_STATE_DIR` 可覆盖客户端状态目录。
-
-独立调用 `tools/exam.mjs` 时，通过 `TESTER_STATE_DIR` 指向同一个考官状态目录；`just ask` 等入口也接受此变量。工具使用脚本所在仓库的题库，调用目录不会改变题库来源。
+考官在 DSH 中使用 `@local/dsh-plugin-exam` 连接考生环境、发题和处理待办。用法见《考官须知》。
 
 ## 配套数据
 
@@ -49,7 +39,7 @@ just test
 just test-data /path/to/generation-contract.json /path/to/source_catalog.json
 ```
 
-第一组检查题目派发、私有考核要点隔离及确定性画像；第二组使用调用方契约检查数据可复现性、48 表与 827 列、角色、关联、窗口、约束和失败发布。已有全卷数据库的反向验收需在数据库副本上运行：
+第一组检查确定性画像、KPI 波形和时间编码；第二组使用调用方契约检查数据可复现性、48 表与 827 列、角色、关联、窗口、约束和失败发布。已有全卷数据库的反向验收需在数据库副本上运行：
 
 ```sh
 node tests/icloud-exam.test.mjs /path/to/copy.sqlite questions 2026-11-25T02:44:00Z
