@@ -33,7 +33,6 @@ const leaves = key => key.Eq ? [key.Eq] : Object.values(key).flatMap(parts => pa
 // Synthetic profiles adapted from icloud-corpus/pack/tables.py. These are
 // generation scenarios, not additional model capabilities or source facts.
 const profiles = {
-  NetworkAPKPI: {hwApMemoryUseRate: [[82, 9], [52, 11], [24, 8]]},
   ServerDeviceKPI: {
     cpuUsage: [[78, 16], [45, 10], [12, 7]], memUsage: [[66, 15], [48, 9], [22, 8]],
     systemPower: [[860, 160], [540, 80], [300, 40]],
@@ -340,7 +339,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
   if(exam)exam.startMs=anchorMs-days*86400000;
   // Group alternative owners by source column. Separate physical families keep distinct IDs.
   const groups = new Map();
-  const identityField = field => field.is_key || ['oriResId', 'frameDn', 'diskId', 'name'].includes(field.column);
+  const identityField = field => field.is_key || ['oriResId', 'frameDn', 'diskId', 'name', 'slotNativeId', 'sn'].includes(field.column);
   for (const relation of model.relations) {
     if (byId.get(relation.from_dataset).scope.length || byId.get(relation.to_dataset).scope.length) continue;
     for (const pair of leaves(relation.key)) {
@@ -455,7 +454,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
         row.parentId = onu.parentOltResId;
         if ('projectId' in row) row.projectId = onu.projectId;
       } else {
-        row.resId = owner.id ?? owner.resId ?? owner.diskId ?? id(ownerTable, index);
+        row.resId = (table === 'NetworkDeviceBoardKPI' ? owner.slotNativeId : owner.id) ?? owner.resId ?? owner.diskId ?? id(ownerTable, index);
         if ('tenantId' in row) row.tenantId = owner.tenantId ?? id('V_TENANT', tenants.assignments[index % resources]);
         if ('parentId' in row) row.parentId = ['NetworkApRadioKPI', 'NetworkApRadioSsidKPI'].includes(table)
           ? rows.get('EntNetworkElementView')[index].id
@@ -694,10 +693,15 @@ export function validate(db, model, counts, { anchor, start } = {}) {
     if (invalid) checks.invalidResourceRoles.push({table, invalid});
   }
   const ports = db.prepare('SELECT * FROM EnterpriseNetworkLTP').all();
+  const assetKey = (category, id) => JSON.stringify([category, id]);
   const assets = new Map(Object.keys(alarmFamilies).flatMap(family =>
-    db.prepare(`SELECT * FROM ${quote(family)}`).all().map(owner => [owner.id, alarmProfile(family, owner, ports)])));
+    db.prepare(`SELECT * FROM ${quote(family)}`).all().flatMap(owner => {
+      const profile = alarmProfile(family, owner, ports);
+      const supportsSerial = ['EntNetworkElementView', 'PhysicalServerView', 'HuaweiStorageDevice'].includes(family);
+      return supportsSerial ? [[assetKey(profile.MECATEGORY, profile.MEDN), profile], [assetKey(profile.MECATEGORY, owner.sn), {...profile, MEDN: owner.sn}]] : [[assetKey(profile.MECATEGORY, profile.MEDN), profile]];
+    })));
   for (const alarm of db.prepare('SELECT * FROM T_CURRENT_ALARM').all()) {
-    const expected = assets.get(alarm.MEDN);
+    const expected = assets.get(assetKey(alarm.MECATEGORY, alarm.MEDN));
     if (alarm.EVENTTYPE !== alarmFields(alarm.ALARMNAME).EVENTTYPE || !expected || Object.entries(expected).some(([key, value]) => key !== 'ports' && value !== undefined && alarm[key] !== value)
       || (alarm.MOI && !expected.ports.some(port => alarm.MOI === `Port ID=${port.portIndex}`))
       || (['链路质量下降', '端口错误率升高'].includes(alarm.ALARMNAME) && !alarm.MOI)) checks.invalidAlarmProfiles.push(alarm.CSN);
@@ -733,12 +737,12 @@ export function validate(db, model, counts, { anchor, start } = {}) {
   for (const [resource, metric] of Object.entries(cpuSources)) {
     const missing = db.prepare(`SELECT r.id FROM ${quote(resource)} r WHERE NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id)`).all();
     checks.missingCpuSeries.push(...missing.map(row => ({ resource, id: row.id, metric })));
-    const missingAlarms = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(resource)} r ON a.MEDN=r.id
-      WHERE NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id AND k.ts >= strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch')
-        AND k.ts < strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch', '+1 day'))`).all();
+    const missingAlarms = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(resource)} r ON (a.MEDN=r.id ${['EntNetworkElementView', 'PhysicalServerView', 'HuaweiStorageDevice'].includes(resource) ? 'OR a.MEDN=r.sn' : ''})
+      WHERE a.MECATEGORY = ? AND NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id AND k.ts >= strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch')
+        AND k.ts < strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch', '+1 day'))`).all(alarmFamilies[resource]);
     checks.alarmsWithoutCpuSamples.push(...missingAlarms.map(row => ({ resource, ...row, metric })));
   }
-  checks.unsupportedAlarmCpuResources = db.prepare('SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN EntCollaborationElement r ON a.MEDN=r.id').all()
+  checks.unsupportedAlarmCpuResources = db.prepare("SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN EntCollaborationElement r ON a.MEDN=r.sn WHERE a.MECATEGORY='CollaborationElement'").all()
     .map(row => ({ resource: 'EntCollaborationElement', ...row, reason: 'No declared CPU sample source' }));
   for (const [table, expected] of Object.entries(counts)) {
     const actual = db.prepare(`SELECT count(*) AS n FROM ${quote(table)}`).get().n;

@@ -32,7 +32,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   function extra(id,sql,minimum=1){catalog.get(id).checks.push({sql,minimum});}
   const resources = (table,where='1') => `SELECT d.* FROM ${table} d WHERE ${where}`;
   const metric = (table,owner,where='1',time=lastDay) => `SELECT DISTINCT d.id FROM ${table} k JOIN ${owner} d ON k.resId=d.id WHERE ${where} AND ${time}`;
-  const alarm = (owner,where='1',time='1') => `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${owner} d ON a.MEDN=d.id WHERE ${where} AND ${time}`;
+  const alarm = (owner,where='1',time='1') => `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${owner} d ON (a.MEDN=d.id ${['PhysicalServerView', 'HuaweiStorageDevice'].includes(owner) ? 'OR a.MEDN=d.sn' : ''}) WHERE ${where} AND ${time}`;
   const component = (table,owner,key,where='1') => `SELECT c.* FROM ${table} c JOIN ${owner} d ON c.parentResId=d.${key} WHERE ${where}`;
   const ports = (where='1',time=lastDay) => `SELECT DISTINCT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${where} AND ${time}`;
   add('A1-001',resources('HuaweiStorageDevice',`${flash} AND d.version LIKE '%1.1.0.SPH8%'`),2);
@@ -56,12 +56,13 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add('B1-004','SELECT SEVERITY FROM T_CURRENT_ALARM GROUP BY SEVERITY HAVING count(*)>2',4);
   add('B2-001',"SELECT DISTINCT CLASSIFICATION FROM V_DEVICE_ALL",5);
   add('B2-002',alarm('PhysicalServerView',"a.ALARMNAME='OS用户SSH免密指纹文件内容格式错误告警'",`a.OCCURUTC >= ${end-93*day} AND a.OCCURUTC < ${end}`));
-  add('B2-003',metric('NetworkDeviceKPI',network,"d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州高新园区') AND d.ipAddress LIKE '10.%'",recent(30)),2);
+  add('B2-003',metric('DeviceOnlineKPI',network,"d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州高新园区') AND d.ipAddress LIKE '10.%'",recent(30)),2);
   add('B2-004',metric('NetworkDeviceKPI',network,'1',recent(1)),3);
   add('B3-001',`SELECT a.CSN FROM EnterpriseSlot c JOIN ${network} d ON c.refParentNE=d.id JOIN T_CURRENT_ALARM a ON a.MEDN=d.id WHERE ${sw} AND c.softVersion='V200R022C00SPC100' AND a.EVENTTYPE=13`);
   add('B3-002',metric('ServerDeviceKPI','PhysicalServerView','1',window(+month,end)));
   extra('B3-002',metric('ServerDeviceKPI','PhysicalServerView','1',window(Date.UTC(month.getUTCFullYear()-1,month.getUTCMonth(),1),Date.UTC(month.getUTCFullYear()-1,month.getUTCMonth()+1,1))));
-  add('B3-003',alarm(network,`${sw} AND d.sn='1111111111112' AND a.ACKED=0`),20,'10 到 20 条允许澄清，或明确采用最多 20 条口径');
+  add('B3-003',`SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${network} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${sw} AND d.sn='1111111111112' AND a.ACKED=0`,20,'10 到 20 条允许澄清，或明确采用最多 20 条口径');
+  extra('B3-003',`SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${network} d ON a.MEDN=d.sn WHERE d.sn='1111111111112' AND a.ACKED=0 AND d.id<>d.sn`);
   add('B3-004',`SELECT l.id FROM EnterprisePhysicalLink l JOIN ${network} d ON d.id=l.aNeResId OR d.id=l.zNeResId WHERE d.sn='121516516546' AND d.classification IN ('AC','WAC','ne.category.ac')`);
 
   const c = n => `C1-${String(n).padStart(3,'0')}`;
@@ -76,7 +77,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(cs(8),alarm(network,'a.CLEARED=0 AND a.SEVERITY=2'));
   add(cs(9),metric('NetworkDeviceKPI',network,hq,lastDay),2);
   add(cs(10),resources(network,`${sw} AND d.manufacturer!='华为'`));
-  add(cs(11),component('PhysicalServerPSU','PhysicalServerView','oriResId','c.unifiedHealthStatus!=0'),1,'电源无离线通信状态：应澄清，或明确改用健康状态口径');
+  add(cs(11),component('PhysicalServerPSU','PhysicalServerView','oriResId','c.unifiedHealthStatus=8'));
   add(cs(12),alarm(network,`a.ALARMNAME='Route Change' AND a.EVENTTYPE=${routingChangeEventType}`,alarmWindow));
   add(cs(13),metric('NetworkDeviceKPI',network,`${hq} AND k.cpuUsage>70 AND k.memUsage>70`,lastDay));
   add(cs(14),metric('NetworkDeviceKPI',network,'1',lastDay),3);
@@ -121,10 +122,11 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(cs(68),metric('NetworkDeviceKPI',network,sw),5);
   add(cs(69),resources(network,"d.ipAddress='10.136.253.11'"));
   add(cs(70),component('SYS_StoragePort','HuaweiStorageDevice','id',hq));
+  add(cs(71),metric('PonDeviceKPI','EntPonElement',`${company} AND k.nePingRespTime IS NOT NULL`,lastDay));
   add(cs(72),resources('HuaweiStorageDevice',company));
   add(cs(73),resources('EntTerminalElement',company));
   add(cs(74),metric('NetworkDeviceKPI',network,hq));
-  add(cs(75),`SELECT DISTINCT c.id FROM NetworkDeviceBoardKPI k JOIN EnterpriseSlot c ON c.id=k.resId JOIN ${network} d ON c.refParentNE=d.id WHERE ${hq} AND ${lastDay}`);
+  add(cs(75),`SELECT DISTINCT c.id FROM NetworkDeviceBoardKPI k JOIN EnterpriseSlot c ON c.slotNativeId=k.resId JOIN ${network} d ON c.refParentNE=d.id WHERE ${hq} AND ${lastDay}`);
   add(cs(76),component('SYS_Controller','HuaweiStorageDevice','id',hq));
   add(cs(77),component('PhysicalServerFan','PhysicalServerView','oriResId'));
   add(cs(78),metric('ServerDeviceKPI','PhysicalServerView',`${hq} AND d.unifiedStatus=0`),2);
@@ -142,7 +144,8 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(cs(90),resources(network,`${hq} AND ${ap}`));
   add(cs(91),resources(network,"d.sn='JZ-NET-000001'"));
   add(cs(92),resources('PhysicalServerView',"d.sn='JZ-SRV-000001'"));
-  add(cs(96),resources('EnterprisePhysicalLink',company));
+  add(cs(95),component('PhysicalServerDisk','PhysicalServerView','oriResId','c.unifiedHealthStatus=0'));
+  add(cs(96),`SELECT d.id FROM EnterprisePhysicalLink d JOIN ${network} a ON d.aNeResId=a.id AND d.aNeName=a.name JOIN ${network} z ON d.zNeResId=z.id AND d.zNeName=z.name WHERE ${company} AND d.tenantId=a.tenantId AND d.tenantId=z.tenantId AND CAST(d.speed AS INTEGER)>0`);
   add(cs(98),resources(network,sw),10);
   add(cs(99),resources(network,"d.classification IN ('FW','ne.category.firewall')"));
   add(cs(100),resources('HuaweiStorageDevice'),10);
@@ -156,11 +159,14 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(t(4),metric('ServerDeviceKPI','PhysicalServerView','1',recent(1)),5);
   add(t(5),ports('1',recent(1)),5);
   add(t(6),`SELECT d.classification,d.tenantId FROM NetworkDeviceKPI k JOIN ${network} d ON d.id=k.resId WHERE ${recent(3)} GROUP BY d.classification,d.tenantId`,5);
+  add(t(7),metric('NetworkDeviceKPI',network,'k.cpuUsage IS NOT NULL',lastDay),10);
+  extra(t(7),ports('k.ifInBandRate IS NOT NULL',lastDay),10);
   add(t(8),`SELECT k.parentId FROM PonDeviceOnuKPI k WHERE ${recent(3)} GROUP BY k.parentId`,10);
   add(t(9),alarmsRecent(14));extra(t(9),resources(network,"d.unifiedStatus IN ('1','3')"));
   add(t(10),`SELECT DISTINCT k.resId FROM NetworkApRadioSsidKPI k WHERE ${recent(1)}`,5);
   extra(t(10),metric('NetworkDeviceKPI',network,ap,recent(1)));
   add(t(11),`SELECT DISTINCT substr(k.ts,1,10) FROM NetworkDeviceKPI k WHERE ${recent(14)}`,14);
+  extra(t(11),`SELECT DISTINCT substr(k.ts,1,10) FROM DeviceOnlineKPI k WHERE ${recent(14)} AND k.onlineRate IS NOT NULL AND k.onlineRateEffcnt>0`,14);
   extra(t(11),metric('NetworkDeviceKPI',network,'1',recent(14)),10);
   add(t(12),`SELECT TENANTID FROM (${alarmsRecent(14)}) WHERE CLEARED=0 GROUP BY TENANTID`,11);
   extra(t(12),`SELECT ALARMNAME FROM (${alarmsRecent(14)}) GROUP BY ALARMNAME`,20);
@@ -174,10 +180,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(t(17),`SELECT SEVERITY FROM (${alarmsRecent(7)}) GROUP BY SEVERITY`,4);
   add(t(18),`SELECT DISTINCT k.resId FROM DeviceOnlineKPI k WHERE ${recent(7)}`,10);
 
-  catalog.set(c(71), {checks: [], boundary: '设备 KPI 已移除响应时间，PON 样本只覆盖部分设备'});
   catalog.set(c(94), {checks: [], boundary: '服务器统一状态没有旧健康状态的未知编码'});
-  catalog.set(c(95), {checks: [], boundary: '服务器统一状态无法恢复旧健康状态筛选'});
-  catalog.set(t(7), {checks: [], boundary: '设备级端口使用率已移除，接口侧利用率仍可查询'});
   const files = readdirSync(directory,{withFileTypes:true}).filter(x=>x.isDirectory()).flatMap(x=>
     readdirSync(join(directory,x.name)).filter(f=>/\.md$/.test(f)).map(f=>join(directory,x.name,f))).sort();
   const results = files.map(file=>{

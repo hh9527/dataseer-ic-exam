@@ -16,7 +16,7 @@ const networkTypes = {
 export function alarmProfile(family, owner, ports) {
   const type = family === 'EntNetworkElementView' ? networkTypes[owner.typeId] : owner.classification ?? ({HuaweiStorageDevice: 'HuaweiStorage', FCSwitchDevice: 'FcSwitch'})[family];
   if (!type) throw new Error(`Missing alarm secondary class: ${family}/${owner.id}`);
-  return { MEDN: owner.id, MENAME: owner.name, TENANTID: owner.tenantId,
+  return { MEDN: family === 'EntCollaborationElement' ? owner.sn : owner.id, MENAME: owner.name, TENANTID: owner.tenantId,
     STREXT13: owner.projectId,
     PRODUCTNAME: owner.productName ?? owner.productmodel ?? '',
     MECATEGORY: alarmFamilies[family], METYPE: type,
