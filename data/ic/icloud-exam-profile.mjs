@@ -26,7 +26,7 @@ export function prepareExamAssets(rows,{anchorMs,availability}) {
   for(const key of ['refParentSubnet','parentResId','siteId'])if(key in r)r[key]=site.SITE_ID;
  }
  for(const r of [core,access,ipSwitch,...extra.slice(0,2)])place(r,hq);
- Object.assign(core,{name:'Core-SW-01',alias:'Core-SW-01',sn:'JZ-NET-000001',mac:'9E-CB-73-34-64-25',ipAddress:'10.136.253.11'});
+ Object.assign(core,{name:'Core-SW-01',alias:'Core-SW-01',sn:'JZ-NET-000001',mac:'9E-CB-73-34-64-24',ipAddress:'10.136.253.11'});
  Object.assign(access,{name:'Acc-SW-01',alias:'Acc-SW-01',sn:'1111111111112',mac:'9E-CB-73-34-64-26',ipAddress:'10.136.253.12'});
  Object.assign(ipSwitch,{name:'10.137.171.74',alias:'10.137.171.74',ipAddress:'10.137.171.74'});
  const controller=network.find(r=>['WAC','AC','ne.category.ac'].includes(r.classification)&&!forbidden.has(r.projectId));
@@ -41,7 +41,7 @@ export function prepareExamAssets(rows,{anchorMs,availability}) {
  const background = network.filter(r => !protectedRows.has(r) && r.projectId !== hq.SITE_ID && r.unifiedStatus === '0');
  for (const [index, status] of ['2', '4', null].entries()) background[index].unifiedStatus = status;
  const servers=rows.get('PhysicalServerView');
- for(const r of servers.slice(0,4)){protectedRows.add(r);place(r,hq,servers);r.manufacturer='华为';}
+ for(const r of servers.slice(0,4)){protectedRows.add(r);place(r,hq,servers);r.productName=r.productName.replace(r.manufacturer,'华为');r.manufacturer='华为';}
  Object.assign(servers[0],{name:'江州计算-01',sn:'JZ-SRV-000001',classification:'ne.category.server.rack',unifiedStatus:'0'});
  Object.assign(servers[1],{name:'江州计算-02',unifiedStatus:'1'});
  Object.assign(servers[2],{unifiedStatus:'0'});
@@ -99,10 +99,15 @@ export function finishExamAssets(rows,s){
  const links=rows.get('EnterprisePhysicalLink');
  const devicesByTenant = Map.groupBy(rows.get('EntNetworkElementView'), device => device.tenantId);
  const devices = rows.get('EntNetworkElementView');
+ const devicesBySite = Map.groupBy(devices, device => device.projectId);
+ const linkedDevices = devices.filter(device => devicesByTenant.get(device.tenantId).length > 1);
  for (const [index, row] of links.entries()) {
-  const source = devices[index % devices.length];
+  const source = linkedDevices[index % linkedDevices.length];
   const peers = devicesByTenant.get(source.tenantId);
-  const target = peers[(peers.indexOf(source) + 1) % peers.length];
+  const local = devicesBySite.get(source.projectId).filter(device => device !== source);
+  const remote = peers.filter(device => device.projectId !== source.projectId);
+  const candidates = (index % 5 === 0 || !local.length) && remote.length ? remote : local;
+  const target = candidates[index % candidates.length];
   link(row, source, target, row.linkStatus);
  }
  link(links[0],s.core,s.access,2);link(links[1],s.core,s.ipSwitch,0);link(links[2],s.controller,s.core,2);
