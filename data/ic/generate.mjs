@@ -211,6 +211,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     if (/tenant_?id/i.test(column)) return id('V_TENANT', dataset.table === 'V_TENANT' ? index : tenants.assignments[index % resources]);
     if (/^(projectId|refParentSubnet|siteId|SITE_ID|STREXT13|srcSiteId|destSiteId)$/.test(column)) return id('V_SITE', index % resources);
     if (/^(id|resId|CSN|TENANT_ID|oriResId|frameDn)$/i.test(column)) return id(dataset.table, index);
+    if (column === 'sn' && Object.hasOwn(alarmFamilies, dataset.table)) return id(dataset.table + '-SN', index);
     if (column === 'ipv4Mask') return '255.255.255.0';
     if (column === 'ipv6Mask') return field.nullable ? null : '64';
     if (ipv6Fields.has(column)) {
