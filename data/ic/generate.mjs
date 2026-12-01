@@ -15,7 +15,7 @@ import { parseArgs } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 
 const defaultQuestions = fileURLToPath(new URL('../../questions/', import.meta.url));
-const ipv4Fields = new Set(['ip', 'ipAddress', 'IP_ADDRESS', 'mgmtIp', 'ipv4Gateway', 'aNeIp', 'zNeIp', 'aPortIp', 'zPortIp']);
+const ipv4Fields = new Set(['ip', 'IP', 'ipAddress', 'IP_ADDRESS', 'mgmtIp', 'ipv4Gateway', 'aNeIp', 'zNeIp', 'aPortIp', 'zPortIp']);
 const ipv6Fields = new Set(['ipv6', 'mgmtIpv6', 'ipv6Gateway']);
 
 const quote = name => `"${name.replaceAll('"', '""')}"`;
@@ -188,10 +188,6 @@ export function generate(options, model = loadModel(options.contract, options.ca
       if (field.time.encoding === 'DateText') return iso(ms).slice(0, 10);
       if (field.time.encoding === 'Rfc3339Text') return iso(ms);
       throw new Error(`Unsupported time encoding ${dataset.table}.${column}`);
-    }
-    if (dataset.table === 'EnterpriseNetworkLTP' && column === 'derivedOccupied') {
-      // Model occupancy independently from the operational state.
-      return [0, 1, null][index % 3];
     }
     const values = enums.get(`${dataset.table}.${column}`);
     if (dataset.table === 'EntNetworkElementView' && column === 'classification') return networkDeviceClass(index,seed,dataset.table,enumDefinitions.get(`${dataset.table}.${column}`));
@@ -423,6 +419,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     const active = metricValue('NetworkDeviceKPI', 'operStatusCount', Math.floor(index / 4),
       samples - 1, interval, () => 0.5, samples, anchorMs - days * 86400000, waves);
     row.operState = index % 4 < active ? 'active' : 'inactive';
+    if ('derivedOccupied' in row) row.derivedOccupied = row.operState === 'active' ? 0 : [0, 1, null][index % 3];
   });
   rows.get('EnterpriseOpticalModule').forEach((row, index) => {
     const port = rows.get('EnterpriseNetworkLTP')[index * 4];
@@ -479,7 +476,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
       } else {
         row.resId = (table === 'NetworkDeviceBoardKPI' ? owner.slotNativeId : owner.id) ?? owner.resId ?? owner.diskId ?? id(ownerTable, index);
         if ('tenantId' in row) row.tenantId = owner.tenantId ?? id('V_TENANT', tenants.assignments[index % resources]);
-        if ('parentId' in row) row.parentId = ['NetworkApRadioKPI', 'NetworkApRadioSsidKPI'].includes(table)
+        if ('parentId' in row) row.parentId = table === 'StorageDeviceKPI' ? owner.id : ['NetworkApRadioKPI', 'NetworkApRadioSsidKPI'].includes(table)
           ? rows.get('EntNetworkElementView')[index].id
           : owner.refParentNE ?? owner.parentResId ?? owner.id ?? row.resId;
       }
@@ -662,7 +659,6 @@ export function generate(options, model = loadModel(options.contract, options.ca
       assumptions: [
         'All values are synthetic; generic source fields are deterministic placeholders.',
         'Source-only KPI identity is resId + tenantId (when present) + ts; this is a generation assumption.',
-        'StorageHardDriveKPI ownership is synthetic because the prepared model declares no owner relation.',
         'Polymorphic references select one resource family per row; unmatched alternative relations are reported.',
         'EpochMillis fields use millisecond values; unresolved source semantics remain subject to model TODOs.',
         'Absent alarm acknowledgement/clear times use zero; Local integer times use the same synthetic clock as UTC.',
