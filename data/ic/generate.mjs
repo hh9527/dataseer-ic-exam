@@ -185,6 +185,10 @@ export function generate(options, model = loadModel(options.contract, options.ca
       if (field.time.encoding === 'Rfc3339Text') return iso(ms);
       throw new Error(`Unsupported time encoding ${dataset.table}.${column}`);
     }
+    if (dataset.table === 'EnterpriseNetworkLTP' && column === 'derivedOccupied') {
+      // Model occupancy independently from the operational state.
+      return [0, 1, null][index % 3];
+    }
     const values = enums.get(`${dataset.table}.${column}`);
     if (dataset.table === 'EntNetworkElementView' && column === 'classification') return networkDeviceClass(index,seed,dataset.table,enumDefinitions.get(`${dataset.table}.${column}`));
     if (values) return enumCategoryValue(dataset.table, column, index, seed, enumDefinitions.get(`${dataset.table}.${column}`)) ?? values[index % values.length];
@@ -397,7 +401,9 @@ export function generate(options, model = loadModel(options.contract, options.ca
     row.portIndex = String(index % 4 + 1);
     row.nativeId = row.name;
     row.bandwidth = index % 4 === 3 ? 10000000000 : 1000000000;
+    if (Object.hasOwn(row, 'interfaceType')) row.interfaceType = '2';
     row.ifType = 2;
+    if (Object.hasOwn(row, 'isPort')) row.isPort = 1;
     const active = metricValue('NetworkDeviceKPI', 'operStatusCount', Math.floor(index / 4),
       samples - 1, interval, () => 0.5, samples, anchorMs - days * 86400000, waves);
     row.operState = index % 4 < active ? 'active' : 'inactive';
