@@ -120,7 +120,7 @@ export function appendExamAlarms(alarms,rows,s,alarmProfile){
   const template=alarms.find(a=>a.MECATEGORY===({EntNetworkElementView:'NetworkElement',PhysicalServerView:'PhysicalServer',HuaweiStorageDevice:'HuaweiStorageDevice',EntPonElement:'EntPonElement'}[family]));
   if(!template)throw Error('Missing alarm scenario family '+family);
   const row={...template,...alarmProfile(family,owner,rows.get('EnterpriseNetworkLTP'))};delete row.ports;
-  Object.assign(row,{CSN:alarms.length+1,...alarmFields(name),SEVERITY:severity,ACKED:acked,CLEARED:cleared,MOI:'',
+  Object.assign(row,{CSN:alarms.length+1,...alarmFields(name),SEVERITY:severity,ACKED:acked,CLEARED:cleared,STREXT8:null,MOI:'',
    OCCURUTC:time,OCCURTIME:time,LATESTOCCURUTC:time,LATESTOCCURTIME:time,ARRIVEUTC:time+1000,
    ACKUTC:acked?time+1000:0,CLEARUTC:cleared?time+2000:0,CLEARTIME:cleared?time+2000:0,ENDUTC:cleared?time+2000:0,COMMENTUTC:acked?time+1000:0});
   if (serial) row.MEDN = owner.sn;

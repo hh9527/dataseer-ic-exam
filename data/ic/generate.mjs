@@ -516,6 +516,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
       const {ports, ...profile} = alarmAssets.get(family)[index];
       Object.assign(row, profile);
       row.STREXT13 = owner.projectId ?? id('V_SITE', index);
+      row.STREXT8 = slot % 2 === 0 ? row.STREXT13 : null;
       row.MENAME = owner.name;
       row.MANUFACTURER = owner.manufacturer ?? '';
       row.PRODUCTNAME = owner.productName ?? owner.productmodel ?? '';
