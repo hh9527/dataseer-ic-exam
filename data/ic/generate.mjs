@@ -177,6 +177,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
   const id = (table, index) => `${table}-${String(index + 1).padStart(4, '0')}`;
   function value(dataset, field, index) {
     const column = field.column;
+    if (dataset.table === 'EntNetworkElementView' && column === 'refParentNE') return null;
     if (field.time) {
       const ms = anchorMs - (45 + index) * 86400000;
       if (field.time.encoding === 'EpochMillis') return ms;
