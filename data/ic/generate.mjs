@@ -7,6 +7,7 @@ import { alarmFamilies, alarmProfile, alarmEvent, alarmFields } from './icloud-a
 import { categoryRandom, categoryValue, enumCategoryValue, tenantLayout, networkDevicePresentation, networkDeviceClass } from './icloud-category-profiles.mjs';
 import { normalizeUtcMillis } from './utc-milliseconds.mjs';
 import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync, openSync, readSync, closeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,9 @@ import { parseArgs } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 
 const defaultQuestions = fileURLToPath(new URL('../../questions/', import.meta.url));
+const ipv4Fields = new Set(['ip', 'ipAddress', 'IP_ADDRESS', 'mgmtIp', 'ipv4Gateway', 'aNeIp', 'zNeIp', 'aPortIp', 'zPortIp']);
+const ipv6Fields = new Set(['ipv6', 'mgmtIpv6', 'ipv6Gateway']);
+
 const quote = name => `"${name.replaceAll('"', '""')}"`;
 const iso = ms => new Date(ms).toISOString();
 const hash = data => createHash('sha256').update(data).digest('hex');
@@ -211,7 +215,19 @@ export function generate(options, model = loadModel(options.contract, options.ca
     if (/tenant_?id/i.test(column)) return id('V_TENANT', dataset.table === 'V_TENANT' ? index : tenants.assignments[index % resources]);
     if (/^(projectId|refParentSubnet|siteId|SITE_ID|STREXT13|srcSiteId|destSiteId)$/.test(column)) return id('V_SITE', index % resources);
     if (/^(id|resId|CSN|TENANT_ID|oriResId|frameDn)$/i.test(column)) return id(dataset.table, index);
-    if (/ipAddress|IPADDRESS/i.test(column)) return `192.0.2.${index % 254 + 1}`;
+    if (column === 'ipv4Mask') return '255.255.255.0';
+    if (column === 'ipv6Mask') return field.nullable ? null : '64';
+    if (ipv6Fields.has(column)) {
+      if (column === 'ipv6Gateway') return '2001:db8::1';
+      return `2001:db8::${(index + 2).toString(16)}`;
+    }
+    if (ipv4Fields.has(column)) {
+      if (column === 'ipv4Gateway') return '192.0.2.254';
+      if (dataset.table === 'EnterpriseNetworkLTP') {
+        return `10.${200 + (Math.floor(index / (254 * 256)) % 16)}.${Math.floor(index / 254) % 256}.${index % 254 + 1}`;
+      }
+      return `192.0.2.${index % 254 + 1}`;
+    }
     if (/mac/i.test(column)) return `02:00:00:00:${Math.floor(index / 256).toString(16).padStart(2, '0')}:${(index % 256).toString(16).padStart(2, '0')}`;
     if (/name/i.test(column)) return `${resourceNames[dataset.table] ?? dataset.table}-${String(index + 1).padStart(2, '0')}`;
     return `${column}-${index + 1}`;
@@ -629,7 +645,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     }
     db.exec('COMMIT; ANALYZE');
     const checks = validate(db, model, counts, { anchor, start: iso(startMs) });
-    if (checks.integrity !== 'ok' || checks.emptyTables.length || checks.emptyCarriers.length || checks.invalidTimes.length || checks.invalidEnums.length || checks.missingCpuSeries.length || checks.alarmsWithoutCpuSamples.length || checks.invalidMetricScenarios.length || checks.invalidAlarmTimes.length || checks.invalidAlarmProfiles.length || checks.missingAlarmDays.length || checks.invalidResourceRoles.length) throw new Error(`Validation failed: ${JSON.stringify(checks)}`);
+    if (checks.integrity !== 'ok' || checks.emptyTables.length || checks.emptyCarriers.length || checks.invalidTimes.length || checks.invalidEnums.length || checks.invalidAddresses.length || checks.missingCpuSeries.length || checks.alarmsWithoutCpuSamples.length || checks.invalidMetricScenarios.length || checks.invalidAlarmTimes.length || checks.invalidAlarmProfiles.length || checks.missingAlarmDays.length || checks.invalidResourceRoles.length) throw new Error(`Validation failed: ${JSON.stringify(checks)}`);
     const examCoverage=exam?checkExamCoverage(db,options.examQuestions ?? defaultQuestions,{anchor}):null;
     const alarmDays = db.prepare("SELECT date(OCCURUTC / 1000,'unixepoch') day, count(*) alarms, sum(SEVERITY='1') critical, sum(CLEARED=0) uncleared FROM T_CURRENT_ALARM GROUP BY day ORDER BY day").all();
     db.close();
@@ -687,7 +703,7 @@ function relationSQL(key) {
 
 export function validate(db, model, counts, { anchor, start } = {}) {
   const checks = { integrity: db.prepare('PRAGMA integrity_check').get().integrity_check,
-    emptyTables: [], emptyCarriers: [], invalidTimes: [], invalidEnums: [], relations: [],
+    emptyTables: [], emptyCarriers: [], invalidTimes: [], invalidEnums: [], invalidAddresses: [], relations: [],
     missingCpuSeries: [], alarmsWithoutCpuSamples: [], unsupportedAlarmCpuResources: [],
     invalidMetricScenarios: [], invalidAlarmTimes: [], invalidAlarmProfiles: [], missingAlarmDays: [], invalidResourceRoles: [] };
   for (const [table, parentTable, key, predicate] of [
@@ -698,6 +714,20 @@ export function validate(db, model, counts, { anchor, start } = {}) {
     const invalid = db.prepare(`SELECT count(*) n FROM ${quote(table)} k LEFT JOIN ${quote(parentTable)} p ON k.${quote(key)}=p.id
       WHERE p.id IS NULL OR NOT (${predicate}) OR k.tenantId IS NOT p.tenantId OR k.projectId IS NOT p.projectId`).get().n;
     if (invalid) checks.invalidResourceRoles.push({table, invalid});
+  }
+  const addressColumns = new Set();
+  for (const dataset of model.datasets) {
+    for (const {column} of dataset.fields) {
+      const family = ipv4Fields.has(column) ? 4 : ipv6Fields.has(column) ? 6 : 0;
+      const key = JSON.stringify([dataset.table, column]);
+      if (!family || addressColumns.has(key)) continue;
+      addressColumns.add(key);
+      const values = db.prepare(`SELECT DISTINCT ${quote(column)} AS value FROM ${quote(dataset.table)}
+        WHERE ${quote(column)} IS NOT NULL AND ${quote(column)} <> ''`).all();
+      for (const {value} of values) {
+        if (isIP(value) !== family) checks.invalidAddresses.push({table: dataset.table, column, value});
+      }
+    }
   }
   const ports = db.prepare('SELECT * FROM EnterpriseNetworkLTP').all();
   const assetKey = (category, id) => JSON.stringify([category, id]);
