@@ -225,7 +225,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
       }
       return `192.0.2.${index % 254 + 1}`;
     }
-    if (/mac/i.test(column)) return `02:00:00:00:${Math.floor(index / 256).toString(16).padStart(2, '0')}:${(index % 256).toString(16).padStart(2, '0')}`;
+    if (/mac/i.test(column)) return `02:00:00:${dataset.table === 'EntTerminalElement' ? '01' : '00'}:${Math.floor(index / 256).toString(16).padStart(2, '0')}:${(index % 256).toString(16).padStart(2, '0')}`;
     if (/name/i.test(column)) return `${resourceNames[dataset.table] ?? dataset.table}-${String(index + 1).padStart(2, '0')}`;
     return `${column}-${index + 1}`;
   }
@@ -234,7 +234,8 @@ export function generate(options, model = loadModel(options.contract, options.ca
     if (!source || dataset.fields.some(field => !source.fields.some(entry => entry.name === field.column))) {
       throw new Error(`Catalog/model columns differ: ${table}`);
     }
-    const count = table === 'V_TENANT' ? tenants.count : table === 'EnterpriseNetworkLTP' ? resources * 4 : resources;
+    const rowsPerDevice = {EnterpriseNetworkLTP: 4, PhysicalServerDisk: 4, PhysicalServerMemory: 4, PhysicalServerPSU: 2};
+    const count = table === 'V_TENANT' ? tenants.count : resources * (rowsPerDevice[table] ?? 1);
     rows.set(table, Array.from({ length: count }, (_, index) => Object.fromEntries(dataset.fields.map(field => [field.column, value(dataset, field, index)]))));
   }
   const identities = new Map();
@@ -353,6 +354,18 @@ export function generate(options, model = loadModel(options.contract, options.ca
     row.unUsedCapacity = total - row.usedCapacity;
     row.usedCapacityRate = row.usedCapacity / total;
   });
+  // Share background sites within each tenant while preserving named scenarios.
+  const namedSiteIds = new Set(selectedSites.map(site => site.SITE_ID));
+  const backgroundByTenant = Map.groupBy(network.filter(row => !namedSiteIds.has(row.projectId)), row => row.tenantId);
+  for (const [tenant, devices] of backgroundByTenant) {
+    const locations = sites.filter(site => site.TENANT_ID === tenant && !namedSiteIds.has(site.SITE_ID));
+    if (!locations.length) continue;
+    for (const [index, device] of devices.entries()) {
+      const site = locations[Math.floor(index / 6) % locations.length];
+      device.projectId = site.SITE_ID;
+      device.refParentSubnet = site.SITE_ID;
+    }
+  }
   const exam = options.examProfile ? prepareExamAssets(rows,{anchorMs,availability}) : null;
   if(exam)exam.startMs=anchorMs-days*86400000;
   // Group alternative owners by source column. Separate physical families keep distinct IDs.
