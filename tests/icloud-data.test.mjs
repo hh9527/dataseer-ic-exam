@@ -31,8 +31,8 @@ try {
   const second = generate({ ...options, output: join(directory, 'second') }, model);
   assert.deepEqual(first, second, 'Fixed inputs must reproduce the manifest and database hash');
   assert.deepEqual(readFileSync(join(directory, 'first/icloud.sqlite')), readFileSync(join(directory, 'second/icloud.sqlite')));
-  assert.equal(Object.keys(first.tables).length, 47);
-  assert.equal(first.columns, 715);
+  assert.equal(Object.keys(first.tables).length, 46);
+  assert.equal(first.columns, 707);
   assert.equal(first.checks.relations.length, model.relations.length);
   assertRelationCoverage(first);
   assert.deepEqual(first.checks.emptyCarriers, []);
@@ -321,7 +321,7 @@ try {
   const scenarios = validate(db, model, first.tables, { anchor: options.anchor });
   assert.ok(scenarios.invalidMetricScenarios.some(row => row.table === 'ServerDeviceKPI'));
   assert.ok(scenarios.invalidAlarmTimes.length > 0);
-  console.log('Passed: deterministic database, 47 tables/715 columns, all carriers/relations, UTC windows, trends, grains, validation and failed publication');
+  console.log('Passed: deterministic database, 46 tables/707 columns, all carriers/relations, UTC windows, trends, grains, validation and failed publication');
 } finally {
   db?.close();
   rmSync(directory, { recursive: true });

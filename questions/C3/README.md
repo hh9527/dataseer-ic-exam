@@ -51,11 +51,11 @@ C3 卷共 33 题（C3-001–C3-033），考察关系导航、子部件清单与�
 
 ## 数据来源说明
 
-- 意图取自 `icloud-corpus/query-cases/ic-query/cases/fix-target/` 的 capability-exam-usable 与 capability-exam-adapted 阶段；SQL 一律按本仓 schema（`V_SITE`/`V_TENANT`/`PhysicalServerView`/`EntNetworkElementView`/`T_DEVICE_ALL` 及部件表）重写
+- 意图取自 `icloud-corpus/query-cases/ic-query/cases/fix-target/` 的 capability-exam-usable 与 capability-exam-adapted 阶段；SQL 一律按本仓 schema（`V_SITE`/`V_TENANT`/`PhysicalServerView`/`EntNetworkElementView` 及部件表）重写
 - 降级用例规避：站点过滤被删的「硬盘数量/控制器/BBU」三例按本仓 schema 重建两侧过滤；被改 `WHERE 1=0` 的「容量相等硬盘」「服务器链路」两例重建为可答场景；CE 版两条 `healthStatus` CAST 报错（控制器/BBU）改为文本枚举口径，不与整数 0 直接比较
 - 单位与阈值瑕疵题（C3-015 的 0.2%、C3-028 的 1T）保留歧义，允许澄清或声明口径，数据见证只证明解释所需场景存在
 - 错别字素材「查寻」保留于 C3-018 做澄清题
 
 ## 画像扩展依赖
 
-C3-027 跨源容量等值匹配依赖最小画像扩展：`SYS_StorageDisk.totalCapacity` 由占位文本数值化为 MB 文本（960/1920/3840），与服务器盘 `capacity` 同量纲。扩展见暂存区 `profile-extension.patch`（改 `data/ic/icloud-category-profiles.mjs` 的 `tableCategories`，1 行），保持种子 20260926 确定性，不改表数与列数（47 表 715 列）。其余 29 题现有画像即可见证。
+C3-027 跨源容量等值匹配依赖最小画像扩展：`SYS_StorageDisk.totalCapacity` 由占位文本数值化为 MB 文本（960/1920/3840），与服务器盘 `capacity` 同量纲。扩展见暂存区 `profile-extension.patch`（改 `data/ic/icloud-category-profiles.mjs` 的 `tableCategories`，1 行），保持种子 20260926 确定性，不改表数与列数。其余 29 题现有画像即可见证。
