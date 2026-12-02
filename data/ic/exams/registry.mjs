@@ -5,6 +5,7 @@ import a3 from './a3.mjs';
 import b1 from './b1.mjs';
 import b2 from './b2.mjs';
 import b3 from './b3.mjs';
+import c1 from './c1.mjs';
 import c2 from './c2.mjs';
 import c3 from './c3.mjs';
 import c4 from './c4.mjs';
@@ -20,7 +21,7 @@ export { sharedBaseline };
 export const volumes = Object.freeze([
   a1, a2, a3,
   b1, b2, b3,
-  c2, c3, c4, c5, c6, c7, c8,
+  c1, c2, c3, c4, c5, c6, c7, c8,
   t1,
 ]);
 

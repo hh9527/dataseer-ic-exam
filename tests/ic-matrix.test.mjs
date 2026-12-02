@@ -22,7 +22,7 @@ try {
     const outDir = join(rootTmp, cfg.name);
     const manifest = generate({ ...cfg, examProfile: true, examQuestions: questionsDir, output: outDir }, model);
     assert.equal(hasValidationFailures(manifest.checks), false, `${cfg.name}: validation failed: ${JSON.stringify(manifest.checks)}`);
-    assert.equal(manifest.examCoverage.questions, 302, `${cfg.name}: expected 302 questions`);
+    assert.equal(manifest.examCoverage.questions, 340, `${cfg.name}: expected 340 questions`);
     assert.equal(manifest.examCoverage.passed, true, `${cfg.name}: exam coverage failed`);
   }
 
