@@ -179,6 +179,9 @@ export function generate(options, model = loadModel(options.contract, options.ca
   }
   const tenants = tenantLayout(resources, seed, options.tenants);
   const id = (table, index) => `${table}-${String(index + 1).padStart(4, '0')}`;
+  let nextIpv4 = 0;
+  let nextIpv6 = 2;
+  let nextMac = 0;
   function value(dataset, field, index) {
     const column = field.column;
     if (dataset.table === 'EntNetworkElementView' && column === 'refParentNE') return null;
@@ -216,16 +219,24 @@ export function generate(options, model = loadModel(options.contract, options.ca
     if (column === 'ipv6Mask') return field.nullable ? null : '64';
     if (ipv6Fields.has(column)) {
       if (column === 'ipv6Gateway') return '2001:db8::1';
-      return `2001:db8::${(index + 2).toString(16)}`;
+      return `2001:db8::${(nextIpv6++).toString(16)}`;
     }
     if (ipv4Fields.has(column)) {
       if (column === 'ipv4Gateway') return '192.0.2.254';
       if (dataset.table === 'EnterpriseNetworkLTP') {
         return `10.${200 + (Math.floor(index / (254 * 256)) % 16)}.${Math.floor(index / 254) % 256}.${index % 254 + 1}`;
       }
-      return `192.0.2.${index % 254 + 1}`;
+      if (dataset.table === 'EntNetworkElementView' && column === 'ipAddress' && index < 252) {
+        return `192.0.2.${index + 2}`;
+      }
+      if (nextIpv4 >= 2 * 256 * 254) throw Error('Synthetic IPv4 pool exhausted');
+      const address = nextIpv4++;
+      return `198.${18 + Math.floor(address / (256 * 254))}.${Math.floor(address / 254) % 256}.${address % 254 + 1}`;
     }
-    if (/mac/i.test(column)) return `02:00:00:${dataset.table === 'EntTerminalElement' ? '01' : '00'}:${Math.floor(index / 256).toString(16).padStart(2, '0')}:${(index % 256).toString(16).padStart(2, '0')}`;
+    if (/mac/i.test(column)) {
+      const suffix = (nextMac++).toString(16).padStart(10, '0');
+      return '02:' + suffix.match(/../g).join(':');
+    }
     if (/name/i.test(column)) return `${resourceNames[dataset.table] ?? dataset.table}-${String(index + 1).padStart(2, '0')}`;
     return `${column}-${index + 1}`;
   }
@@ -665,7 +676,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     const manifest = {
       format: 'icloud-synthetic-data/v1', revision: model.revision,
       options: { seed, resources, tenants: tenants.count, days, intervalMinutes, anchor: inputAnchor, storageGapHours, alarmsPerResourcePerDay },
-      generation: { revision: 16, examProfile:exam?'ic-exam/v1':null, namedSiteProfile: 'named-business-sites/v1', namedSites, resourceRoleProfile: 'ap-olt-storage-ownership/v1', ponOpticsProfile: 'hierarchical-path-loss/v1', alarmProfile: 'asset-derived-conditional-events/v3', capacityUtilizationProfile: 'conserved-capacity-mb/v2', samplingProfile: 'seeded-missing-jitter/v1', topologyProfile: 'multi-port-multi-onu/v1', availabilityProfile: 'seeded-device-events/v2', devicePresentationProfile: 'canonical-device-class/v1', waveformProfile: 'business-envelope-seeded-jitter/v2', waveformSha256: hash(readFileSync(new URL('./kpi-waveforms.mjs', import.meta.url))), categoryProfile: 'seeded-weighted-categories/v1', tenantDistribution: { tenants: tenants.count, tiers: tenants.tiers }, alarmSeverityWeights: { critical: 1, major: 1.8, minor: 3.2, warning: 4 }, profile: 'daily-business-demo', seriesGaps, alarmDays, metricBusinessUtcOffsetHours: 8 },
+      generation: { revision: 17, examProfile:exam?'ic-exam/v1':null, namedSiteProfile: 'named-business-sites/v1', namedSites, resourceRoleProfile: 'ap-olt-storage-ownership/v1', ponOpticsProfile: 'hierarchical-path-loss/v1', alarmProfile: 'asset-derived-conditional-events/v3', capacityUtilizationProfile: 'conserved-capacity-mb/v2', samplingProfile: 'seeded-missing-jitter/v1', topologyProfile: 'multi-port-multi-onu/v1', availabilityProfile: 'seeded-device-events/v2', devicePresentationProfile: 'canonical-device-class/v1', waveformProfile: 'business-envelope-seeded-jitter/v2', waveformSha256: hash(readFileSync(new URL('./kpi-waveforms.mjs', import.meta.url))), categoryProfile: 'seeded-weighted-categories/v1', tenantDistribution: { tenants: tenants.count, tiers: tenants.tiers }, alarmSeverityWeights: { critical: 1, major: 1.8, minor: 3.2, warning: 4 }, profile: 'daily-business-demo', seriesGaps, alarmDays, metricBusinessUtcOffsetHours: 8 },
       window: { start: iso(startMs), endExclusive: anchor, samplesPerSeries: samples },
       catalogSha256: hash(catalogBytes), modelSha256: hash(JSON.stringify(model)),
       database: { file: 'icloud.sqlite', sha256: hashFile(databasePath) },
