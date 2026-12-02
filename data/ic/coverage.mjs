@@ -3,6 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import * as examC6 from './exam-c6.mjs';
+import * as examC7 from './exam-c7.mjs';
+import * as examC8 from './exam-c8.mjs';
 
 // Witnesses check the conditions in each task, not an expected answer. Counts
 // are minimum scenario coverage; ranking and presentation remain exam work.
@@ -460,6 +463,9 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(t(18),`SELECT DISTINCT k.resId FROM DeviceOnlineKPI k WHERE ${recent(7)}`,10);
 
   catalog.set(c(94), {checks: [], boundary: '服务器统一状态没有旧健康状态的未知编码'});
+  // C6–C8 能力官能卷：各模块向同一 catalog 注册见证，共享 SQL 助手与场景常量。
+  const ctx={add,extra,catalog,resources,metric,alarm,component,ports,window,recent,lastDay,alarmWindow,network,sw,ap,hq,company,flash,end,day,sqlTime,iso};
+  for(const m of [examC6,examC7,examC8])m.register?.(ctx);
   const files = readdirSync(directory,{withFileTypes:true}).filter(x=>x.isDirectory()).flatMap(x=>
     readdirSync(join(directory,x.name)).filter(f=>/\.md$/.test(f)&&f.toUpperCase()!=='README.MD').map(f=>join(directory,x.name,f))).sort();
   const results = files.map(file=>{
@@ -478,7 +484,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   });
   const ids=new Set(results.map(r=>r.id));
   const missing=[...catalog.keys()].filter(id=>!ids.has(id));
-  if(results.length!==282 || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
+  if(results.length!==catalog.size || missing.length)throw Error(`Exam inventory mismatch: ${results.length} questions; missing ${missing.join(', ')}`);
   const failed=results.filter(r=>r.checks.some(c=>!c.passed));
   if(failed.length)throw Error(`Exam data coverage failed:\n${failed.map(r=>`${r.id}: ${r.checks.filter(c=>!c.passed).map(c=>`${c.rows}/${c.minimum} witnesses: ${c.sql}`).join('; ')}`).join('\n')}`);
   return {format:'ic-exam-coverage/v1',anchor:iso(end),questions:results.length,results};

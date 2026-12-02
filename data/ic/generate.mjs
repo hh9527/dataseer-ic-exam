@@ -1,4 +1,7 @@
 import {prepareExamAssets,finishExamAssets,appendExamAlarms,examMetric,examExtraTimes} from './icloud-exam-profile.mjs';
+import * as examC6 from './exam-c6.mjs';
+import * as examC7 from './exam-c7.mjs';
+import * as examC8 from './exam-c8.mjs';
 import {checkExamCoverage} from './coverage.mjs';
 import { createAvailability } from './icloud-availability.mjs';
 import { createKpiWaves } from './kpi-waveforms.mjs';
@@ -454,6 +457,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
   });
   if(exam)finishExamAssets(rows,exam);
   for (const storage of rows.get("HuaweiStorageDevice")) storage.parentResId = storage.projectId;
+  if(exam){const assetCtx={anchorMs,anchor,exam,availability,rows};for(const m of [examC6,examC7,examC8])m.applyAssets?.(rows,assetCtx);}
   const ownerTables = {
     NetworkDeviceInterfaceKPI: 'EnterpriseNetworkLTP', NetworkDeviceBoardKPI: 'EnterpriseSlot',
     LinkOnlineKPI: 'EntPonElement', ServerDeviceKPI: 'PhysicalServerView', StorageDeviceKPI: 'HuaweiStorageDevice',
@@ -576,6 +580,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     }
   }
   if(exam)appendExamAlarms(alarms,rows,exam,alarmProfile);
+  if(exam){const assetCtx={anchorMs,anchor,exam,availability,rows};for(const m of [examC6,examC7,examC8])m.applyAlarms?.(alarms,rows,assetCtx);}
   rows.set('T_CURRENT_ALARM', alarms);
   rows.get('EnterpriseFrame').at(-1).remark = null;
   mkdirSync(dirname(output), { recursive: true });

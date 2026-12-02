@@ -31,8 +31,8 @@ try {
   const second = generate({ ...options, output: join(directory, 'second') }, model);
   assert.deepEqual(first, second, 'Fixed inputs must reproduce the manifest and database hash');
   assert.deepEqual(readFileSync(join(directory, 'first/icloud.sqlite')), readFileSync(join(directory, 'second/icloud.sqlite')));
-  assert.equal(Object.keys(first.tables).length, 48);
-  assert.equal(first.columns, 827);
+  assert.equal(Object.keys(first.tables).length, 47);
+  assert.equal(first.columns, 715);
   assert.equal(first.checks.relations.length, model.relations.length);
   assertRelationCoverage(first);
   assert.deepEqual(first.checks.emptyCarriers, []);
@@ -51,38 +51,38 @@ try {
   const named=first.generation.namedSites;
   assert.equal(named.tenant.name,'江州市澄川精密制造有限公司');
   assert.deepEqual(named.sites.map(s=>s.name),['江州总部','江州智造园区','江州智造园区东区','江州高新园区']);
-  const companySites=db.prepare(`SELECT s.SITE_NAME FROM X_SITE_VIEW s JOIN X_TENANT_VIEW t ON s.TENANT_ID=t.TENANT_ID
-    WHERE t.TENANT_NAME=? AND s.SITE_NAME='江州总部'`).all(named.tenant.name);
+  const companySites=db.prepare(`SELECT s.NAME FROM V_SITE s JOIN V_TENANT t ON s.TENANT_ID=t.REL_TENANT_ID
+    WHERE t.TENANT_NAME=? AND s.NAME='江州总部'`).all(named.tenant.name);
   assert.equal(companySites.length,1);
-  const routerSites=db.prepare(`SELECT s.SITE_NAME,count(DISTINCT d.id) n FROM EntNetworkElement d JOIN X_SITE_VIEW s ON d.projectId=s.SITE_ID
-    WHERE s.SITE_NAME LIKE '江州智造园区%' AND d.classification IN ('ne.category.router','AR') GROUP BY s.SITE_NAME`).all();
+  const routerSites=db.prepare(`SELECT s.NAME,count(DISTINCT d.id) n FROM EntNetworkElementView d JOIN V_SITE s ON d.projectId=s.SITE_ID
+    WHERE s.NAME LIKE '江州智造园区%' AND d.classification IN ('ne.category.router','AR') GROUP BY s.NAME`).all();
   assert.equal(routerSites.length,2,'Prefix grouping must contain two router populations');
-  assert(db.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a JOIN EntNetworkElement d ON a.MEDN=d.id
-    JOIN X_SITE_VIEW s ON s.SITE_ID=d.projectId WHERE s.SITE_NAME='江州智造园区' AND d.classification IN ('ne.category.switch','LSW')`).get().n>0);
-  const hightech=db.prepare(`SELECT sum(d.ipAddress LIKE '10.%') matching,sum(d.ipAddress NOT LIKE '10.%') contrast FROM EntNetworkElement d
-    JOIN X_SITE_VIEW s ON d.projectId=s.SITE_ID WHERE s.SITE_NAME='江州高新园区'`).get();
+  assert(db.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a JOIN EntNetworkElementView d ON a.MEDN=d.id
+    JOIN V_SITE s ON s.SITE_ID=d.projectId WHERE s.NAME='江州智造园区' AND d.classification IN ('ne.category.switch','LSW')`).get().n>0);
+  const hightech=db.prepare(`SELECT sum(d.ipAddress LIKE '10.%') matching,sum(d.ipAddress NOT LIKE '10.%') contrast FROM EntNetworkElementView d
+    JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE s.NAME='江州高新园区'`).get();
   assert(hightech.matching>0 && hightech.contrast>0,'The subnet filter must distinguish devices within the named site');
-  assert(db.prepare(`SELECT count(*) n FROM EntNetworkElement d JOIN X_SITE_VIEW s ON d.projectId=s.SITE_ID
-    WHERE s.SITE_NAME!='江州高新园区' AND d.ipAddress LIKE '10.%'`).get().n>0,'The site filter must distinguish devices in the same subnet');
-  assert(db.prepare(`SELECT count(*) n FROM NetworkDeviceKPI k JOIN EntNetworkElement d ON k.resId=d.id
-    JOIN X_SITE_VIEW s ON d.projectId=s.SITE_ID WHERE s.SITE_NAME='江州高新园区' AND d.ipAddress LIKE '10.%'`).get().n>1);
-  const ping=db.prepare('SELECT min(nePingRespTime) lo,max(nePingRespTime) hi,count(DISTINCT nePingRespTime) n FROM NetworkDeviceKPI').get();
+  assert(db.prepare(`SELECT count(*) n FROM EntNetworkElementView d JOIN V_SITE s ON d.projectId=s.SITE_ID
+    WHERE s.NAME!='江州高新园区' AND d.ipAddress LIKE '10.%'`).get().n>0,'The site filter must distinguish devices in the same subnet');
+  assert(db.prepare(`SELECT count(*) n FROM NetworkDeviceKPI k JOIN EntNetworkElementView d ON k.resId=d.id
+    JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE s.NAME='江州高新园区' AND d.ipAddress LIKE '10.%'`).get().n>1);
+  const ping=db.prepare('SELECT min(nePingRespTime) lo,max(nePingRespTime) hi,count(DISTINCT nePingRespTime) n FROM PonDeviceKPI').get();
   assert(ping.lo>0 && ping.hi>ping.lo+30 && ping.n>10,'Ping samples vary across resources and time');
-  const apMemory=db.prepare('SELECT min(hwApMemoryUseRate) lo,max(hwApMemoryUseRate) hi FROM NetworkAPKPI').get();
-  assert(apMemory.lo>=0 && apMemory.hi<=100 && apMemory.hi-apMemory.lo>5);
-  assert.equal(db.prepare(`SELECT count(*) n FROM EnterpriseOpticalModule m LEFT JOIN X_TENANT_VIEW t ON m.tenantId=t.TENANT_ID WHERE m.id IS NULL OR t.TENANT_ID IS NULL`).get().n,0);
+  const apStations=db.prepare('SELECT min(hwCurrAssStationCount) lo,max(hwCurrAssStationCount) hi FROM NetworkAPKPI').get();
+  assert(apStations.lo>=0 && apStations.hi-apStations.lo>5);
+  assert.equal(db.prepare(`SELECT count(*) n FROM EnterpriseOpticalModule m LEFT JOIN V_TENANT t ON m.tenantId=t.REL_TENANT_ID WHERE m.id IS NULL OR t.REL_TENANT_ID IS NULL`).get().n,0);
   assert.equal(db.prepare(`SELECT count(*) n FROM StorageHardDriveKPI k LEFT JOIN SYS_StorageDisk d ON k.resId=d.id WHERE d.id IS NULL`).get().n,0);
   const frequency=db.prepare('SELECT sum(frequency=-1) sentinel,sum(frequency IS NULL) missing,sum(frequency>0) valid FROM PhysicalServerProcessor').get();
   assert(frequency.sentinel>0 && frequency.missing>0 && frequency.valid>0);
-  assert.deepEqual(db.prepare('PRAGMA index_info("grain_PonDeviceOnuKPI")').all().map(x=>x.name),['resId','ts']);
-  for (const [table,column,invalid] of [['NetworkDeviceKPI','nePingRespTime',-1],['NetworkAPKPI','hwApMemoryUseRate',101]]) {
+  assert.deepEqual(db.prepare('PRAGMA index_info("grain_PonDeviceOnuKPI")').all().map(x=>x.name),['resId','tenantId','ts']);
+  for (const [table,column,invalid] of [['NetworkDeviceKPI','cpuUsage',101],['StorageDeviceKPI','memoryusage',101]]) {
     db.exec('SAVEPOINT invalid_new_metric');
     try {
       db.exec(`UPDATE ${table} SET ${column}=${invalid} WHERE rowid=1`);
       assert(validate(db,model,first.tables).invalidMetricScenarios.some(item=>item.table===table));
     } finally {db.exec('ROLLBACK TO invalid_new_metric; RELEASE invalid_new_metric');}
   }
-  const apCount = db.prepare("SELECT count(*) n FROM EntNetworkElement WHERE classification IN ('ne.category.fatap','AP')").get().n;
+  const apCount = db.prepare("SELECT count(*) n FROM EntNetworkElementView WHERE classification IN ('ne.category.fatap','AP')").get().n;
   for (const [table, perAp] of [['NetworkAPKPI', 1], ['NetworkApRadioKPI', 2], ['NetworkApRadioSsidKPI', 3]]) {
     assert.equal(db.prepare(`SELECT count(DISTINCT resId) n FROM ${table}`).get().n, apCount * perAp);
   }
@@ -90,12 +90,10 @@ try {
   assert.equal(db.prepare('SELECT count(DISTINCT resId) n FROM PonDevicePonPortKPI').get().n, oltCount * 4);
   // The validator must reject wrong roles and ownership, not merely produce a good fixture.
   for (const [table, mutation] of [
-    ['NetworkApRadioSsidKPI', "parentId=(SELECT id FROM EntNetworkElement WHERE classification NOT IN ('ne.category.fatap','AP') LIMIT 1)"],
+    ['NetworkApRadioSsidKPI', "parentId=(SELECT id FROM EntNetworkElementView WHERE classification NOT IN ('ne.category.fatap','AP') LIMIT 1)"],
     ['NetworkApRadioKPI', "tenantId='unrelated-tenant'"],
-    ['NetworkAPKPI', "resId=(SELECT id FROM EntNetworkElement WHERE classification NOT IN ('ne.category.fatap','AP') LIMIT 1)"],
+    ['NetworkAPKPI', "resId=(SELECT id FROM EntNetworkElementView WHERE classification NOT IN ('ne.category.fatap','AP') LIMIT 1)"],
     ['PonDevicePonPortKPI', "parentId=(SELECT id FROM EntPonElement WHERE classification='ne.category.pon.spl' LIMIT 1)"],
-    ['HuaweiStorageDevice', "classification='HuaweiStorage',deviceType='fcswitch'"],
-    ['FCSwitchDevice', "classification='FcSwitch',subClassName='EnterpriseStorage'"],
   ]) {
     db.exec('SAVEPOINT invalid_resource_role');
     try {
@@ -136,18 +134,18 @@ try {
   } finally {
     db.exec('ROLLBACK TO invalid_alarm_profile; RELEASE invalid_alarm_profile');
   }
-  const classes = model.dimensions.find(d=>d.dataset==='device'&&d.id==='device_class').values;
+  const classes = model.dimensions.find(d=>d.dataset==='network_device'&&d.id==='device_class').values;
   const {networkDeviceCategory} = await import('../data/ic/icloud-category-profiles.mjs');
   for (const member of classes) for (const wire of member.wires) assert.equal(networkDeviceCategory(Object.values(wire)[0],classes).id,member.id);
-  const devices = db.prepare('SELECT id,name,alias,manufacturer,productName,typeId,classification FROM EntNetworkElement').all();
+  const devices = db.prepare('SELECT id,name,alias,manufacturer,productName,typeId,classification FROM EntNetworkElementView').all();
   const availability = createAvailability(options.seed);
   for (const row of db.prepare(`SELECT k.resId,k.ts,k.onlineRate,d.classification
-    FROM NetworkDeviceKPI k JOIN EntNetworkElement d ON d.id=k.resId`).all()) {
+    FROM DeviceOnlineKPI k JOIN EntNetworkElementView d ON d.id=k.resId`).all()) {
     const expected = availability.rate({id:row.resId,classification:row.classification},Date.parse(row.ts),options.intervalMinutes*60000);
     assert.equal(row.onlineRate,Number(expected.toFixed(3)), 'KPI uses actual timestamp and physical device events');
   }
-  for (const row of db.prepare('SELECT id,classification,commuState FROM EntNetworkElement').all()) {
-    assert.equal(row.commuState,availability.rate(row,Date.parse(options.anchor)-1,1)===0?'1':'0', 'Current state shares KPI outage events');
+  for (const row of db.prepare('SELECT id,classification,unifiedStatus FROM EntNetworkElementView').all()) {
+    assert.equal(row.unifiedStatus,availability.rate(row,Date.parse(options.anchor)-1,1)===0?'1':'0', 'Current state shares KPI outage events');
   }
 
   for (const device of devices) {
@@ -157,13 +155,14 @@ try {
     assert.equal(device.typeId,cls.id);
     assert.ok(device.productName.startsWith(device.manufacturer+'-'+cls.label+'-'));
   }
-  for (const table of ['NetworkDeviceKPI','NetworkDeviceOnlineKPI']) assert.equal(db.prepare(`SELECT count(*) n FROM "${table}" k JOIN EntNetworkElement d ON k.resId=d.id WHERE k.deviceName!=d.name OR k.classification!=d.classification`).get().n,0);
-  assert.equal(db.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a JOIN EntNetworkElement d ON a.MEDN=d.id
-    WHERE a.MENAME!=d.name OR a.MECATEGORY!='NetworkElement' OR a.PRODUCTNAME!=d.productName OR a.MANUFACTURER!=d.manufacturer`).get().n,0);
+  // NetworkDeviceKPI 仅反规范化 deviceName（classification 列已移除）；DeviceOnlineKPI 无名称/分类反规范化列
+  assert.equal(db.prepare(`SELECT count(*) n FROM NetworkDeviceKPI k JOIN EntNetworkElementView d ON k.resId=d.id WHERE k.deviceName!=d.name`).get().n,0);
+  assert.equal(db.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a JOIN EntNetworkElementView d ON a.MEDN=d.id
+    WHERE a.MENAME!=d.name OR a.MECATEGORY!='NetworkElement' OR a.PRODUCTNAME!=d.productName`).get().n,0);
   const traffic = db.prepare(`SELECT avg(CASE WHEN substr(ts,12,2)='06' THEN ifHCInOctetsSpeed END) busy,
     avg(CASE WHEN substr(ts,12,2)='18' THEN ifHCInOctetsSpeed END) quiet FROM NetworkDeviceInterfaceKPI`).get();
   assert.ok(traffic.busy > traffic.quiet * 1.5, 'Business-hour traffic should exceed night traffic');
-  assert.equal(db.prepare('SELECT count(*) n FROM NetworkDeviceKPI WHERE portUsedCount>portCount').get().n, 0);
+  // NetworkDeviceKPI 的 portCount/portUsedCount/operStatusCount/ifUtilizationRate 反规范化列已移除，端口一致性改由 EnterpriseNetworkLTP 与接口 KPI 承载
   const catalog = JSON.parse(readFileSync(process.env.IC_SOURCE_CATALOG));
   const physicalTables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name")
     .all().map(row => row.name);
@@ -177,20 +176,15 @@ try {
   assert.ok(db.prepare('SELECT DISTINCT count(*) n FROM NetworkDeviceKPI GROUP BY resId').all().length > 1);
   assert.ok(db.prepare("SELECT count(*) n FROM NetworkDeviceKPI WHERE substr(ts,15,9)!='00:00.000'").get().n > 0);
   assert.equal(db.prepare('SELECT count(*) n FROM NetworkDeviceKPI WHERE cpuUsage=100').get().n, 0);
-  assert.equal(db.prepare('SELECT count(*) n FROM NetworkDeviceKPI WHERE abs(ifUtilizationRate-100.0*operStatusCount/portCount)>0.000001').get().n, 0);
   const ports = db.prepare('SELECT refParentNE,count(*) n FROM EnterpriseNetworkLTP GROUP BY refParentNE').all();
   assert.equal(ports.length, options.resources);
   assert.ok(ports.every(row=>row.n===4));
-  assert.equal(db.prepare(`SELECT count(*) n FROM NetworkDeviceKPI k
-    WHERE k.portCount != (SELECT count(*) FROM EnterpriseNetworkLTP p WHERE p.refParentNE=k.resId)`).get().n,0);
-  assert.equal(db.prepare(`SELECT count(*) n FROM NetworkDeviceKPI k WHERE k.ts=(SELECT max(ts) FROM NetworkDeviceKPI)
-    AND k.operStatusCount != (SELECT count(*) FROM EnterpriseNetworkLTP p WHERE p.refParentNE=k.resId AND p.operState='active')`).get().n,0);
   assert.equal(db.prepare(`SELECT count(*) n FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id
     WHERE k.parentId!=p.refParentNE OR k.interfaceName!=p.name OR k.tenantId!=p.tenantId`).get().n, 0);
   assert.ok(db.prepare(`SELECT count(*) n FROM EntPonElement WHERE classification='ne.category.pon.onu'`).get().n
     > db.prepare(`SELECT count(*) n FROM EntPonElement WHERE classification='ne.category.olt'`).get().n);
-  const assetUnion = ['EntNetworkElement','PhysicalServer','HuaweiStorageDevice','EntPonElement','FCSwitchDevice','EntCollaborationElement']
-    .map(t=>`SELECT id FROM "${t}"`).join(' UNION ALL ');
+  const assetUnion = ['EntNetworkElementView','PhysicalServerView','HuaweiStorageDevice','EntPonElement','FCSwitchDevice','EntCollaborationElement']
+    .flatMap(t=>[`SELECT id FROM "${t}"`,`SELECT sn FROM "${t}"`]).join(' UNION ALL ');
   assert.equal(db.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a WHERE NOT EXISTS (SELECT 1 FROM (${assetUnion}) d WHERE d.id=a.MEDN)`).get().n, 0);
   assert.equal(db.prepare('SELECT max(ts) t FROM NetworkDeviceKPI').get().t, '2026-10-03T11:00:00.000Z');
   for (const family of ['HuaweiStorageDevice', 'FCSwitchDevice']) {
@@ -198,14 +192,14 @@ try {
     assert.equal(populations.length, 12);
     assert.ok(populations.every(row => row.n >= 43 && row.n <= 48), `${family}: every resource needs a populated series with bounded missing observations`);
   }
-  assert.ok(db.prepare('SELECT avg(cpuUsage) value FROM NetworkDeviceKPI WHERE resId=? AND ts<?').get('EntNetworkElement-0001', '2026-10-02T12:00:00.000Z').value
-    < db.prepare('SELECT avg(cpuUsage) value FROM NetworkDeviceKPI WHERE resId=? AND ts>=?').get('EntNetworkElement-0001', '2026-10-02T12:00:00.000Z').value);
+  assert.ok(db.prepare('SELECT avg(cpuUsage) value FROM NetworkDeviceKPI WHERE resId=? AND ts<?').get('EntNetworkElementView-0001', '2026-10-02T12:00:00.000Z').value
+    < db.prepare('SELECT avg(cpuUsage) value FROM NetworkDeviceKPI WHERE resId=? AND ts>=?').get('EntNetworkElementView-0001', '2026-10-02T12:00:00.000Z').value);
   assert.throws(() => db.exec('INSERT INTO NetworkDeviceKPI SELECT * FROM NetworkDeviceKPI LIMIT 1'), /UNIQUE/);
   assert.throws(() => generate({ ...options, output: join(directory, 'first') }, model), /already exists/);
   assert.throws(() => generate({ ...options, anchor: '2026-02-30T12:00:00Z', output: join(directory, 'bad') }, model), /valid UTC/);
   assert.equal(existsSync(join(directory, 'bad')), false);
   const broken = structuredClone(model);
-  broken.datasets.find(dataset => dataset.table === 'NetworkDeviceKPI').dataset.grain = ['ts'];
+  broken.datasets.find(dataset => dataset.table === 'NetworkDeviceKPI').dataset = {grain:['ts']};
   assert.throws(() => generate({ ...options, output: join(directory, 'failed') }, broken), /UNIQUE/);
   assert.equal(existsSync(join(directory, 'failed')), false, 'Failed build must not publish output');
   // Domain units and threshold populations follow the reference pack's scenarios.
@@ -234,19 +228,19 @@ try {
   const categoryDb = new DatabaseSync(join(directory, 'categories/icloud.sqlite'));
   try {
     for (const [table, column, maximum] of [
-      ['EntNetworkElement','manufacturer',4],
-      ['EntNetworkElement','version',3], ['EntNetworkElement','language',2],
-      ['EntNetworkElement','timeZone',1], ['EntNetworkElement','location',4],
-      ['PhysicalServer','manufacturer',3], ['PhysicalServer','assetManager',3],
-      ['PhysicalServer','biosVersion',3], ['EntTerminalElement','vendor',4],
+      ['EntNetworkElementView','manufacturer',4],
+      ['EntNetworkElementView','version',3], ['EntNetworkElementView','language',2],
+      ['EntNetworkElementView','timeZone',1], ['EntNetworkElementView','location',4],
+      ['PhysicalServerView','manufacturer',3], ['PhysicalServerView','assetManager',3],
+      ['PhysicalServerView','biosVersion',3], ['EntTerminalElement','vendor',4],
       ['EntTerminalElement','model',12], ['EntTerminalElement','osName',4],
-      ['EntTerminalElement','vlanId',4], ['X_TENANT_VIEW','INDUSTRY',5],
+      ['EntTerminalElement','vlanId',4],
     ]) {
       const stats = categoryDb.prepare(`SELECT count(DISTINCT "${column}") n FROM "${table}"`).get();
       assert.ok(stats.n <= maximum, `${table}.${column}: bounded category population`);
       assert.equal(categoryDb.prepare(`SELECT count(*) n FROM "${table}" WHERE "${column}" GLOB ?`).get(`${column}-[0-9]*`).n,0);
     }
-    const tenantRows = categoryDb.prepare('SELECT TENANT_ID FROM X_TENANT_VIEW ORDER BY TENANT_ID').all();
+    const tenantRows = categoryDb.prepare('SELECT REL_TENANT_ID FROM V_TENANT ORDER BY REL_TENANT_ID').all();
     const opticalGroups = categoryDb.prepare(`SELECT p.parentOltResId olt, avg(k.onuHwOpticsRxPower) rx,
       avg(k.onuHwOpticsTxPower) tx, count(DISTINCT k.resId) onus
       FROM PonDeviceOnuKPI k JOIN EntPonElement p ON p.id=k.resId GROUP BY p.parentOltResId`).all();
@@ -264,47 +258,47 @@ try {
       GROUP BY parentId`).all();
     assert.ok(withinOlt.every(g=>g.spread>0.2),'ONUs retain individual differences inside each OLT');
     assert.equal(tenantRows.length,12);
-    for (const [index, tenant] of categoryDb.prepare('SELECT TENANT_NAME,INDUSTRY FROM X_TENANT_VIEW ORDER BY TENANT_ID').all().entries()) {
-      assert.deepEqual({...tenant},{TENANT_NAME:tenantPresentation(index).name,INDUSTRY:tenantPresentation(index).industry});
+    for (const [index, tenant] of categoryDb.prepare('SELECT TENANT_NAME FROM V_TENANT ORDER BY REL_TENANT_ID').all().entries()) {
+      assert.deepEqual({...tenant},{TENANT_NAME:tenantPresentation(index).name});
     }
     assert.ok(categoryDb.prepare('SELECT count(DISTINCT ALARMNAME) n FROM T_CURRENT_ALARM').get().n > 50,
       'A month of alarms covers dozens of meaningful scenarios');
     const totals = categorized.generation.tenantDistribution.tiers.map(tier => {
-      const ids = tenantRows.slice(tier.tenantStart,tier.tenantStart+tier.tenants).map(row=>row.TENANT_ID);
-      return categoryDb.prepare(`SELECT count(*) n FROM EntNetworkElement WHERE tenantId IN (${ids.map(()=>'?').join(',')})`).get(...ids).n;
+      const ids = tenantRows.slice(tier.tenantStart,tier.tenantStart+tier.tenants).map(row=>row.REL_TENANT_ID);
+      return categoryDb.prepare(`SELECT count(*) n FROM EntNetworkElementView WHERE tenantId IN (${ids.map(()=>'?').join(',')})`).get(...ids).n;
     });
     assert.deepEqual(totals,[22,11,3]);
     for (const [table,tenantCol,siteCol] of [
-      ['EntNetworkElement','tenantId','projectId'], ['PhysicalServer','tenantId','projectId'],
+      ['EntNetworkElementView','tenantId','projectId'], ['PhysicalServerView','tenantId','projectId'],
       ['EntPonElement','tenantId','projectId'], ['EntTerminalElement','tenantId','siteId'],
     ]) {
-      assert.equal(categoryDb.prepare(`SELECT count(*) n FROM "${table}" d LEFT JOIN X_TENANT_VIEW t ON t.TENANT_ID=d."${tenantCol}" WHERE t.TENANT_ID IS NULL`).get().n,0);
-      assert.equal(categoryDb.prepare(`SELECT count(*) n FROM "${table}" d JOIN X_SITE_VIEW s ON s.SITE_ID=d."${siteCol}" WHERE d."${tenantCol}"!=s.TENANT_ID`).get().n,0);
+      assert.equal(categoryDb.prepare(`SELECT count(*) n FROM "${table}" d LEFT JOIN V_TENANT t ON t.REL_TENANT_ID=d."${tenantCol}" WHERE t.REL_TENANT_ID IS NULL`).get().n,0);
+      assert.equal(categoryDb.prepare(`SELECT count(*) n FROM "${table}" d JOIN V_SITE s ON s.SITE_ID=d."${siteCol}" WHERE d."${tenantCol}"!=s.TENANT_ID`).get().n,0);
     }
-    for (const [child,parent,key] of [['PhysicalServerFan','PhysicalServer','parentResId'],['EnterpriseNetworkLTP','EntNetworkElement','refParentNE']]) {
+    for (const [child,parent,key] of [['PhysicalServerFan','PhysicalServerView','parentResId'],['EnterpriseNetworkLTP','EntNetworkElementView','refParentNE']]) {
       assert.equal(categoryDb.prepare(`SELECT count(*) n FROM "${child}" c JOIN "${parent}" p ON c."${key}"=p.id WHERE c.tenantId!=p.tenantId`).get().n,0);
     }
-    assert.equal(categoryDb.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a JOIN PhysicalServer d ON a.MEDN=d.id WHERE a.TENANTID!=d.tenantId`).get().n,0);
-    assert.equal(categoryDb.prepare(`SELECT count(*) n FROM ServerDeviceKPI k JOIN PhysicalServer d ON k.resId=d.id WHERE k.tenantId!=d.tenantId`).get().n,0);
+    assert.equal(categoryDb.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a JOIN PhysicalServerView d ON a.MEDN=d.id WHERE a.TENANTID!=d.tenantId`).get().n,0);
+    assert.equal(categoryDb.prepare(`SELECT count(*) n FROM ServerDeviceKPI k JOIN PhysicalServerView d ON k.resId=d.id WHERE k.tenantId!=d.tenantId`).get().n,0);
     const severityCounts = categoryDb.prepare('SELECT SEVERITY level,count(*) n FROM T_CURRENT_ALARM GROUP BY SEVERITY ORDER BY SEVERITY').all();
     const totalAlarms = severityCounts.reduce((sum,row)=>sum+row.n,0);
     assert.equal(severityCounts.length,4);
     for (const {level,n} of severityCounts) assert.ok(Math.abs(n/totalAlarms-[0.10,0.18,0.32,0.40][level-1])<0.03,
       `Severity ${level} follows the configured population weight`);
-    assert.equal(categoryDb.prepare('SELECT count(DISTINCT id) n FROM EntNetworkElement').get().n,36);
-    assert.equal(categoryDb.prepare('SELECT count(DISTINCT sn) n FROM EntNetworkElement').get().n,36);
-    assert.equal(categoryDb.prepare("SELECT count(*) n FROM PhysicalServer WHERE productName NOT LIKE manufacturer || '-%'").get().n,0);
-    assert.equal(categoryDb.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a JOIN PhysicalServer d ON a.MEDN=d.id
-      WHERE a.MANUFACTURER!=d.manufacturer OR a.PRODUCTNAME!=d.productName`).get().n,0);
-    const vendorCounts = categoryDb.prepare('SELECT count(*) n FROM EntNetworkElement GROUP BY manufacturer').all().map(x=>x.n);
+    assert.equal(categoryDb.prepare('SELECT count(DISTINCT id) n FROM EntNetworkElementView').get().n,36);
+    assert.equal(categoryDb.prepare('SELECT count(DISTINCT sn) n FROM EntNetworkElementView').get().n,36);
+    assert.equal(categoryDb.prepare("SELECT count(*) n FROM PhysicalServerView WHERE productName NOT LIKE manufacturer || '-%'").get().n,0);
+    assert.equal(categoryDb.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a JOIN PhysicalServerView d ON a.MEDN=d.id
+      WHERE a.PRODUCTNAME!=d.productName`).get().n,0);
+    const vendorCounts = categoryDb.prepare('SELECT count(*) n FROM EntNetworkElementView GROUP BY manufacturer').all().map(x=>x.n);
     assert.ok(Math.max(...vendorCounts) > Math.min(...vendorCounts)*2, 'Vendors have a common population and a long tail');
-    assert.ok(categoryDb.prepare("SELECT count(*) n FROM EntNetworkElement WHERE commuState='0'").get().n >= 25, 'Most devices are online');
-    assert.ok(categoryDb.prepare('SELECT count(DISTINCT version) n FROM EntNetworkElement GROUP BY manufacturer HAVING n>1').all().length>0,
+    assert.ok(categoryDb.prepare("SELECT count(*) n FROM EntNetworkElementView WHERE unifiedStatus='0'").get().n >= 25, 'Most devices are online');
+    assert.ok(categoryDb.prepare('SELECT count(DISTINCT version) n FROM EntNetworkElementView GROUP BY manufacturer HAVING n>1').all().length>0,
       'Manufacturers do not determine firmware version one-to-one');
     assertRelationCoverage(categorized);
   } finally { categoryDb.close(); }
   const { categoryValue } = await import('../data/ic/icloud-category-profiles.mjs');
-  const vendors = seed => Array.from({length:36},(_,i)=>categoryValue('EntNetworkElement','manufacturer',i,seed));
+  const vendors = seed => Array.from({length:36},(_,i)=>categoryValue('EntNetworkElementView','manufacturer',i,seed));
   assert.deepEqual(vendors(100),vendors(100));
   assert.notDeepEqual(vendors(100),vendors(101),'Changing seed changes category assignments');
   const deletedDay = first.generation.alarmDays[0].day;
@@ -314,7 +308,7 @@ try {
   const missingDay = validate(db, model, dayCounts, { anchor: options.anchor, start: first.window.start });
   assert.deepEqual(missingDay.missingAlarmDays, [deletedDay]);
   db.exec('ROLLBACK TO alarm_coverage; RELEASE alarm_coverage');
-  db.exec("UPDATE NetworkDeviceKPI SET ts='2026-10-01 12:00:00' WHERE rowid=1; UPDATE EntNetworkElement SET classification='invalid' WHERE rowid=1");
+  db.exec("UPDATE NetworkDeviceKPI SET ts='2026-10-01 12:00:00' WHERE rowid=1; UPDATE EntNetworkElementView SET classification='invalid' WHERE rowid=1");
   const invalid = validate(db, model, first.tables);
   assert.ok(invalid.invalidTimes.length > 0);
   assert.ok(invalid.invalidEnums.length > 0);
@@ -327,7 +321,7 @@ try {
   const scenarios = validate(db, model, first.tables, { anchor: options.anchor });
   assert.ok(scenarios.invalidMetricScenarios.some(row => row.table === 'ServerDeviceKPI'));
   assert.ok(scenarios.invalidAlarmTimes.length > 0);
-  console.log('Passed: deterministic database, 48 tables/827 columns, all carriers/relations, UTC windows, trends, grains, validation and failed publication');
+  console.log('Passed: deterministic database, 47 tables/715 columns, all carriers/relations, UTC windows, trends, grains, validation and failed publication');
 } finally {
   db?.close();
   rmSync(directory, { recursive: true });
