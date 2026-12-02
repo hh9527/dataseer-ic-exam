@@ -22,7 +22,7 @@ try {
     const outDir = join(rootTmp, cfg.name);
     const manifest = generate({ ...cfg, examProfile: true, examQuestions: questionsDir, output: outDir }, model);
     assert.equal(hasValidationFailures(manifest.checks), false, `${cfg.name}: validation failed: ${JSON.stringify(manifest.checks)}`);
-    assert.equal(manifest.examCoverage.questions, 340, `${cfg.name}: expected 340 questions`);
+    assert.equal(manifest.examCoverage.questions, 354, `${cfg.name}: expected 354 questions`);
     assert.equal(manifest.examCoverage.passed, true, `${cfg.name}: exam coverage failed`);
   }
 
@@ -38,8 +38,8 @@ try {
 
   assert.equal(c6a.database.sha256, c6b.database.sha256, 'Identical inputs must produce identical database hash');
   assert.deepEqual(readFileSync(join(c6aDir, 'icloud.sqlite')), readFileSync(join(c6bDir, 'icloud.sqlite')));
-  assert.equal(c6a.examCoverage.questions, 37);
-  assert.equal(c6c8.examCoverage.questions, 81);
+  assert.equal(c6a.examCoverage.questions, 44);
+  assert.equal(c6c8.examCoverage.questions, 93);
 
   const dbA = new DatabaseSync(join(c6aDir, 'icloud.sqlite'), { readOnly: true });
   const dbB = new DatabaseSync(join(c6c8Dir, 'icloud.sqlite'), { readOnly: true });

@@ -2,7 +2,7 @@ const c4 = n => `C4-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'C4',
-  questionCount: 52,
+  questionCount: 54,
   dependsOn: ['shared-baseline'],
 
   registerWitnesses(w, sql) {
@@ -91,6 +91,9 @@ export default {
     w.extra(c4(51), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCOutOctetsSpeed>0 AND ${lastDay}`, 5);
     w.add(c4(52), `SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.onuHwOpticsTxPower<2 AND ${lastDay}`, 1);
     w.extra(c4(52), `SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.onuHwOpticsTxPower>=2 AND ${lastDay}`, 1);
+    // 053–054 缺口补充：窗口聚合升序 BottomN、单主体双 KPI 最新值并列投影
+    w.add(c4(53), `SELECT DISTINCT d.id FROM DeviceOnlineKPI k JOIN ${network} d ON k.resId=d.id WHERE k.onlineRate<100 AND ${lastDay}`, 3);
+    w.add(c4(54), `SELECT k.ts FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND k.ts >= ${sqlTime(end - 90 * 60000)} AND k.ts < ${sqlTime(end)} AND k.cpuUsage>0 AND k.memUsage>0`, 1);
   },
 
   counterexamples: [

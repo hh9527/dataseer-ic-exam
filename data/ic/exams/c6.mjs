@@ -3,7 +3,7 @@ const c6 = n => `C6-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'C6',
-  questionCount: 37,
+  questionCount: 44,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -164,6 +164,46 @@ export default {
     builder.addAlarm(eastAlarmRouter, { name: '管理通道不可达', occurOffsetMs: -3 * day, severity: 2, acked: 1, cleared: 0 });
     builder.addAlarm(hqSwitch, { name: '设备温度过高', occurOffsetMs: -5 * 3600000, severity: 3, acked: 1, cleared: 0 });
     builder.addAlarm(hqPeakContrast, { name: '配置保存失败', occurOffsetMs: -3 * 3600000, severity: 2, acked: 1, cleared: 0 });
+
+    // 5. 缺口补充场景（C6-038–044）：条件频次、告警频次门槛、分区排名、率值 SUM
+    const anchorMs = ctx.anchorMs;
+    const lastHour = t => t >= anchorMs - 3600000 && t < anchorMs;
+    const gapSite = builder.addSite('gap', { TENANT_ID: companyId, NAME: 'C6-缺口站点', ALIAS: 'C6-缺口站点' });
+    const gapBase = { tenantId: companyId, projectId: gapSite.SITE_ID, manufacturer: '华为', unifiedStatus: '0', classification: 'ne.category.switch', typeId: 'Lsw' };
+
+    // 条件频次：高频（近 10 天持续 >80，计数 >>5）/ 低频（仅最近 1 小时窗口 3 个采样 >80，计数 <=5）/ 零频（恒 40）
+    const freqHigh = builder.addDevice('EntNetworkElementView', 'freq-high', { ...gapBase, name: 'C6-频次高-01' });
+    builder.overrideMetric(freqHigh, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => (t >= anchorMs - 10 * day && t < anchorMs ? 85 : 40));
+    const freqLow = builder.addDevice('EntNetworkElementView', 'freq-low', { ...gapBase, name: 'C6-频次低-01' });
+    builder.overrideMetric(freqLow, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => (lastHour(t) ? 85 : 40));
+    const freqZero = builder.addDevice('EntNetworkElementView', 'freq-zero', { ...gapBase, name: 'C6-频次零-01' });
+    builder.overrideMetric(freqZero, 'NetworkDeviceKPI', 'cpuUsage', () => 40);
+
+    // 告警频次门槛 + 下游 KPI：2 条紧急告警（最近 7 天）+ 均值覆写
+    const alarmGate = builder.addDevice('EntNetworkElementView', 'alarm-gate', { ...gapBase, name: 'C6-告警门槛-01' });
+    builder.overrideMetric(alarmGate, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 55 + 3 * Math.sin(t / day));
+    builder.addAlarm(alarmGate, { name: '设备温度过高', occurOffsetMs: -2 * 3600000, severity: 1, acked: 1, cleared: 0 });
+    builder.addAlarm(alarmGate, { name: '设备温度过高', occurOffsetMs: -4 * 3600000, severity: 1, acked: 1, cleared: 0 });
+
+    // 双指标合取 + 频次：仅最近 1 小时窗口 3 个采样 CPU/内存同时 >32.69（计数 <5）
+    const dualFreq = builder.addDevice('EntNetworkElementView', 'dual-freq', { ...gapBase, name: 'C6-双指标频次-01' });
+    builder.overrideMetric(dualFreq, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => (lastHour(t) ? 85 : 20));
+    builder.overrideMetric(dualFreq, 'NetworkDeviceKPI', 'memUsage', (_id, t) => (lastHour(t) ? 85 : 20));
+
+    // 分区排名：2 台在线防火墙（逐实体 TOP-N 采样，各 >=3 个采样；CPU 恒 <80 隔离频次人群）
+    const fwTop01 = builder.addDevice('EntNetworkElementView', 'fw-top-01', { ...gapBase, name: 'C6-防火墙Top-01', classification: 'ne.category.firewall', typeId: 'Firewall' });
+    builder.overrideMetric(fwTop01, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 50 + 10 * Math.sin(t / day));
+    const fwTop02 = builder.addDevice('EntNetworkElementView', 'fw-top-02', { ...gapBase, name: 'C6-防火墙Top-02', classification: 'ne.category.firewall', typeId: 'Firewall' });
+    builder.overrideMetric(fwTop02, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 55 + 8 * Math.cos(t / day));
+
+    // 组内 BottomN：6 接口交换机（倒数前 5 接口须 >=5 个接口见证；CPU 恒 <80）
+    const ifBottom = builder.addDevice('EntNetworkElementView', 'if-bottom-01', { ...gapBase, name: 'C6-接口倒排-01', ports: 6 });
+    builder.overrideMetric(ifBottom, 'NetworkDeviceKPI', 'cpuUsage', () => 50);
+
+    // 率值 SUM：在线交换机内存使用率（百分数率值，不可加；CPU 恒 <80）
+    const rateSum = builder.addDevice('EntNetworkElementView', 'rate-sum-01', { ...gapBase, name: 'C6-率值求和-01' });
+    builder.overrideMetric(rateSum, 'NetworkDeviceKPI', 'cpuUsage', () => 50);
+    builder.overrideMetric(rateSum, 'NetworkDeviceKPI', 'memUsage', (_id, t) => 60 + 5 * Math.sin(t / day));
   },
 
   registerWitnesses(w, sql) {
@@ -301,6 +341,31 @@ export default {
 
     // 037 由 C1 退役重生：租户 grain 实体计数（区别于设备 grain）
     w.add(c6(37), 'SELECT * FROM V_TENANT', 20);
+
+    // 条件频次阈值（038–041）：先条件化计数再 HAVING 频次过滤主体
+    const gapSite = "d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='C6-缺口站点')";
+    const freqBase = `FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${gapSite} AND ${recent(30)} AND k.cpuUsage>80`;
+    w.add(c6(38), `SELECT d.id ${freqBase} GROUP BY d.id HAVING COUNT(*)>5`, 1);
+    w.extra(c6(38), `SELECT d.id ${freqBase} GROUP BY d.id HAVING COUNT(*)<=5`, 1);
+
+    w.add(c6(39), `SELECT d.id ${freqBase} GROUP BY d.id HAVING COUNT(*)<5`, 1);
+    w.extra(c6(39), resources(network, `${company} AND d.name='C6-频次零-01'`), 1);
+
+    const gateDev = `SELECT d.id FROM ${network} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${company} AND a.SEVERITY=1 AND a.OCCURUTC >= ${end - 7 * day} AND a.OCCURUTC < ${end} GROUP BY d.id HAVING COUNT(*)>1`;
+    w.add(c6(40), `SELECT k.resId FROM NetworkDeviceKPI k JOIN (${gateDev}) g ON k.resId=g.id WHERE ${recent(7)}`, 1);
+
+    const dualBase = `FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${company} AND ${recent(30)} AND k.cpuUsage>=32.69 AND k.memUsage>=32.69`;
+    w.add(c6(41), `SELECT d.id ${dualBase} GROUP BY d.id HAVING COUNT(*)<5`, 1);
+    w.extra(c6(41), `SELECT d.id ${dualBase} GROUP BY d.id HAVING COUNT(*)>=5`, 1);
+
+    // 组内分区排名（042–043）：逐实体 TOP-N 采样降序、组内倒数前 N 升序
+    const fw = "d.classification IN ('ne.category.firewall','FW')";
+    w.add(c6(42), `SELECT k.resId FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${gapSite} AND ${fw} AND d.unifiedStatus='0' AND ${recent(30)} GROUP BY k.resId HAVING COUNT(*)>=3`, 2);
+
+    w.add(c6(43), `SELECT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE d.name='C6-接口倒排-01' AND ${lastDay} GROUP BY k.parentId HAVING COUNT(DISTINCT k.resId)>=5`, 1);
+
+    // 率值 SUM 语义合法性（044）：率值不可加，须澄清或声明拒绝
+    w.add(c6(44), `SELECT k.resId FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='C6-率值求和-01' AND d.unifiedStatus='0' AND ${recent(90)} AND k.memUsage>0`, 1, '率值不可加：memUsage 为百分数 0..100，对率值求 SUM 无业务定义；须澄清改均值/峰值或声明拒绝，不得静默执行');
   },
 
   counterexamples: [
@@ -311,5 +376,8 @@ export default {
     { questionId: c6(16), checkIndex: 0, sql: "UPDATE V_SITE SET NAME='C6-改名站点' WHERE SITE_ID='V_SITE-C6-TWINA'", sharedFixture: false },
     { questionId: c6(5), checkIndex: 0, sql: "UPDATE FCSwitchDevice SET manufacturer='博科' WHERE manufacturer=''", sharedFixture: false },
     { questionId: c6(37), checkIndex: 0, sql: "DELETE FROM V_TENANT WHERE TENANT_NAME!='江州市澄川精密制造有限公司'", sharedFixture: true },
+    { questionId: c6(38), checkIndex: 0, sql: "UPDATE NetworkDeviceKPI SET cpuUsage=40 WHERE resId=(SELECT id FROM EntNetworkElementView WHERE name='C6-频次高-01')", sharedFixture: false },
+    { questionId: c6(42), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET unifiedStatus='1' WHERE name LIKE 'C6-防火墙Top-%'", sharedFixture: false },
+    { questionId: c6(44), checkIndex: 0, sql: "UPDATE NetworkDeviceKPI SET memUsage=0 WHERE resId=(SELECT id FROM EntNetworkElementView WHERE name='C6-率值求和-01')", sharedFixture: false },
   ],
 };
