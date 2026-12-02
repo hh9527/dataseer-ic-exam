@@ -354,11 +354,15 @@ function deriveRelationsAndPorts({ model, schemaCtx, rows, tier0Counts, hooks, l
     const eligibleNet = netRows.filter(d => (portsByDevice.get(d.id)?.length ?? 0) > 0);
     const bySite = Map.groupBy(eligibleNet, d => d.projectId);
     const byTenant = Map.groupBy(eligibleNet, d => d.tenantId);
+    // 背景链路 source 取同租户设备数 >1 的设备；每 5 条取一条跨站点远端，其余取同站点本端。
+    const linkedDevices = eligibleNet.filter(d => (byTenant.get(d.tenantId)?.length ?? 0) > 1);
     for (const [index, row] of linkRows.entries()) {
-      const source = eligibleNet[index % eligibleNet.length];
-      const sameSitePeers = (bySite.get(source.projectId) ?? []).filter(d => d.tenantId === source.tenantId && d.id !== source.id);
-      const sameTenantPeers = (byTenant.get(source.tenantId) ?? []).filter(d => d.id !== source.id);
-      const target = sameSitePeers[0] ?? (sameTenantPeers.length ? source : source);
+      const source = linkedDevices[index % linkedDevices.length];
+      const peers = byTenant.get(source.tenantId);
+      const local = (bySite.get(source.projectId) ?? []).filter(d => d !== source);
+      const remote = peers.filter(d => d.projectId !== source.projectId);
+      const candidates = (index % 5 === 0 || !local.length) && remote.length ? remote : local;
+      const target = candidates[index % candidates.length];
       bindLinkEndpoints(row, source, target, row.linkStatus);
     }
     for (const spec of hooks.addedLinks) {
@@ -705,6 +709,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     for (const owner of rows.get(family)) familyByOwner.set(owner, family);
   }
   const tenantNameById = new Map(rows.get('V_TENANT').map(t => [t.REL_TENANT_ID, t.TENANT_NAME]));
+  const siteNameById = new Map(rows.get('V_SITE').map(s => [s.SITE_ID, s.NAME]));
   for (const spec of hooks.addedAlarms) {
     const family = familyByOwner.get(spec.ownerHandle);
     if (!family) throw new Error(`[${spec.owner}] Unknown alarm owner handle`);
@@ -736,8 +741,9 @@ export function generate(options, model = loadModel(options.contract, options.ca
       ENDUTC: clear,
       COMMENTUTC: acked ? Math.min(anchorMs - 1, occur + 1000) : 0,
       TENANT: tenantNameById.get(spec.ownerHandle.tenantId) ?? '',
-      LOCATION: spec.ownerHandle.projectId ?? spec.ownerHandle.name,
+      LOCATION: siteNameById.get(spec.ownerHandle.projectId) ?? spec.ownerHandle.name,
     };
+    if (spec.name === 'Route Change') row.PROBABLECAUSE = '路由配置发生变更';
     if (spec.serial) row.MEDN = spec.ownerHandle.sn;
     if (spec.moi && ports.length) row.MOI = spec.moi;
     alarms.push(row);

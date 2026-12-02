@@ -80,7 +80,8 @@ export default {
       name: 'Core-SW-01',
       alias: 'Core-SW-01',
       sn: 'JZ-NET-000001',
-      mac: '9E-CB-73-34-64-25',
+      // 避让生产终端-01 的 MAC 9E-CB-73-34-64-25，消除跨域意外同 MAC。
+      mac: '9E-CB-73-34-64-24',
       ipAddress: '10.136.253.11',
       manufacturer: '华为',
       unifiedStatus: '0',
@@ -168,8 +169,8 @@ export default {
     for (let i = 0; i < 4; i++) {
       const srv = builder.claim('PhysicalServerView', rows.get('PhysicalServerView')[i], `shared server #${i + 1}`);
       placeInHq(srv);
+      srv.productName = srv.productName.replace(srv.manufacturer, '华为');
       srv.manufacturer = '华为';
-      srv.productName = '华为-业务服务器-系列A';
       servers.push(srv);
     }
     Object.assign(servers[0], {
@@ -247,6 +248,11 @@ export default {
         builder.claim('EntPonElement', r, 'shared child of 光接入设备-01');
         placeInHq(r);
       }
+    }
+    // C5-001/C1-036 依赖同一 IP 跨四个设备域命中；唯一 IP 池下 index0 不再天然同址，显式钉死。
+    const collab0 = builder.claim('EntCollaborationElement', rows.get('EntCollaborationElement')[0], 'shared cross-domain same-IP witness');
+    for (const device of [servers[0], storageRows[0], pon[0], collab0]) {
+      device.ipAddress = '192.0.2.1';
     }
     onus.slice(0, 24).forEach((r, i) => {
       if (!ctx.ledger.getEntry('EntPonElement', r.id)) {
@@ -493,10 +499,11 @@ export default {
     builder.overrideMetric(servers[0], 'ServerDeviceKPI', 'cpuUsage', (_id, t) => 80 + 3 * Math.sin(t / day));
     builder.overrideMetric(servers[0], 'ServerDeviceKPI', 'memUsage', (_id, t) => 76 + 4 * Math.cos(t / day));
     builder.overrideMetric(servers[2], 'ServerDeviceKPI', 'cpuUsage', (_id, t) => 35 + 5 * Math.sin(t / day));
-    for (const dev of [core, ipSwitch]) {
-      builder.overrideMetric(dev, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 88 + 3 * Math.sin(t / day));
-      builder.overrideMetric(dev, 'NetworkDeviceKPI', 'memUsage', (_id, t) => 86 + 4 * Math.cos(t / day));
-    }
+    // core 与 ipSwitch 的 CPU/内存基线区分，支撑双设备对比场景。
+    builder.overrideMetric(core, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 88 + 3 * Math.sin(t / day));
+    builder.overrideMetric(core, 'NetworkDeviceKPI', 'memUsage', (_id, t) => 86 + 4 * Math.cos(t / day));
+    builder.overrideMetric(ipSwitch, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 82 + 3 * Math.sin(t / day));
+    builder.overrideMetric(ipSwitch, 'NetworkDeviceKPI', 'memUsage', (_id, t) => 80 + 4 * Math.cos(t / day));
     builder.overrideMetric(flash[0], 'StorageDeviceKPI', 'memoryusage', (_id, t) => 65 + 8 * Math.sin(t / day));
     builder.overrideMetric(olts[0], 'PonDeviceKPI', 'memUsage', (_id, t) => 70 + 6 * Math.cos(t / day));
     builder.overrideMetric(ap, 'NetworkAPKPI', 'hwAPUpPortPER', (_id, t, val) => (

@@ -142,13 +142,12 @@ export class ScenarioBuilder {
     this.ledger = ledger;
     this.hooks = hooks;
     this.availability = availability;
-    this.counters = new Map();
   }
 
+  // 增量行即将占据的真实行位：默认值工厂按行位取 index，保证跨卷增量行的
+  // index 推算地址（EntNetworkElementView.ipAddress）与 Tier-0 及彼此不冲突。
   #nextIndex(table) {
-    const n = (this.counters.get(table) ?? 0) + 1;
-    this.counters.set(table, n);
-    return (this.rows.get(table)?.length ?? 0) + n;
+    return this.rows.get(table)?.length ?? 0;
   }
 
   #normalizeKey(key) {

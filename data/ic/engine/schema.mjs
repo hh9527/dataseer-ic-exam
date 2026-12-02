@@ -153,6 +153,10 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
   }
   const tenants = tenantLayout(resources, seed, requestedTenants);
   const id = (table, index) => `${table}-${String(index + 1).padStart(4, '0')}`;
+  // 全局递增地址池：同一次 generate 内跨表唯一，避免按 index 推算产生跨表冲突。
+  let nextIpv4 = 0;
+  let nextIpv6 = 2;
+  let nextMac = 0;
 
   function primaryKey(table) {
     const dataset = tables.get(table);
@@ -203,16 +207,24 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
     if (column === 'ipv6Mask') return field.nullable ? null : '64';
     if (ipv6Fields.has(column)) {
       if (column === 'ipv6Gateway') return '2001:db8::1';
-      return `2001:db8::${(index + 2).toString(16)}`;
+      return `2001:db8::${(nextIpv6++).toString(16)}`;
     }
     if (ipv4Fields.has(column)) {
       if (column === 'ipv4Gateway') return '192.0.2.254';
       if (dataset.table === 'EnterpriseNetworkLTP') {
         return `10.${200 + (Math.floor(index / (254 * 256)) % 16)}.${Math.floor(index / 254) % 256}.${index % 254 + 1}`;
       }
-      return `192.0.2.${index % 254 + 1}`;
+      if (dataset.table === 'EntNetworkElementView' && column === 'ipAddress' && index < 252) {
+        return `192.0.2.${index + 2}`;
+      }
+      if (nextIpv4 >= 2 * 256 * 254) throw Error('Synthetic IPv4 pool exhausted');
+      const address = nextIpv4++;
+      return `198.${18 + Math.floor(address / (256 * 254))}.${Math.floor(address / 254) % 256}.${address % 254 + 1}`;
     }
-    if (/mac/i.test(column)) return `02:00:00:00:${Math.floor(index / 256).toString(16).padStart(2, '0')}:${(index % 256).toString(16).padStart(2, '0')}`;
+    if (/mac/i.test(column)) {
+      const suffix = (nextMac++).toString(16).padStart(10, '0');
+      return '02:' + suffix.match(/../g).join(':');
+    }
     if (/name/i.test(column)) return `${resourceNames[dataset.table] ?? dataset.table}-${String(index + 1).padStart(2, '0')}`;
     return `${column}-${index + 1}`;
   }

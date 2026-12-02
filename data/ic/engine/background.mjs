@@ -11,8 +11,9 @@ export function generateBackground(schemaCtx, { seed, resources, anchorMs, avail
   }
 
   const rows = new Map();
+  const rowsPerDevice = { EnterpriseNetworkLTP: 4, PhysicalServerDisk: 4, PhysicalServerMemory: 4, PhysicalServerPSU: 2 };
   for (const [table] of tables) {
-    const count = table === 'V_TENANT' ? tenants.count : table === 'EnterpriseNetworkLTP' ? resources * 4 : resources;
+    const count = table === 'V_TENANT' ? tenants.count : resources * (rowsPerDevice[table] ?? 1);
     rows.set(table, Array.from({ length: count }, (_, index) => createDefaultRow(table, index, {}, random)));
   }
 
@@ -150,6 +151,19 @@ export function generateBackground(schemaCtx, { seed, resources, anchorMs, avail
       row.unUsedCapacity = total - row.usedCapacity;
       row.usedCapacityRate = row.usedCapacity / total;
     });
+  }
+
+  // 背景站点按租户共享：非具名网络设备每 6 台归入该租户的一个非具名站点，具名场景保持原 placement。
+  const namedSiteIds = new Set(selectedSites.map(site => site.SITE_ID));
+  const backgroundByTenant = Map.groupBy(network.filter(row => !namedSiteIds.has(row.projectId)), row => row.tenantId);
+  for (const [tenant, devices] of backgroundByTenant) {
+    const locations = sites.filter(site => site.TENANT_ID === tenant && !namedSiteIds.has(site.SITE_ID));
+    if (!locations.length) continue;
+    for (const [index, device] of devices.entries()) {
+      const site = locations[Math.floor(index / 6) % locations.length];
+      device.projectId = site.SITE_ID;
+      device.refParentSubnet = site.SITE_ID;
+    }
   }
 
   // 在 Tier-0 收口阶段清空最后一个背景机框 remark，避免后续覆盖 Tier-1/Tier-2 新增机框。
