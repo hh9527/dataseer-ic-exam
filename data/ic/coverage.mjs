@@ -54,7 +54,18 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add('B1-002',`SELECT DISTINCT d.id FROM PonDeviceKPI k JOIN EntPonElement d ON d.id=k.resId WHERE d.classification='ne.category.olt' AND k.memUsage>30 AND ${recent(3)} AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id AND a.CLEARED=0 AND a.SEVERITY=1)`);
   add('B1-003',metric('PonDeviceOnuKPI','EntPonElement',"d.classification='ne.category.pon.onu' AND d.unifiedStatus IN ('1','3') AND d.productName='HG8245H'",recent(3)),5);
   add('B1-004','SELECT SEVERITY FROM T_CURRENT_ALARM GROUP BY SEVERITY HAVING count(*)>2',4);
-  add('B2-001',"SELECT DISTINCT CLASSIFICATION FROM V_DEVICE_ALL",5);
+  const deviceDomains = [
+    [network, '1'],
+    ['PhysicalServerView', '1'],
+    ['HuaweiStorageDevice', '1'],
+    ['EntPonElement', "d.classification IN ('ne.category.olt', 'ne.category.pon.onu')"],
+    ['EntCollaborationElement', '1'],
+  ];
+  for (const [index, [table, predicate]] of deviceDomains.entries()) {
+    const sql = resources(table, predicate);
+    if (index === 0) add('B2-001', sql);
+    else extra('B2-001', sql);
+  }
   add('B2-002',alarm('PhysicalServerView',"a.ALARMNAME='OS用户SSH免密指纹文件内容格式错误告警'",`a.OCCURUTC >= ${end-93*day} AND a.OCCURUTC < ${end}`));
   add('B2-003',metric('DeviceOnlineKPI',network,"d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州高新园区') AND d.ipAddress LIKE '10.%'",recent(30)),2);
   add('B2-004',metric('NetworkDeviceKPI',network,'1',recent(1)),3);
@@ -381,7 +392,7 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
 
 
   // C5：列表/属性/详情（001-018）与模糊/状态筛选（019-030）
-  add('C5-001',`SELECT id FROM PhysicalServerView WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM HuaweiStorageDevice WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntPonElement WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntCollaborationElement WHERE ipAddress='192.0.2.1'`,3,'同一 IP 跨四个设备域命中，按域各一行，不得跨域合并去重');
+  add('C5-001',`SELECT id FROM PhysicalServerView WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM HuaweiStorageDevice WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntPonElement WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntCollaborationElement WHERE ipAddress='192.0.2.1'`,4,'同一 IP 跨四个设备域命中，按域各一行，不得跨域合并去重');
   add('C5-002',`SELECT t.REL_TENANT_ID FROM ${network} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID WHERE d.name='Acc-SW-01'`);
   add('C5-003',`SELECT d.id FROM ${network} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE s.NAME LIKE '江州智造园区%'`,2);
   extra('C5-003',"SELECT SITE_ID FROM V_SITE WHERE NAME='江州智造园区东区'");

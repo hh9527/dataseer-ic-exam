@@ -62,7 +62,7 @@ export function prepareExamAssets(rows,{anchorMs,availability}) {
  onus.forEach((r,i)=>Object.assign(r,{manufacturer:'华为',productName:i<24?'HG8245H':'HG8145V5',unifiedStatus:i<8?'1':r.unifiedStatus}));
  Object.assign(olts[0],{tenantId:company,projectId:hq.SITE_ID,refParentSubnet:hq.SITE_ID});
  // C5-001 deliberately uses one shared address across these four inventories.
- for (const device of [servers[0], storage[0], pon[0], rows.get('EntCollaborationElement')[0]]) {
+ for (const device of [servers[0], storage[0], olts[0], rows.get('EntCollaborationElement')[0]]) {
   device.ipAddress = '192.0.2.1';
  }
  for(const r of pon){const parent=olts.find(o=>o.id===r.parentOltResId);if(parent)for(const key of ['tenantId','projectId','refParentSubnet'])r[key]=parent[key];}
