@@ -68,93 +68,6 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   extra('B3-003',`SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${network} d ON a.MEDN=d.sn WHERE d.sn='1111111111112' AND a.ACKED=0 AND d.id<>d.sn`);
   add('B3-004',`SELECT l.id FROM EnterprisePhysicalLink l JOIN ${network} d ON d.id=l.aNeResId OR d.id=l.zNeResId WHERE d.sn='121516516546' AND d.classification IN ('AC','WAC','ne.category.ac')`);
 
-  const c = n => `C1-${String(n).padStart(3,'0')}`;
-  const cs = (...ns) => ns.map(c).join(' ');
-  add(cs(1),resources('PhysicalServerView','d.unifiedStatus IN (1,3)'));
-  add(cs(2,5),resources(network,`${hq} AND d.unifiedStatus='0'`),3);
-  add(cs(3,93),resources('EnterprisePhysicalLink','d.linkStatus=2'),2);
-  add(cs(4),`SELECT DISTINCT s.SITE_ID FROM V_SITE s JOIN PhysicalServerView d ON s.SITE_ID=d.refParentSubnet`);
-  const hqAll = `SELECT id FROM ${network} d WHERE ${hq} UNION ALL SELECT id FROM PhysicalServerView d WHERE ${hq} UNION ALL SELECT id FROM HuaweiStorageDevice d WHERE ${hq} UNION ALL SELECT id FROM EntPonElement d WHERE ${hq}`;
-  add(cs(6,18,60,102),hqAll,10);
-  add(cs(7),metric('NetworkDeviceKPI',network,`${hq} AND d.ipAddress LIKE '10.136.%'`,lastDay));
-  add(cs(8),alarm(network,'a.CLEARED=0 AND a.SEVERITY=2'));
-  add(cs(9),metric('NetworkDeviceKPI',network,hq,lastDay),2);
-  add(cs(10),resources(network,`${sw} AND d.manufacturer!='华为'`));
-  add(cs(11),component('PhysicalServerPSU','PhysicalServerView','oriResId','c.unifiedHealthStatus=8'));
-  add(cs(12),alarm(network,`a.ALARMNAME='Route Change' AND a.EVENTTYPE=${routingChangeEventType}`,alarmWindow));
-  add(cs(13),metric('NetworkDeviceKPI',network,`${hq} AND k.cpuUsage>70 AND k.memUsage>70`,lastDay));
-  add(cs(14),metric('NetworkDeviceKPI',network,'1',lastDay),3);
-  add(cs(15),alarm(network,"d.name='Core-SW-01' AND a.SEVERITY=1"));
-  add(cs(16),`SELECT DISTINCT MEDN FROM T_CURRENT_ALARM WHERE OCCURUTC>=${end-7*day} AND OCCURUTC<${end}`,10);
-  add(cs(17,56),resources(network,company),5);
-  add(cs(19),resources(network,`${company} AND d.unifiedStatus='0'`),3);
-  add(cs(20),resources(network,"d.mac LIKE '%9E-CB-73%'"));
-  add(cs(21),`SELECT c.* FROM EnterpriseSlot c JOIN ${network} d ON c.refParentNE=d.id WHERE d.mac LIKE '%9E-CB-73%'`);
-  add(cs(22,23,50),`SELECT l.* FROM EnterprisePhysicalLink l JOIN ${network} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE d.name='Core-SW-01'`,2);
-  add(cs(24,25),metric('NetworkDeviceKPI',network,'1',lastDay),5);
-  add(cs(26),resources('PhysicalServerView',`${company} AND d.unifiedStatus IN (1,3)`));
-  add(cs(27,28,29),ports(`${hq} AND k.ifInBandRate<50`));
-  add(cs(30),alarm(network,`${company} AND a.SEVERITY=2`));
-  add(cs(31),alarm(network,`${hq} AND a.SEVERITY=2`));
-  add(cs(32,57),resources('PhysicalServerView',`${company} AND d.manufacturer='华为'`),2);
-  add(cs(33),metric('ServerDeviceKPI','PhysicalServerView',"d.manufacturer='华为' AND k.memUsage>70",recent(3)));
-  add(cs(34),component('PhysicalServerDisk','PhysicalServerView','oriResId',hq));
-  add(cs(35,36),component('SYS_Fan','HuaweiStorageDevice','id',hq));
-  add(cs(37),ports(hq,lastDay),4);
-  add(cs(38,39),ports(hq),4);
-  add(cs(40),ports(`${hq} AND k.ifInBandRate<50`,lastDay));
-  add(cs(41),ports(`${hq} AND k.ifInBandRate>50`,lastDay));
-  add(cs(44,45),alarm(network,`${hq} AND a.ALARMNAME='Route Change'`));
-  add(cs(46),alarm(network,company,alarmWindow));
-  add(cs(47),alarm(network,hq,alarmWindow));
-  add(cs(48),`SELECT p.id FROM EnterpriseNetworkLTP p JOIN ${network} d ON p.refParentNE=d.id WHERE ${hq} AND p.operState='active'`,1,'Up 明确解释为接口 Active，不能按物理链路状态解释');
-  add(cs(49),`SELECT p.id FROM EnterpriseNetworkLTP p JOIN ${network} d ON p.refParentNE=d.id WHERE ${company} AND p.operState='active'`,1,'Up 明确解释为接口 Active');
-  add(cs(51),`SELECT s.* FROM V_SITE s JOIN ${network} d ON d.projectId=s.SITE_ID WHERE d.name='Core-SW-01'`);
-  add(cs(52),`SELECT * FROM EnterprisePhysicalLink WHERE linkStatus=2 AND ((aNeName='Core-SW-01' AND zNeName='Acc-SW-01') OR (zNeName='Core-SW-01' AND aNeName='Acc-SW-01'))`);
-  const terminals = where => `SELECT t.resId FROM EntTerminalElement t JOIN ${network} d ON t.accessDeviceId=d.id WHERE d.name='Acc-SW-01' AND ${where}`;
-  add(cs(53),terminals('1'),4);add(cs(54),terminals("t.vendor='联想'"),2);add(cs(55),terminals('t.status=-1'));
-  add(cs(58),alarm('PhysicalServerView',"d.manufacturer='华为'"));
-  add(cs(59),resources('EntTerminalElement',"d.vendor='联想'"),2);
-  add(cs(61),`SELECT c.* FROM EnterpriseFrame c JOIN ${network} d ON c.refParentNE=d.id WHERE ${hq}`);
-  add(cs(62),`SELECT c.* FROM EnterpriseSlot c JOIN ${network} d ON c.refParentNE=d.id WHERE ${hq} AND c.unifiedHealthStatus=1`);
-  add(cs(63),resources(network,`${hq} AND d.unifiedStatus='0'`));
-  add(cs(64),alarm(network,"d.name='Core-SW-01' AND a.CLEARED=0"));
-  add(cs(65),metric('PonDeviceOnuKPI','EntPonElement','k.onuhwOpticsTemperature>40',recent(3)),1,'温度明确采用 ONU 光模块口径');
-  add(cs(66),metric('PonDeviceOnuKPI','EntPonElement','k.onuHwOpticsTxPower<2',recent(3)),1,'发送光功率明确采用 ONU 光模块口径');
-  add(cs(67),resources('EntTerminalElement',"d.mac='9E-CB-73-34-64-25'"));
-  add(cs(68),metric('NetworkDeviceKPI',network,sw),5);
-  add(cs(69),resources(network,"d.ipAddress='10.136.253.11'"));
-  add(cs(70),component('SYS_StoragePort','HuaweiStorageDevice','id',hq));
-  add(cs(71),metric('PonDeviceKPI','EntPonElement',`${company} AND k.nePingRespTime IS NOT NULL`,lastDay));
-  add(cs(72),resources('HuaweiStorageDevice',company));
-  add(cs(73),resources('EntTerminalElement',company));
-  add(cs(74),metric('NetworkDeviceKPI',network,hq));
-  add(cs(75),`SELECT DISTINCT c.id FROM NetworkDeviceBoardKPI k JOIN EnterpriseSlot c ON c.slotNativeId=k.resId JOIN ${network} d ON c.refParentNE=d.id WHERE ${hq} AND ${lastDay}`);
-  add(cs(76),component('SYS_Controller','HuaweiStorageDevice','id',hq));
-  add(cs(77),component('PhysicalServerFan','PhysicalServerView','oriResId'));
-  add(cs(78),metric('ServerDeviceKPI','PhysicalServerView',`${hq} AND d.unifiedStatus=0`),2);
-  add(cs(79),component('SYS_BackupPower','HuaweiStorageDevice','id',hq));
-  // This task asks whether a metric exists, rather than requesting its values.
-  catalog.set(c(80),{checks:[],boundary:'当日不可达比率未发布；不得把在线率补数冒充该指标'});
-  add(cs(81),resources(network,`${ap} AND d.unifiedStatus IN ('1','3')`));
-  add(cs(82),component('PhysicalServerPSU','PhysicalServerView','oriResId',"d.name LIKE '%江州计算%' AND c.ratedPower>800"));
-  add(cs(83),resources('HuaweiStorageDevice','d.unifiedStatus=0'));
-  add(cs(84),alarm('PhysicalServerView','d.unifiedStatus IN (1,3)'));
-  add(cs(85,97),resources('PhysicalServerView'),10);
-  add(cs(86),resources('PhysicalServerView',"d.classification='ne.category.server.rack'"));
-  add(cs(87,88),resources(network,"d.name='Core-SW-01'"));
-  add(cs(89),`SELECT t.resId FROM EntTerminalElement t JOIN ${network} d ON t.accessDeviceId=d.id WHERE t.name='生产终端-01'`);
-  add(cs(90),resources(network,`${hq} AND ${ap}`));
-  add(cs(91),resources(network,"d.sn='JZ-NET-000001'"));
-  add(cs(92),resources('PhysicalServerView',"d.sn='JZ-SRV-000001'"));
-  add(cs(95),component('PhysicalServerDisk','PhysicalServerView','oriResId','c.unifiedHealthStatus=0'));
-  add(cs(96),`SELECT d.id FROM EnterprisePhysicalLink d JOIN ${network} a ON d.aNeResId=a.id AND d.aNeName=a.name JOIN ${network} z ON d.zNeResId=z.id AND d.zNeName=z.name WHERE ${company} AND d.tenantId=a.tenantId AND d.tenantId=z.tenantId AND CAST(d.speed AS INTEGER)>0`);
-  add(cs(98),resources(network,sw),10);
-  add(cs(99),resources(network,"d.classification IN ('FW','ne.category.firewall')"));
-  add(cs(100),resources('HuaweiStorageDevice'),10);
-  add(cs(101),'SELECT * FROM V_TENANT',20);
-
-  // C2 告警类：口径深度与易错点。见证检查题面条件对应场景是否存在，不是期望答案。
   const c2 = n => `C2-${String(n).padStart(3,'0')}`;
   const aw = (start,stop) => `a.OCCURUTC >= ${start} AND a.OCCURUTC < ${stop}`;
   const a24 = aw(end-day,end);
@@ -249,6 +162,10 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   extra(c3(29), component('PhysicalServerPSU', 'PhysicalServerView', 'oriResId', company));
   extra(c3(29), component('SYS_Fan', 'HuaweiStorageDevice', 'id', company));
   add(c3(30), `SELECT c.id FROM SYS_Controller c JOIN HuaweiStorageDevice d ON c.parentResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id AND a.SEVERITY=1 AND a.OCCURUTC>=${end-day} AND a.OCCURUTC<${end})`, 2);
+  // 031–033 由 C1 退役重生：链路 grain 计数、双端点交集、存储端口投影
+  add(c3(31), 'SELECT id FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3)', 2);
+  add(c3(32), `SELECT * FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3) AND ((aNeName='Core-SW-01' AND zNeName='Acc-SW-01') OR (zNeName='Core-SW-01' AND aNeName='Acc-SW-01'))`);
+  add(c3(33), component('SYS_StoragePort', 'HuaweiStorageDevice', 'id', hq));
 
   const c4 = n => `C4-${String(n).padStart(3,'0')}`;
   const c4s = (...ns) => ns.map(c4).join(' ');
@@ -381,6 +298,11 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(c4(49),`SELECT k.ts FROM PonDeviceKPI k JOIN EntPonElement d ON k.resId=d.id WHERE ${c4OltNamed} AND ${recent(3)}`,50);
   // 050 江州总部网络设备 CPU 与内存双度量趋势样本（须拆两次查询）
   add(c4(50),`SELECT k.resId FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`,50);
+  // 051–052 由 C1 退役重生：发送方向速率趋势、发射功率阈值
+  add(c4(51),`SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${hq} AND ${lastDay}`,2);
+  extra(c4(51),`SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCOutOctetsSpeed>0 AND ${lastDay}`,5);
+  add(c4(52),`SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.onuHwOpticsTxPower<2 AND ${lastDay}`,1);
+  extra(c4(52),`SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.onuHwOpticsTxPower>=2 AND ${lastDay}`,1);
 
 
   // C5：列表/属性/详情（001-018）与模糊/状态筛选（019-030）
@@ -432,6 +354,9 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add('C5-028',resources('EntTerminalElement','d.blockStatus=1'),5);
   extra('C5-028',resources('EntTerminalElement','d.blockStatus=2'),5);
   add('C5-030',resources('EntPonElement',"d.classification='ne.category.olt' AND d.unifiedStatus='0'"),10,'OLT 全部在线，离线零命中为预期场景');
+  // 031–032 由 C1 退役重生：分类枚举输出形态（站点网络设备 / 租户网络设备）
+  add('C5-031',`SELECT d.classification FROM ${network} d WHERE ${hq} AND d.unifiedStatus='0' GROUP BY d.classification`,2);
+  add('C5-032',`SELECT d.classification FROM ${network} d WHERE ${company} AND d.unifiedStatus='0' GROUP BY d.classification`,3);
 
   const t = n => `T1-${String(n).padStart(3,'0')}`;
   const alarmsRecent = days => `SELECT * FROM T_CURRENT_ALARM a WHERE a.OCCURUTC>=${end-days*day} AND a.OCCURUTC<${end}`;
@@ -462,7 +387,6 @@ export function checkExamCoverage(db, directory, {anchor} = {}) {
   add(t(17),`SELECT SEVERITY FROM (${alarmsRecent(7)}) GROUP BY SEVERITY`,4);
   add(t(18),`SELECT DISTINCT k.resId FROM DeviceOnlineKPI k WHERE ${recent(7)}`,10);
 
-  catalog.set(c(94), {checks: [], boundary: '服务器统一状态没有旧健康状态的未知编码'});
   // C6–C8 能力官能卷：各模块向同一 catalog 注册见证，共享 SQL 助手与场景常量。
   const ctx={add,extra,catalog,resources,metric,alarm,component,ports,window,recent,lastDay,alarmWindow,network,sw,ap,hq,company,flash,end,day,sqlTime,iso};
   for(const m of [examC6,examC7,examC8])m.register?.(ctx);

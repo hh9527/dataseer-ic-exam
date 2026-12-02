@@ -38,7 +38,7 @@
 //      保证三级粒度题设备去重≥3、级别档≥3
 import { alarmProfile, alarmFields } from './icloud-alarm-profiles.mjs';
 
-export const count = 36;
+export const count = 37;
 const c6 = n => `C6-${String(n).padStart(3, '0')}`;
 const COMPANY_NAME = '江州市澄川精密制造有限公司';
 const tenant = `(SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='${COMPANY_NAME}')`;
@@ -182,6 +182,8 @@ export function register(ctx) {
   // 036 全量分组上排名防截断：完整排名组数=全部公司站点数（含零组）
   add(c6(36), companySites, 9);
   extra(c6(36), zeroSites, 3);
+  // 037 由 C1 退役重生：租户 grain 实体计数（区别于设备 grain）
+  add(c6(37), 'SELECT * FROM V_TENANT', 20);
 }
 
 export function applyAssets(rows, ctx) {
@@ -313,4 +315,5 @@ export const counterexamples = [
   [c6(26), `UPDATE EntNetworkElementView SET unifiedStatus='0' WHERE unifiedStatus='2' AND tenantId IN ${tenant}`],
   [c6(16), "UPDATE V_SITE SET NAME='C6-改名站点' WHERE SITE_ID='C6-SITE-TWINA'"],
   [c6(5), "UPDATE FCSwitchDevice SET manufacturer='博科' WHERE manufacturer=''"],
+  [c6(37), "DELETE FROM V_TENANT WHERE TENANT_NAME!='江州市澄川精密制造有限公司'"],
 ];

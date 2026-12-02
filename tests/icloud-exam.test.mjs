@@ -10,13 +10,12 @@ assert(database && questions && anchor,'Usage: node scripts/tests/icloud-exam.te
 // Savepoints make these destructive counterexamples reversible. Each mutation
 // removes a different witness that a table-count-only check would miss.
 const db=new DatabaseSync(database);
-const expected=282+examC6.count+examC7.count+examC8.count;
+const expected=189+examC6.count+examC7.count+examC8.count;
 const baseCounterexamples=[
   ['A1-001',"UPDATE HuaweiStorageDevice SET version='nonmatching' WHERE subClassName='EnterpriseStorage'"],
   ['B3-004',"UPDATE EntNetworkElementView SET sn='different' WHERE sn='121516516546'"],
   ['B3-002',"DELETE FROM ServerDeviceKPI WHERE ts<'2026-01-01'"],
-  ['C1-052',"UPDATE EnterprisePhysicalLink SET linkStatus=0 WHERE (aNeName='Core-SW-01' AND zNeName='Acc-SW-01') OR (zNeName='Core-SW-01' AND aNeName='Acc-SW-01')"],
-  ['C1-013',`UPDATE NetworkDeviceKPI SET memUsage=30 WHERE ts>='${new Date(Date.parse(anchor)-86400000).toISOString()}' AND ts<'${new Date(anchor).toISOString()}'`],
+  ['C3-032',"UPDATE EnterprisePhysicalLink SET linkStatus=0 WHERE (aNeName='Core-SW-01' AND zNeName='Acc-SW-01') OR (zNeName='Core-SW-01' AND aNeName='Acc-SW-01')"],
   ['A2-004',"UPDATE T_CURRENT_ALARM SET CLEARED=1 WHERE SEVERITY=3 AND MEDN IN (SELECT id FROM HuaweiStorageDevice)"],
   ['C2-004',"UPDATE T_CURRENT_ALARM SET CLEARED=0 WHERE CLEARED=1"],
   ['C2-020',"UPDATE T_CURRENT_ALARM SET EVENTTYPE=2 WHERE ALARMNAME='Route Change'"],
