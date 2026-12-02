@@ -45,4 +45,4 @@
 
 ## 数据见证
 
-每题在 `data/ic/coverage.mjs` 注册数据见证，检查题面条件对应场景是否存在，而非期望答案。见证 SQL 使用本仓 schema（`T_CURRENT_ALARM`、`V_SITE`、`V_TENANT`、`EntNetworkElementView`、`PhysicalServerView` 等）。瑕疵题（C2-002、C2-027、C2-029）附 interpretation 注记；能力边界题（C2-028）用 `checks:[]` 加 boundary。告警场景以 `icloud-alarm-profiles.mjs` 与 `icloud-exam-profile.mjs` 实际布置为准，如 Acc-SW-01 的 SNMP 采集超时族、Core-SW-01 的 Route Change 与对象删除。
+每题在 `data/ic/exams/c2.mjs` 注册数据见证，检查题面条件对应场景是否存在，而非期望答案。见证 SQL 使用本仓 schema（`T_CURRENT_ALARM`、`V_SITE`、`V_TENANT`、`EntNetworkElementView`、`PhysicalServerView` 等）。瑕疵题（C2-002、C2-027、C2-029）附 interpretation 注记；能力边界题（C2-028）用 `checks:[]` 加 boundary。告警场景以 `icloud-alarm-profiles.mjs` 与 `exams/shared-baseline.mjs` 实际布置为准，如 Acc-SW-01 的 SNMP 采集超时族、Core-SW-01 的 Route Change 与对象删除。

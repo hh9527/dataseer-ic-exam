@@ -6,7 +6,7 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `questions/` | 282 道题，按 A1–C5 与 T1 卷分类 |
+| `questions/` | 302 道题，按 A1–B3、C2–C8 与 T1 共 14 卷分类 |
 | `考官须知.md` | 工作方法、澄清口径、纪律与记录方法 |
 | `开场白.md` | 定稿开场白 |
 | `data/ic/` | IC 数据生成、场景画像和逐题数据覆盖检查 |
@@ -28,7 +28,7 @@ just generate /path/to/output /path/to/generation-contract.json /path/to/source_
 just check-data /path/to/output/icloud.sqlite 2026-11-25T02:44:00Z
 ```
 
-完整场景使用 150 个基准资源、30 个租户、93 天小时采样；服务器同比额外提供去年同月样本。固定日期题需选择覆盖相应日期的生成窗口。生成器在发布前检查 282 道题的 342 个数据见证，并写入 manifest。瑕疵题检查解释口径的支撑数据；能力边界题不捏造指标。详见 [数据生成说明](data/ic/README.md)。
+完整场景使用 150 个基准资源（最低支持 120）、30 个租户、93 天小时采样；服务器同比额外提供去年同月样本。固定日期题需选择覆盖相应日期的生成窗口。生成器在发布前检查 302 道题的数据见证与跨表一致性约束，并写入 manifest。瑕疵题检查解释口径的支撑数据；能力边界题不捏造指标。详见 [数据生成说明](data/ic/README.md)。
 
 输出目录包含 `icloud.sqlite`、`model.json` 和 `manifest.json`。数据库、模型二进制、轨迹、测评记录、认证状态与临时拆题均作为运行产物，不进入版本控制。
 
@@ -39,7 +39,7 @@ just test
 just test-data /path/to/generation-contract.json /path/to/source_catalog.json
 ```
 
-第一组检查确定性画像、KPI 波形和时间编码；第二组使用调用方契约检查数据可复现性、48 表与 827 列、角色、关联、窗口、约束和失败发布。已有全卷数据库的反向验收需在数据库副本上运行：
+第一组检查引擎隔离、确定性画像、KPI 波形和时间编码；第二组使用调用方契约检查数据可复现性、47 表与 715 列、角色、关联、窗口、约束和失败发布；第三组 `npm run test:matrix` 验证参数健壮性矩阵、跨卷零扰动与跨表一致性负向守卫。已有全卷数据库的反向验收需在数据库副本上运行：
 
 ```sh
 node tests/icloud-exam.test.mjs /path/to/copy.sqlite questions 2026-11-25T02:44:00Z

@@ -84,15 +84,15 @@ C5 按域考匹配与状态筛选的口径深度，C2/C4 按域考时间与量�
 
 ## 数据布置
 
-本卷数据布置集中于 `data/ic/exam-c8.mjs` 的 applyAssets/applyAlarms，只改背景行并打 C8 标记，不改共享具名见证身份字段；选取器避让 C6-/C7- 前缀站点与已被前卷认领的行，C6→C7→C8 顺序作用时不覆盖前卷布置：
+本卷数据布置集中于 `data/ic/exams/c8.mjs`，通过 `ScenarioBuilder` 在专属站点 `C8-谓词测试站点` 增量新增全部测试实体并注册见证，与 `shared-baseline` 及其他考卷完全隔离：
 
-- 6 台尾部背景交换机改名为 C8-精确-01/C8-精确-01-备/C8-大小写-01/C8-分隔符-01/C8-析取标记-01/C8-别名-02，布置 mac 大小写/分隔符变体与最近 30 天 createTime
-- 2 台尾部背景存储改名 C8-空值-01/02，mac 分别为空串与 NULL
-- 尾部取一台未被前卷认领的背景机框，manufacturer 置 NULL
-- 告警阶段 push 1 条 Route Change（主体 C8-大小写-01，昨天 23:50 UTC 发生、今天 00:10 UTC 清除）
+- 6 台专属交换机：C8-精确-01 / C8-精确-01-备 / C8-大小写-01 / C8-分隔符-01 / C8-析取标记-01 / C8-别名-02，布置 MAC 大小写/分隔符变体与相对 `anchorMs` 的最近 30 天 `createTime`
+- 2 台专属存储：C8-空值-01 / C8-空值-02，`mac` 分别为空串与 NULL，并确保 >60TB 大容量对照人群
+- 1 个未知厂商机框：C8-未知厂商机框-01，`manufacturer` 置 NULL
+- 告警阶段通过 `addAlarm` 新增相对 `anchorMs` 的跨日清除 Route Change 告警（主体 C8-大小写-01，昨天 23:50 UTC 发生、今天清除，同步设置 `CLEARUTC`/`CLEARTIME`/`ENDUTC`）
 
 ## 数据来源说明
 
 - 源目录 `icloud-corpus/query-cases/ic-query/cases/fix-target/` 仅作灵感，按本仓 schema 重写；不继承源库阈值不一致、级别词码混乱、在线码 '0','2' 等错误
-- 具名资产与站点取自 `ic-exam/v1` 画像，未臆造字段；新增资产均用 C8- 前缀
+- 具名资产与站点取自 `ic-exam/v2` 画像，未臆造字段；新增资产均用 C8- 前缀
 - 数据见证按当前生成契约与已发布字段编写，阈值题两侧人群、边界题边界值人群、瑕疵题 note→requires-interpretation、能力边界题 checks:[]+boundary

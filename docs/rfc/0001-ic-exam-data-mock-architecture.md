@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 状态 | 草案（Draft） |
+| 状态 | 已实施（Implemented） |
 | 适用范围 | `data/ic/` 数据生成、一致性校验、逐题见证覆盖与 `tests/` 对应测试 |
 | 前置依赖 | 消费显式传入的 `generation-contract.json`（`icloud-generation-contract/v1`）与 `source_catalog.json` |
 
