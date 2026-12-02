@@ -5,7 +5,7 @@ export default {
 
   registerWitnesses(w, sql) {
     const { resources, component, network, sw, hq, company } = sql;
-    w.add('C5-001', "SELECT id FROM PhysicalServerView WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM HuaweiStorageDevice WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntPonElement WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntCollaborationElement WHERE ipAddress='192.0.2.1'", 3, '同一 IP 跨四个设备域命中，按域各一行，不得跨域合并去重');
+    w.add('C5-001', "SELECT id FROM PhysicalServerView WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM HuaweiStorageDevice WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntPonElement WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM EntCollaborationElement WHERE ipAddress='192.0.2.1'", 4, '同一 IP 跨四个设备域命中，按域各一行，不得跨域合并去重');
     w.add('C5-002', `SELECT t.REL_TENANT_ID FROM ${network} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID WHERE d.name='Acc-SW-01'`);
     w.add('C5-003', `SELECT d.id FROM ${network} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE s.NAME LIKE '江州智造园区%'`, 2);
     w.extra('C5-003', "SELECT SITE_ID FROM V_SITE WHERE NAME='江州智造园区东区'");

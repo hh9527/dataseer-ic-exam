@@ -251,7 +251,7 @@ export default {
     }
     // C5-001/C1-036 依赖同一 IP 跨四个设备域命中；唯一 IP 池下 index0 不再天然同址，显式钉死。
     const collab0 = builder.claim('EntCollaborationElement', rows.get('EntCollaborationElement')[0], 'shared cross-domain same-IP witness');
-    for (const device of [servers[0], storageRows[0], pon[0], collab0]) {
+    for (const device of [servers[0], storageRows[0], olts[0], collab0]) {
       device.ipAddress = '192.0.2.1';
     }
     onus.slice(0, 24).forEach((r, i) => {
