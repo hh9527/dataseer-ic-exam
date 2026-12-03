@@ -57,8 +57,8 @@ export default {
 
     builder.addComponent('PhysicalServerDisk', srvHost, 'srv-disk', { name: 'C1-服务器盘-01' });
     builder.addComponent('SYS_StorageDisk', storeHost, 'store-disk', { name: 'C1-存储盘-01' });
-    builder.addComponent('PhysicalServerPSU', srvHost, 'srv-psu', { name: 'C1-服务器电源-01', unifiedHealthStatus: 0 });
-    builder.addComponent('SYS_PowerSupply', storeHost, 'store-psu', { name: 'C1-存储电源-01', unifiedHealthStatus: 0 });
+    builder.addComponent('PhysicalServerPSU', srvHost, 'srv-psu', { name: 'C1-服务器电源-01', unifiedHealthStatus: 1 });
+    builder.addComponent('SYS_PowerSupply', storeHost, 'store-psu', { name: 'C1-存储电源-01', unifiedHealthStatus: 1 });
     builder.addComponent('EnterpriseOpticalModule', netHost, 'net-opt', { vendorName: '华为' });
     builder.addComponent('PhysicalServerOpticalModule', srvHost, 'srv-opt', { vendorName: '华为' });
     builder.addComponent('EnterpriseFrame', netHost, 'net-frame', { name: 'C1-网络机框-01' });
@@ -93,9 +93,9 @@ export default {
     w.extra(c1(10), `SELECT id FROM EnterpriseOpticalModule WHERE id='EnterpriseOpticalModule-C1-net-opt' UNION ALL SELECT id FROM PhysicalServerOpticalModule WHERE id='PhysicalServerOpticalModule-C1-srv-opt'`, 2);
     w.add(c1(11), `SELECT frameDn AS id FROM EnterpriseFrame UNION ALL SELECT id FROM SYS_Chassis`, 100);
     w.extra(c1(11), `SELECT frameDn AS id FROM EnterpriseFrame WHERE name='C1-网络机框-01' UNION ALL SELECT id FROM SYS_Chassis WHERE name='C1-存储机框-01'`, 2);
-    const psuNormal = `SELECT id FROM PhysicalServerPSU WHERE unifiedHealthStatus IN (0,1) UNION ALL SELECT id FROM SYS_PowerSupply WHERE unifiedHealthStatus IN (0,1)`;
+    const psuNormal = `SELECT id, name FROM PhysicalServerPSU WHERE unifiedHealthStatus=1 UNION ALL SELECT id, name FROM SYS_PowerSupply WHERE unifiedHealthStatus=1`;
     w.add(c1(12), psuNormal, 50);
-    w.extra(c1(12), `SELECT id FROM PhysicalServerPSU WHERE name='C1-服务器电源-01' AND unifiedHealthStatus IN (0,1) UNION ALL SELECT id FROM SYS_PowerSupply WHERE name='C1-存储电源-01' AND unifiedHealthStatus IN (0,1)`, 2);
+    w.extra(c1(12), `SELECT id FROM (${psuNormal}) WHERE name IN ('C1-服务器电源-01','C1-存储电源-01')`, 2);
     w.add(c1(13), `SELECT DISTINCT projectId FROM (SELECT d.projectId FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId UNION ALL SELECT d.projectId FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id)`, 10);
     w.extra(c1(13), `SELECT d.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE c.name='C1-服务器盘-01' UNION ALL SELECT d.id FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id WHERE c.name='C1-存储盘-01'`, 2);
 
@@ -151,7 +151,7 @@ export default {
     { questionId: c1(9), checkIndex: 1, sql: "UPDATE PhysicalServerDisk SET parentResId='x' WHERE name='C1-服务器盘-01'", sharedFixture: false },
     { questionId: c1(10), checkIndex: 1, sql: "DELETE FROM EnterpriseOpticalModule WHERE id='EnterpriseOpticalModule-C1-net-opt'", sharedFixture: false },
     { questionId: c1(11), checkIndex: 1, sql: "DELETE FROM SYS_Chassis WHERE name='C1-存储机框-01'", sharedFixture: false },
-    { questionId: c1(12), checkIndex: 1, sql: "UPDATE PhysicalServerPSU SET unifiedHealthStatus=8 WHERE name='C1-服务器电源-01'", sharedFixture: false },
+    { questionId: c1(12), checkIndex: 1, sql: "UPDATE PhysicalServerPSU SET unifiedHealthStatus=0 WHERE name='C1-服务器电源-01'", sharedFixture: false },
     { questionId: c1(13), checkIndex: 1, sql: "UPDATE SYS_StorageDisk SET parentResId='x' WHERE name='C1-存储盘-01'", sharedFixture: false },
     { questionId: c1(21), checkIndex: 1, sql: 'DELETE FROM LinkOnlineKPI', sharedFixture: false },
   ],

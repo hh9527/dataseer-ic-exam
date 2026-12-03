@@ -234,13 +234,14 @@ export default {
       Object.assign(r, {
         manufacturer: '华为',
         productName: 'MA5800',
-        unifiedStatus: i < 8 ? '0' : r.unifiedStatus,
+        unifiedStatus: '0',
       });
     });
     // 其余 OLT 保持 MA5600（不全部锁定，只更新未认领部分默认型号或直接声明前 12 台后由后续卷按需增量新增）
     for (const r of olts.slice(12)) {
       r.manufacturer = '华为';
       r.productName = 'MA5600';
+      r.unifiedStatus = '0';
     }
     placeInHq(olts[0]);
     for (const r of pon) {

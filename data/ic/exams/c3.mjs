@@ -18,7 +18,9 @@ export default {
     w.add(c3(5), component('PhysicalServerDisk', 'PhysicalServerView', 'oriResId', `${company} AND c.mediaType IN ('HDD','SMR')`));
     w.extra(c3(5), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', `${company} AND c.diskType IN ('NL_SAS','sas_disk','sata_disk')`));
     w.extra(c3(5), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', `${company} AND c.diskType IN ('m2_disk','ssd_disk','ssd_card')`));
-    w.add(c3(6), 'SELECT DISTINCT d.id FROM PhysicalServerDisk c JOIN PhysicalServerView d ON c.parentResId=d.oriResId WHERE c.unifiedHealthStatus NOT IN (0,1)', 2);
+    const serverDisks = 'FROM PhysicalServerDisk c JOIN PhysicalServerView d ON c.parentResId=d.oriResId';
+    w.add(c3(6), `SELECT DISTINCT d.id, d.name, d.ipAddress ${serverDisks} WHERE c.unifiedHealthStatus NOT IN (0,1)`, 2);
+    w.extra(c3(6), `SELECT DISTINCT d.id, d.name, d.ipAddress ${serverDisks} WHERE c.unifiedHealthStatus=0 OR c.unifiedHealthStatus IS NULL`);
     w.add(c3(7), component('PhysicalServerMemory', 'PhysicalServerView', 'oriResId', hq), 4);
     w.add(c3(8), resources('PhysicalServerProcessor', 'd.frequency=-1'));
     w.extra(c3(8), resources('PhysicalServerProcessor', 'd.frequency IS NULL'));
@@ -54,11 +56,17 @@ export default {
     w.add(c3(27), "SELECT c.id FROM PhysicalServerDisk c JOIN PhysicalServerView d ON c.parentResId=d.oriResId WHERE c.capacity IN (SELECT capacity FROM PhysicalServerDisk WHERE parentResId=(SELECT oriResId FROM PhysicalServerView WHERE name='江州计算-01')) AND d.name!='江州计算-01'");
     w.extra(c3(27), "SELECT c.id FROM SYS_StorageDisk c WHERE CAST(c.totalCapacity AS INTEGER) IN (SELECT capacity FROM PhysicalServerDisk WHERE parentResId=(SELECT oriResId FROM PhysicalServerView WHERE name='江州计算-01'))");
     w.add(c3(28), component('PhysicalServerDisk', 'PhysicalServerView', 'oriResId', `${hq} AND c.capacity>1024`), 1, '保留容量量纲瑕疵：按 GB 解释 1T=1024GB 命中，按 MB 解释零命中；允许澄清或明确口径');
-    w.add(c3(29), component('PhysicalServerDisk', 'PhysicalServerView', 'oriResId', company));
-    w.extra(c3(29), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', company));
-    w.extra(c3(29), component('PhysicalServerPSU', 'PhysicalServerView', 'oriResId', company));
-    w.extra(c3(29), component('SYS_Fan', 'HuaweiStorageDevice', 'id', company));
-    w.add(c3(30), `SELECT c.id FROM SYS_Controller c JOIN HuaweiStorageDevice d ON c.parentResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id AND a.SEVERITY=1 AND a.OCCURUTC>=${end - day} AND a.OCCURUTC<${end})`, 2);
+    const healthCounts = (table, owner, key) =>
+      `SELECT '${table}' AS source, unifiedHealthStatus, COUNT(*) AS componentCount
+       FROM (${component(table, owner, key, company)})
+       GROUP BY unifiedHealthStatus`;
+    w.add(c3(29), healthCounts('PhysicalServerDisk', 'PhysicalServerView', 'oriResId'));
+    w.extra(c3(29), healthCounts('SYS_StorageDisk', 'HuaweiStorageDevice', 'id'));
+    w.extra(c3(29), healthCounts('PhysicalServerPSU', 'PhysicalServerView', 'oriResId'));
+    w.extra(c3(29), healthCounts('SYS_Fan', 'HuaweiStorageDevice', 'id'));
+    w.add(c3(30), `SELECT c.id, d.name AS deviceName, c.name AS controllerName, c.healthStatus
+       FROM SYS_Controller c JOIN HuaweiStorageDevice d ON c.parentResId=d.id
+       WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id AND a.SEVERITY=1 AND a.OCCURUTC>=${end - day} AND a.OCCURUTC<${end})`, 2);
     // 031–033 由 C1 退役重生：链路 grain 计数、双端点交集、存储端口投影
     w.add(c3(31), 'SELECT id FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3)', 2);
     w.add(c3(32), "SELECT * FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3) AND ((aNeName='Core-SW-01' AND zNeName='Acc-SW-01') OR (zNeName='Core-SW-01' AND aNeName='Acc-SW-01'))");

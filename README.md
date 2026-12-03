@@ -39,7 +39,7 @@ just test
 just test-data /path/to/generation-contract.json /path/to/source_catalog.json
 ```
 
-第一组检查引擎隔离、确定性画像、KPI 波形和时间编码；第二组使用调用方契约检查数据可复现性、47 表与 715 列、角色、关联、窗口、约束和失败发布；第三组 `npm run test:matrix` 验证参数健壮性矩阵、跨卷零扰动与跨表一致性负向守卫。已有全卷数据库的反向验收需在数据库副本上运行：
+第一组检查引擎隔离、确定性画像、KPI 波形和时间编码；第二组使用调用方契约检查数据可复现性、46 表与 707 列、角色、关联、窗口、约束和失败发布；第三组 `npm run test:matrix` 验证参数健壮性矩阵、跨卷零扰动与跨表一致性负向守卫。已有全卷数据库的反向验收需在数据库副本上运行：
 
 ```sh
 node tests/icloud-exam.test.mjs /path/to/copy.sqlite questions 2026-11-25T02:44:00Z
