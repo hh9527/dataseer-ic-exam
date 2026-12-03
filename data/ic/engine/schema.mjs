@@ -200,6 +200,8 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
     if (field.scalar === 'Bool') return index % 2;
     if (field.scalar !== 'String') throw new Error(`Unsupported scalar ${field.scalar}`);
     if (/tenant_?id/i.test(column)) return id('V_TENANT', dataset.table === 'V_TENANT' ? index : tenants.assignments[index % resources]);
+    // 协作设备无站点归属（模型未声明协作→站点关系），projectId 填独立项目 ID 而非站点 ID（模型契约该列非空）
+    if (dataset.table === 'EntCollaborationElement' && column === 'projectId') return id('PROJECT', index);
     if (/^(projectId|refParentSubnet|siteId|SITE_ID|STREXT13|srcSiteId|destSiteId)$/.test(column)) return id('V_SITE', index % resources);
     if (/^(id|resId|CSN|TENANT_ID|oriResId|frameDn)$/i.test(column)) return id(dataset.table, index);
     if (column === 'sn' && Object.hasOwn(alarmFamilies, dataset.table)) return id(`${dataset.table}-SN`, index);

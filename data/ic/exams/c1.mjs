@@ -10,7 +10,9 @@ const TERM = 'EntTerminalElement';
 
 /** 跨域设备 = DeviceBase 六设备域（均发布 unifiedStatus）：网络/服务器/存储/光接入/光纤交换/协作。接入终端 EntTerminalElement 是独立终端实体（主键 resId、无 unifiedStatus、无 device_cast），不属于跨域设备，仅 C1-035 单域归属题使用。 */
 const six = [NET, SRV, STO, PON, FC, COL];
-const fiveVendor = [NET, SRV, STO, PON, FC];
+// 五域：网络/服务器/存储/光接入/光纤交换，均有声明站点关系；协作无站点关系（亦无 manufacturer），站点维度题与厂商分布同取此五域
+const fiveSite = [NET, SRV, STO, PON, FC];
+const fiveVendor = fiveSite;
 const domLabel = {
   [NET]: '网络', [SRV]: '服务器', [STO]: '存储', [PON]: '光接入',
   [FC]: '光纤交换', [COL]: '协作',
@@ -74,7 +76,7 @@ export default {
     w.add(c1(1), unionIds(six), 500);
     w.add(c1(2), `SELECT dom FROM (${unionDom(six)}) GROUP BY dom`, 6);
     w.add(c1(3), unionIds(six, `${company} AND ${online}`), 40);
-    w.add(c1(4), `SELECT projectId FROM (${unionIds(six)}) GROUP BY projectId`, 10);
+    w.add(c1(4), `SELECT projectId FROM (${unionIds(fiveSite)}) GROUP BY projectId`, 10);
     w.add(c1(5), `SELECT name FROM (SELECT name FROM ${SRV} WHERE name='C1-同名设备-01' UNION ALL SELECT name FROM ${STO} WHERE name='C1-同名设备-01')`, 2);
     w.extra(c1(5), `SELECT name FROM (SELECT name FROM ${SRV} WHERE name='C1-同名设备-01' UNION SELECT name FROM ${STO} WHERE name='C1-同名设备-01')`, 1);
     w.add(c1(6), unionIds(six, offline), 30);
@@ -100,7 +102,7 @@ export default {
     // C 跨域设备台账与分域小计守恒（014–018，DeviceBase 六域，不含接入终端）
     w.add(c1(14), six.map(t => `SELECT d.id AS id, d.name, d.projectId FROM ${t} d WHERE ${company}`).join(' UNION ALL '), 40);
     w.add(c1(15), `SELECT dom FROM (${unionDom(six)}) GROUP BY dom`, 6);
-    w.add(c1(16), unionIds(six, `${hq} AND ${online}`), 10);
+    w.add(c1(16), unionIds(fiveSite, `${hq} AND ${online}`), 10);
     w.add(c1(17), unionIds(six, company), 40);
     w.add(c1(18), `SELECT dom, unifiedStatus FROM (${six.map(t => `SELECT '${domLabel[t]}' AS dom, d.unifiedStatus FROM ${t} d`).join(' UNION ALL ')}) GROUP BY dom, unifiedStatus`, 12);
 
@@ -140,7 +142,7 @@ export default {
     w.add(c1(35), `SELECT d.tenantId FROM ${TERM} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID GROUP BY d.tenantId`, 5);
     w.add(c1(36), `SELECT dom FROM (SELECT '服务器' AS dom, d.id FROM ${SRV} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部' UNION ALL SELECT '存储', d.id FROM ${STO} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部' UNION ALL SELECT '光接入', d.id FROM ${PON} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部')`, 3, '协作设备 EntCollaborationElement 模型未声明到站点关系，projectId 为项目 ID 非站点外键，归属站点无法确定；服务器/存储/PON 三域确认江州总部，协作如实报未知，结论为无法判定四台全部一致，不得臆断协作 projectId 为站点 ID');
     w.extra(c1(36), resources(COL, "d.ipAddress='192.0.2.1'"), 1);
-    w.add(c1(37), `SELECT projectId, dom FROM (${unionDom(six)}) GROUP BY projectId, dom`, 50);
+    w.add(c1(37), `SELECT projectId, dom FROM (${unionDom(fiveSite)}) GROUP BY projectId, dom`, 50);
     w.add(c1(38), `SELECT tenantId, dom FROM (${unionDom(six)}) GROUP BY tenantId, dom`, 30);
   },
 
