@@ -8,7 +8,7 @@ export default {
   dependsOn: ['shared-baseline'],
 
   registerWitnesses(w, sql) {
-    const { resources, alarm, network, hq, company, end, day } = sql;
+    const { resources, alarm, network, hq, tenant, end, day } = sql;
     const aw = (start, stop) => `a.OCCURUTC >= ${start} AND a.OCCURUTC < ${stop}`;
     const a24 = aw(end - day, end);
     const a7 = aw(end - 7 * day, end);
@@ -30,7 +30,10 @@ export default {
     w.extra(c2(11), alarm(network, "d.name='Acc-SW-01' AND a.ALARMNAME='SNMP 采集超时'", aw(end - 25 * 3600000, end - day)));
     w.add(c2(12), `SELECT CSN FROM T_CURRENT_ALARM a WHERE a.CLEARED=1 AND a.CLEARUTC >= ${end - day} AND a.CLEARUTC < ${end}`);
     w.add(c2(13), alarm(network, "d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME LIKE '江州智造园区%') AND a.CLEARED=0"));
-    w.add(c2(14), alarm(network, `${company} AND a.SEVERITY=1 AND a.CLEARED=0`));
+    const urgentUncleared = `SELECT a.CSN FROM T_CURRENT_ALARM a
+      WHERE a.TENANTID IN ${tenant} AND a.SEVERITY=1 AND a.CLEARED=0`;
+    w.add(c2(14), urgentUncleared);
+    w.extra(c2(14), `${urgentUncleared} AND a.MECATEGORY <> 'NetworkElement'`);
     w.add(c2(15), alarm(network, `${hq} AND a.CLEARED=0`));
     w.add(c2(16), alarm('PhysicalServerView', "d.name='江州计算-02'"));
     w.add(c2(17), `SELECT DISTINCT MEDN FROM T_CURRENT_ALARM a WHERE a.ALARMNAME='对象删除' AND ${a24}`);

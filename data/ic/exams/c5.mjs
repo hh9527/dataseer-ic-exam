@@ -18,9 +18,9 @@ export default {
     w.add('C5-010', `SELECT t.resId FROM EntTerminalElement t JOIN ${network} d ON t.accessDeviceId=d.id JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE t.name='生产终端-01'`);
     w.extra('C5-010', `SELECT resId FROM EntTerminalElement WHERE name='生产终端-01' AND projectId IN (SELECT projectId FROM ${network} WHERE name='Acc-SW-01')`);
     w.add('C5-011', resources('PhysicalServerView', company), 10);
-    w.add('C5-012', `SELECT s.SITE_ID FROM V_SITE s WHERE EXISTS (SELECT 1 FROM ${network} d WHERE d.projectId=s.SITE_ID AND d.unifiedStatus IN ('1','3')) OR EXISTS (SELECT 1 FROM PhysicalServerView d WHERE d.projectId=s.SITE_ID AND d.unifiedStatus IN (1,3))`, 5);
+    w.add('C5-012', `SELECT s.SITE_ID FROM V_SITE s WHERE EXISTS (SELECT 1 FROM ${network} d WHERE d.projectId=s.SITE_ID AND d.unifiedStatus IN ('1','3')) OR EXISTS (SELECT 1 FROM PhysicalServerView d WHERE d.projectId=s.SITE_ID AND d.unifiedStatus IN ('1','3'))`, 5);
     w.extra('C5-012', resources(network, "d.unifiedStatus IN ('1','3')"));
-    w.extra('C5-012', resources('PhysicalServerView', 'd.unifiedStatus IN (1,3)'));
+    w.extra('C5-012', resources('PhysicalServerView', "d.unifiedStatus IN ('1','3')"));
     w.add('C5-013', resources(network, "d.ipAddress LIKE '10.%'"), 4);
     w.extra('C5-013', resources(network, "d.ipAddress NOT LIKE '10.%'"), 10);
     w.add('C5-014', `SELECT id FROM ${network} WHERE classification=(SELECT classification FROM ${network} WHERE name='Core-SW-01') AND name!='Core-SW-01'`, 10);
@@ -53,6 +53,7 @@ export default {
     w.extra('C5-028', resources('EntTerminalElement', 'd.blockStatus=2'), 5);
     w.boundary('C5-029', '整机统一状态无法区分通信异常和独立的硬件健康故障');
     w.add('C5-030', resources('EntPonElement', "d.classification='ne.category.olt' AND d.unifiedStatus='0'"), 10, 'OLT 全部在线，离线零命中为预期场景');
+    w.extra('C5-030', "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM EntPonElement WHERE classification='ne.category.olt' AND unifiedStatus IS NOT '0')");
     // 031–032 由 C1 退役重生：分类枚举输出形态（站点网络设备 / 租户网络设备）
     w.add('C5-031', `SELECT d.classification FROM ${network} d WHERE ${hq} AND d.unifiedStatus='0' GROUP BY d.classification`, 2);
     w.add('C5-032', `SELECT d.classification FROM ${network} d WHERE ${company} AND d.unifiedStatus='0' GROUP BY d.classification`, 3);
@@ -62,5 +63,6 @@ export default {
     { questionId: 'C5-001', checkIndex: 0, sql: "UPDATE HuaweiStorageDevice SET ipAddress='10.0.0.1' WHERE ipAddress='192.0.2.1'; UPDATE EntPonElement SET ipAddress='10.0.0.1' WHERE ipAddress='192.0.2.1'", sharedFixture: true },
     { questionId: 'C5-013', checkIndex: 0, sql: "UPDATE EntNetworkElementView SET ipAddress='192.0.2.200' WHERE ipAddress LIKE '10.%'", sharedFixture: true },
     { questionId: 'C5-028', checkIndex: 0, sql: 'UPDATE EntTerminalElement SET blockStatus=0 WHERE blockStatus=1', sharedFixture: true },
+    { questionId: 'C5-030', checkIndex: 1, sql: "UPDATE EntPonElement SET unifiedStatus='1' WHERE id=(SELECT id FROM EntPonElement WHERE classification='ne.category.olt' LIMIT 1)", sharedFixture: true },
   ],
 };

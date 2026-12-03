@@ -30,7 +30,7 @@ export default {
       projectId: site.SITE_ID,
       name: 'C8-精确-01-备',
       createTime: anchorMs - 60 * day,
-      unifiedStatus: '0',
+      unifiedStatus: '4',
     });
     const lower = builder.addDevice('EntNetworkElementView', 'lower-01', {
       tenantId: otherTenantId,
@@ -180,7 +180,7 @@ export default {
     w.extra(c8(3), resources(network, "d.name LIKE '%C8-精确-01%'"), 2);
     w.add(c8(4), resources(network, "d.ipAddress LIKE '10.136.%'"), 3);
     w.extra(c8(4), resources(network, "d.ipAddress LIKE '10.137.%'"));
-    w.boundary(c8(5), '模型无 NOT/NOT LIKE 算子，包含否定无法用 != 或空值判据无损改写；须声明能力边界，不得静默改为正向包含或臆造全集差');
+    w.add(c8(5), resources(network, `${sw} AND d.name NOT LIKE '%C8%'`));
     w.add(c8(6), resources(network, "d.name LIKE '%C8-析取标记%' OR d.alias LIKE '%C8-析取标记%'"), 2);
     w.extra(c8(6), resources(network, "d.name LIKE '%C8-析取标记%'"));
     w.extra(c8(6), resources(network, "d.alias LIKE '%C8-析取标记%' AND d.name NOT LIKE '%C8-析取标记%'"));
@@ -257,9 +257,11 @@ export default {
 
     // 谓词组合综合（041–044）
     w.add(c8(41), `SELECT DISTINCT d.id FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${network} d ON p.refParentNE=d.id WHERE ${hq} AND ${sw} AND d.unifiedStatus='0' AND p.bandwidth=10000000000 AND k.ifInBandRate>50 AND ${recent(7)}`);
-    w.add(c8(42), resources(network, "d.unifiedStatus IN ('1','3')"), 3);
-    w.extra(c8(42), resources(network, "d.unifiedStatus='1' OR d.unifiedStatus='3'"), 3);
-    w.extra(c8(42), resources(network, "d.unifiedStatus='3'"));
+    w.add(c8(42), resources(network, "d.unifiedStatus IN ('1','3','4')"), 3);
+    w.extra(c8(42), resources(network, "d.unifiedStatus='1' OR d.unifiedStatus='3' OR d.unifiedStatus='4'"), 3);
+    for (const status of ['1', '3', '4']) {
+      w.extra(c8(42), resources(network, `d.unifiedStatus='${status}'`));
+    }
     w.add(c8(43), resources(network, "d.name='Core-SW-01'"));
     w.extra(c8(43), resources(network, "d.name='Core-SW-01' AND d.name LIKE '%Core%'"));
     w.add(c8(44), ports('k.ifInBandRate>50', lastDay), 5);

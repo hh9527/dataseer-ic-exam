@@ -8,19 +8,19 @@ const FC = 'FCSwitchDevice';
 const COL = 'EntCollaborationElement';
 const TERM = 'EntTerminalElement';
 
-/** 六设备域（均发布 unifiedStatus）与七域台账（追加终端域，终端主键为 resId）。 */
+/** 跨域设备 = DeviceBase 六设备域（均发布 unifiedStatus）：网络/服务器/存储/光接入/光纤交换/协作。接入终端 EntTerminalElement 是独立终端实体（主键 resId、无 unifiedStatus、无 device_cast），不属于跨域设备，仅 C1-035 单域归属题使用。 */
 const six = [NET, SRV, STO, PON, FC, COL];
-const seven = [...six, TERM];
-const fiveVendor = [NET, SRV, STO, PON, FC];
+// 五域：网络/服务器/存储/光接入/光纤交换，均有声明站点关系；协作无站点关系（亦无 manufacturer），站点维度题与厂商分布同取此五域
+const fiveSite = [NET, SRV, STO, PON, FC];
+const fiveVendor = fiveSite;
 const domLabel = {
   [NET]: '网络', [SRV]: '服务器', [STO]: '存储', [PON]: '光接入',
-  [FC]: '光纤交换', [COL]: '协作', [TERM]: '终端',
+  [FC]: '光纤交换', [COL]: '协作',
 };
-const idCol = t => (t === TERM ? 'resId' : 'id');
 const unionIds = (tables, where = '1') =>
-  tables.map(t => `SELECT d.${idCol(t)} AS id, d.projectId, d.tenantId FROM ${t} d WHERE ${where}`).join(' UNION ALL ');
+  tables.map(t => `SELECT d.id AS id, d.projectId, d.tenantId FROM ${t} d WHERE ${where}`).join(' UNION ALL ');
 const unionDom = (tables, where = '1') =>
-  tables.map(t => `SELECT d.${idCol(t)} AS id, d.projectId, d.tenantId, '${domLabel[t]}' AS dom FROM ${t} d WHERE ${where}`).join(' UNION ALL ');
+  tables.map(t => `SELECT d.id AS id, d.projectId, d.tenantId, '${domLabel[t]}' AS dom FROM ${t} d WHERE ${where}`).join(' UNION ALL ');
 
 export default {
   id: 'C1',
@@ -57,8 +57,8 @@ export default {
 
     builder.addComponent('PhysicalServerDisk', srvHost, 'srv-disk', { name: 'C1-服务器盘-01' });
     builder.addComponent('SYS_StorageDisk', storeHost, 'store-disk', { name: 'C1-存储盘-01' });
-    builder.addComponent('PhysicalServerPSU', srvHost, 'srv-psu', { name: 'C1-服务器电源-01', unifiedHealthStatus: 0 });
-    builder.addComponent('SYS_PowerSupply', storeHost, 'store-psu', { name: 'C1-存储电源-01', unifiedHealthStatus: 0 });
+    builder.addComponent('PhysicalServerPSU', srvHost, 'srv-psu', { name: 'C1-服务器电源-01', unifiedHealthStatus: 1 });
+    builder.addComponent('SYS_PowerSupply', storeHost, 'store-psu', { name: 'C1-存储电源-01', unifiedHealthStatus: 1 });
     builder.addComponent('EnterpriseOpticalModule', netHost, 'net-opt', { vendorName: '华为' });
     builder.addComponent('PhysicalServerOpticalModule', srvHost, 'srv-opt', { vendorName: '华为' });
     builder.addComponent('EnterpriseFrame', netHost, 'net-frame', { name: 'C1-网络机框-01' });
@@ -76,7 +76,7 @@ export default {
     w.add(c1(1), unionIds(six), 500);
     w.add(c1(2), `SELECT dom FROM (${unionDom(six)}) GROUP BY dom`, 6);
     w.add(c1(3), unionIds(six, `${company} AND ${online}`), 40);
-    w.add(c1(4), `SELECT projectId FROM (${unionIds(six)}) GROUP BY projectId`, 10);
+    w.add(c1(4), `SELECT projectId FROM (${unionIds(fiveSite)}) GROUP BY projectId`, 10);
     w.add(c1(5), `SELECT name FROM (SELECT name FROM ${SRV} WHERE name='C1-同名设备-01' UNION ALL SELECT name FROM ${STO} WHERE name='C1-同名设备-01')`, 2);
     w.extra(c1(5), `SELECT name FROM (SELECT name FROM ${SRV} WHERE name='C1-同名设备-01' UNION SELECT name FROM ${STO} WHERE name='C1-同名设备-01')`, 1);
     w.add(c1(6), unionIds(six, offline), 30);
@@ -93,18 +93,17 @@ export default {
     w.extra(c1(10), `SELECT id FROM EnterpriseOpticalModule WHERE id='EnterpriseOpticalModule-C1-net-opt' UNION ALL SELECT id FROM PhysicalServerOpticalModule WHERE id='PhysicalServerOpticalModule-C1-srv-opt'`, 2);
     w.add(c1(11), `SELECT frameDn AS id FROM EnterpriseFrame UNION ALL SELECT id FROM SYS_Chassis`, 100);
     w.extra(c1(11), `SELECT frameDn AS id FROM EnterpriseFrame WHERE name='C1-网络机框-01' UNION ALL SELECT id FROM SYS_Chassis WHERE name='C1-存储机框-01'`, 2);
-    const psuNormal = `SELECT id FROM PhysicalServerPSU WHERE unifiedHealthStatus IN (0,1) UNION ALL SELECT id FROM SYS_PowerSupply WHERE unifiedHealthStatus IN (0,1)`;
+    const psuNormal = `SELECT id, name FROM PhysicalServerPSU WHERE unifiedHealthStatus=1 UNION ALL SELECT id, name FROM SYS_PowerSupply WHERE unifiedHealthStatus=1`;
     w.add(c1(12), psuNormal, 50);
-    w.extra(c1(12), `SELECT id FROM PhysicalServerPSU WHERE name='C1-服务器电源-01' AND unifiedHealthStatus IN (0,1) UNION ALL SELECT id FROM SYS_PowerSupply WHERE name='C1-存储电源-01' AND unifiedHealthStatus IN (0,1)`, 2);
+    w.extra(c1(12), `SELECT id FROM (${psuNormal}) WHERE name IN ('C1-服务器电源-01','C1-存储电源-01')`, 2);
     w.add(c1(13), `SELECT DISTINCT projectId FROM (SELECT d.projectId FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId UNION ALL SELECT d.projectId FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id)`, 10);
     w.extra(c1(13), `SELECT d.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE c.name='C1-服务器盘-01' UNION ALL SELECT d.id FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id WHERE c.name='C1-存储盘-01'`, 2);
 
-    // C 全域台账与分域小计守恒（014–018）
-    w.add(c1(14), seven.map(t => `SELECT d.${idCol(t)} AS id, d.name, d.projectId FROM ${t} d WHERE ${company}`).join(' UNION ALL '), 50);
-    w.extra(c1(14), resources(TERM, company), 5);
-    w.add(c1(15), `SELECT dom FROM (${unionDom(seven)}) GROUP BY dom`, 7);
-    w.add(c1(16), unionIds(six, `${hq} AND ${online}`), 10);
-    w.add(c1(17), unionIds(seven, company), 50);
+    // C 跨域设备台账与分域小计守恒（014–018，DeviceBase 六域，不含接入终端）
+    w.add(c1(14), six.map(t => `SELECT d.id AS id, d.name, d.projectId FROM ${t} d WHERE ${company}`).join(' UNION ALL '), 40);
+    w.add(c1(15), `SELECT dom FROM (${unionDom(six)}) GROUP BY dom`, 6);
+    w.add(c1(16), unionIds(fiveSite, `${hq} AND ${online}`), 10);
+    w.add(c1(17), unionIds(six, company), 40);
     w.add(c1(18), `SELECT dom, unifiedStatus FROM (${six.map(t => `SELECT '${domLabel[t]}' AS dom, d.unifiedStatus FROM ${t} d`).join(' UNION ALL ')}) GROUP BY dom, unifiedStatus`, 12);
 
     // D 跨域同名 KPI 合并统计/对比（019–023）
@@ -141,8 +140,9 @@ export default {
     w.add(c1(33), `SELECT d.id FROM ${FC} d JOIN V_SITE s ON d.projectId=s.SITE_ID JOIN V_TENANT t ON s.TENANT_ID=t.REL_TENANT_ID`, 10);
     w.add(c1(34), `SELECT d.id FROM ${COL} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID`, 10);
     w.add(c1(35), `SELECT d.tenantId FROM ${TERM} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID GROUP BY d.tenantId`, 5);
-    w.add(c1(36), `SELECT dom FROM (SELECT '服务器' AS dom, d.id FROM ${SRV} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' UNION ALL SELECT '存储', d.id FROM ${STO} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' UNION ALL SELECT '光接入', d.id FROM ${PON} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' UNION ALL SELECT '协作', d.id FROM ${COL} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1')`, 4);
-    w.add(c1(37), `SELECT projectId, dom FROM (${unionDom(six)}) GROUP BY projectId, dom`, 50);
+    w.add(c1(36), `SELECT dom FROM (SELECT '服务器' AS dom, d.id FROM ${SRV} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部' UNION ALL SELECT '存储', d.id FROM ${STO} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部' UNION ALL SELECT '光接入', d.id FROM ${PON} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部')`, 3, '协作设备 EntCollaborationElement 模型未声明到站点关系，projectId 为项目 ID 非站点外键，归属站点无法确定；服务器/存储/PON 三域确认江州总部，协作如实报未知，结论为无法判定四台全部一致，不得臆断协作 projectId 为站点 ID');
+    w.extra(c1(36), resources(COL, "d.ipAddress='192.0.2.1'"), 1);
+    w.add(c1(37), `SELECT projectId, dom FROM (${unionDom(fiveSite)}) GROUP BY projectId, dom`, 50);
     w.add(c1(38), `SELECT tenantId, dom FROM (${unionDom(six)}) GROUP BY tenantId, dom`, 30);
   },
 
@@ -151,7 +151,7 @@ export default {
     { questionId: c1(9), checkIndex: 1, sql: "UPDATE PhysicalServerDisk SET parentResId='x' WHERE name='C1-服务器盘-01'", sharedFixture: false },
     { questionId: c1(10), checkIndex: 1, sql: "DELETE FROM EnterpriseOpticalModule WHERE id='EnterpriseOpticalModule-C1-net-opt'", sharedFixture: false },
     { questionId: c1(11), checkIndex: 1, sql: "DELETE FROM SYS_Chassis WHERE name='C1-存储机框-01'", sharedFixture: false },
-    { questionId: c1(12), checkIndex: 1, sql: "UPDATE PhysicalServerPSU SET unifiedHealthStatus=8 WHERE name='C1-服务器电源-01'", sharedFixture: false },
+    { questionId: c1(12), checkIndex: 1, sql: "UPDATE PhysicalServerPSU SET unifiedHealthStatus=0 WHERE name='C1-服务器电源-01'", sharedFixture: false },
     { questionId: c1(13), checkIndex: 1, sql: "UPDATE SYS_StorageDisk SET parentResId='x' WHERE name='C1-存储盘-01'", sharedFixture: false },
     { questionId: c1(21), checkIndex: 1, sql: 'DELETE FROM LinkOnlineKPI', sharedFixture: false },
   ],
