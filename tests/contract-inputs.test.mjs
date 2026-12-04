@@ -9,7 +9,11 @@ const contract=process.env.IC_GENERATION_CONTRACT,catalog=process.env.IC_SOURCE_
 assert(contract&&catalog,'Provide IC_GENERATION_CONTRACT and IC_SOURCE_CATALOG');
 const temporary=mkdtempSync(join(process.env.TMPDIR||join(homedir(),'.cache/tmp'),'exam-contract-'));
 try {
-  assert.equal(loadModel(contract,catalog).datasets.length,46);
+ const {datasets} = loadModel(contract,catalog);
+ assert.equal(datasets.length,46);
+ const tables = new Set(datasets.map(dataset => dataset.table));
+ for (const table of ['DeviceOnlineKPI','PonDeviceKPI','EntTerminalElement']) assert(tables.has(table), table);
+ for (const table of ['LinkOnlineKPI','TBL_TERMINAL_INFO']) assert(!tables.has(table), table);
  assert.throws(()=>loadModel('',''),/Provide --contract and --catalog/);
  const invalid=join(temporary,'catalog.json');writeFileSync(invalid,'{}\n');
  assert.throws(()=>loadModel(contract,invalid),/Stale IC generation contract/);
