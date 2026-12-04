@@ -80,8 +80,8 @@ export default {
     w.add(c1(5), `SELECT name FROM (SELECT name FROM ${SRV} WHERE name='C1-同名设备-01' UNION ALL SELECT name FROM ${STO} WHERE name='C1-同名设备-01')`, 2);
     w.extra(c1(5), `SELECT name FROM (SELECT name FROM ${SRV} WHERE name='C1-同名设备-01' UNION SELECT name FROM ${STO} WHERE name='C1-同名设备-01')`, 1);
     w.add(c1(6), unionIds(six, offline), 30);
-    w.add(c1(7), `SELECT k.onlineRate FROM DeviceOnlineKPI k WHERE ${recent(7)}`, 50);
-    w.extra(c1(7), `SELECT k.linkOnlineRate FROM LinkOnlineKPI k WHERE ${recent(7)}`, 50);
+    w.boundary(c1(7), '网络设备有历史在线率样本；PON 设备缺少历史在线率，两域合并结果无法确定');
+    w.extra(c1(7), `SELECT k.onlineRate FROM DeviceOnlineKPI k WHERE ${recent(7)} AND k.onlineRate IS NOT NULL`, 50);
     w.add(c1(8), `SELECT manufacturer FROM (${fiveVendor.map(t => `SELECT d.manufacturer FROM ${t} d`).join(' UNION ALL ')}) GROUP BY manufacturer`, 6);
 
     // B 部件级跨域 UNION 与部件反查宿主（009–013）
@@ -111,8 +111,8 @@ export default {
     w.add(c1(19), `SELECT resId FROM (${cpu3})`, 1000);
     w.extra(c1(19), `SELECT k.resId FROM StorageDeviceKPI k WHERE ${recent(7)}`, 100);
     w.add(c1(20), `SELECT resId FROM (${cpu3}) GROUP BY resId`, 50);
-    w.add(c1(21), `SELECT DISTINCT substr(k.ts,1,10) AS d FROM DeviceOnlineKPI k WHERE ${recent(7)}`, 7);
-    w.extra(c1(21), `SELECT DISTINCT substr(k.ts,1,10) AS d FROM LinkOnlineKPI k WHERE ${recent(7)}`, 7);
+    w.boundary(c1(21), '网络设备有历史在线率样本；PON 设备缺少历史在线率，两域合并结果无法确定');
+    w.extra(c1(21), `SELECT DISTINCT substr(k.ts,1,10) AS d FROM DeviceOnlineKPI k WHERE ${recent(7)} AND k.onlineRate IS NOT NULL`, 7);
     const mem3 = `SELECT k.memUsage AS mem FROM NetworkDeviceKPI k WHERE ${lastDay} UNION ALL SELECT k.memUsage FROM ServerDeviceKPI k WHERE ${lastDay} UNION ALL SELECT k.memoryusage FROM StorageDeviceKPI k WHERE ${lastDay}`;
     w.add(c1(22), `SELECT mem FROM (${mem3})`, 100);
     w.extra(c1(22), `SELECT k.memoryusage FROM StorageDeviceKPI k WHERE ${lastDay}`, 20);
@@ -153,6 +153,6 @@ export default {
     { questionId: c1(11), checkIndex: 1, sql: "DELETE FROM SYS_Chassis WHERE name='C1-存储机框-01'", sharedFixture: false },
     { questionId: c1(12), checkIndex: 1, sql: "UPDATE PhysicalServerPSU SET unifiedHealthStatus=0 WHERE name='C1-服务器电源-01'", sharedFixture: false },
     { questionId: c1(13), checkIndex: 1, sql: "UPDATE SYS_StorageDisk SET parentResId='x' WHERE name='C1-存储盘-01'", sharedFixture: false },
-    { questionId: c1(21), checkIndex: 1, sql: 'DELETE FROM LinkOnlineKPI', sharedFixture: false },
+    { questionId: c1(21), checkIndex: 0, sql: 'DELETE FROM DeviceOnlineKPI', sharedFixture: true },
   ],
 };

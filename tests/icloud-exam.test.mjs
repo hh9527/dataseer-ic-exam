@@ -40,6 +40,13 @@ try {
     assert.equal(a2004.status, 'requires-interpretation');
     assert.match(a2004.task, /30MB/);
   }
+  if (activeVolumes.some(v => v.id === 'C1')) {
+    for (const id of ['C1-007', 'C1-021']) {
+      const question = report.results.find(q => q.id === id);
+      assert.equal(question.status, 'capability-boundary', id);
+      assert.ok(question.checks.some(check => check.passed && check.rows > 0), id);
+    }
+  }
   if (activeVolumes.some(v => v.id === 'C4')) {
     assert.equal(report.results.find(q => q.id === 'C4-028').status, 'requires-interpretation');
   }
