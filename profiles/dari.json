@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "agentPreset": "dari",
+  "reportDir": ".deploy/exam-reports",
+  "stages": [
+    {"name": "学习"},
+    {"name": "创作", "start": {"tools": ["write", "edit"], "pathSuffix": ".dari"}},
+    {"name": "回看", "start": {"tools": ["dari_submit"], "resultPrefix": "Succeed"}}
+  ],
+  "failurePrefixes": {"dari_check": "CheckFailed"},
+  "scoring": {
+    "incorrect": 5,
+    "bonus": 1,
+    "cap": 4.5,
+    "rules": [
+      {"metric": "calls", "tool": "dari_submit", "bands": [
+        {"gte": 2, "points": 3}, {"gte": 3, "points": 3.5}, {"gt": 3, "points": 4}
+      ]},
+      {"metric": "durationRatio", "bands": [
+        {"gt": 2, "points": 2.5}, {"gt": 3, "points": 3}, {"gt": 4, "points": 4}
+      ]},
+      {"metric": "failures", "tool": "dari_check", "bands": [
+        {"gte": 4, "points": 2}, {"gt": 4, "points": 3}
+      ]}
+    ]
+  }
+}
