@@ -500,7 +500,6 @@ export function generate(options, model = loadModel(options.contract, options.ca
   const ownerTables = {
     NetworkDeviceInterfaceKPI: 'EnterpriseNetworkLTP',
     NetworkDeviceBoardKPI: 'EnterpriseSlot',
-    LinkOnlineKPI: 'EntPonElement',
     ServerDeviceKPI: 'PhysicalServerView',
     StorageDeviceKPI: 'HuaweiStorageDevice',
     StorageHardDriveKPI: 'SYS_StorageDisk',

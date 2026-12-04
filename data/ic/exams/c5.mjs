@@ -13,7 +13,7 @@ export default {
     w.add('C5-005', `SELECT id FROM ${network} WHERE name='Core-SW-01' AND version!='' AND neOsVersion!='' AND nePatchVersion!=''`, 1, '版本字段有多个，须澄清或明确各自口径');
     w.add('C5-006', "SELECT resId FROM EntTerminalElement WHERE name='生产终端-01' AND osName!='' AND type!='' AND vlanId>0 AND priority>0");
     w.add('C5-007', `SELECT id FROM ${network} WHERE name='10.137.171.74' AND ipAddress='10.137.171.74'`, 1, '名称与 IP 同值，须说明定位口径');
-    w.add('C5-008', "SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部' AND SITE_TYPE IN ('2048','4096','8192') AND CREATE_TIME>0");
+    w.add('C5-008', "SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部' AND SITE_TYPE IS NOT NULL AND CREATE_TIME>0");
     w.boundary('C5-009', '当前租户目录未发布行业属性');
     w.add('C5-010', `SELECT t.resId FROM EntTerminalElement t JOIN ${network} d ON t.accessDeviceId=d.id JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE t.name='生产终端-01'`);
     w.extra('C5-010', `SELECT resId FROM EntTerminalElement WHERE name='生产终端-01' AND projectId IN (SELECT projectId FROM ${network} WHERE name='Acc-SW-01')`);
