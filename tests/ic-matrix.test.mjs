@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { checkExamCoverage } from '../data/ic/coverage.mjs';
 import { generate, loadModel, validate } from '../data/ic/generate.mjs';
 import { hasValidationFailures } from '../data/ic/validate.mjs';
 
@@ -113,11 +115,56 @@ try {
     checkDb.prepare('UPDATE EnterpriseNetworkLTP SET refParentNE=? WHERE rowid=1').run(ups.id);
     assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidNonEthernetPorts.some(x => x.id === ups.id));
     checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
+
+    // 4. 全卷结构化反例验收（无 --volumes 过滤，核对全部 18 卷 436 题及共享/卷专属反例零跨卷泄漏）
+    const examTestPath = fileURLToPath(new URL('./icloud-exam.test.mjs', import.meta.url));
+    const examTestRes = spawnSync(
+      process.execPath,
+      [examTestPath, join(rootTmp, 'min-resources-120', 'icloud.sqlite'), questionsDir, '2026-11-25T02:44:00Z'],
+      { encoding: 'utf8' },
+    );
+    assert.equal(examTestRes.status, 0, `Full-volume icloud-exam.test.mjs failed:\n${examTestRes.stderr}\n${examTestRes.stdout}`);
+    assert.match(examTestRes.stdout, /Passed: 436 question contracts across 18 volumes/);
+
+    // 5. 午夜锚点与下界窗口边界验证（2026-11-25T00:00:00Z）
+    const midnightD1 = generate({ ...baseOpts, anchor: '2026-11-25T00:00:00Z', volumes: ['D1'], output: join(rootTmp, 'midnight-d1') }, model);
+    assert.equal(midnightD1.examCoverage.questions, 30);
+    assert.equal(midnightD1.examCoverage.passed, true);
+
+    assert.throws(
+      () => generate({ ...baseOpts, anchor: '2026-11-25T00:00:00Z', volumes: ['D2'], output: join(rootTmp, 'midnight-d2') }, model),
+      /D2 today-window questions/,
+    );
+    assert.throws(
+      () => generate({ ...baseOpts, anchor: '2026-11-25T01:30:00Z', volumes: ['D2'], output: join(rootTmp, 'early-d2') }, model),
+      /D2 today-window questions/,
+    );
+    assert.throws(
+      () => generate({ ...baseOpts, anchor: '2026-11-25T00:00:00Z', volumes: ['D3'], output: join(rootTmp, 'midnight-d3') }, model),
+      /D3 today-window questions/,
+    );
+
+    assert.throws(
+      () => checkExamCoverage(checkDb, questionsDir, { anchor: '2026-11-25T00:00:00Z', volumes: ['D2'] }),
+      /D2 today-window questions/,
+    );
+    assert.throws(
+      () => checkExamCoverage(checkDb, questionsDir, { anchor: '2026-11-25T00:00:00Z', volumes: ['D3'] }),
+      /D3 today-window questions/,
+    );
+
+    const boundaryD2 = generate({ ...baseOpts, anchor: '2026-11-25T02:00:00Z', volumes: ['D2'], output: join(rootTmp, 'boundary-d2') }, model);
+    assert.equal(boundaryD2.examCoverage.questions, 28);
+    assert.equal(boundaryD2.examCoverage.passed, true);
+
+    const boundaryD3 = generate({ ...baseOpts, anchor: '2026-11-25T01:00:00Z', volumes: ['D3'], output: join(rootTmp, 'boundary-d3') }, model);
+    assert.equal(boundaryD3.examCoverage.questions, 24);
+    assert.equal(boundaryD3.examCoverage.passed, true);
   } finally {
     checkDb.close();
   }
 
-  console.log('Passed: parameter robustness matrix (resources=120, multiple seeds/anchors), determinism, zero cross-volume perturbation, and negative consistency checks');
+  console.log('Passed: parameter robustness matrix (resources=120, multiple seeds/anchors), determinism, zero cross-volume perturbation, negative consistency checks, full-volume counterexamples, and midnight-anchor guards');
 } finally {
   rmSync(rootTmp, { recursive: true, force: true });
 }

@@ -14,7 +14,13 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared } = ctx;
+    const { builder, shared, anchorMs, options } = ctx;
+    const anchorDate = new Date(anchorMs);
+    const todayStart = Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate());
+    const intervalMs = (options?.intervalMinutes ?? 60) * 60000;
+    if (anchorMs - todayStart < intervalMs) {
+      throw new Error(`D3 today-window questions (D3-010/D3-016) require anchor UTC time >= ${new Date(todayStart + intervalMs).toISOString().slice(11, 19)}Z (at least 1 sampling interval after UTC midnight; got ${new Date(anchorMs).toISOString()})`);
+    }
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
 
     // 1. 非公司租户下增量新增 D3 专属站点
@@ -61,6 +67,9 @@ export default {
   registerWitnesses(w, sql) {
     const { resources, hq, recent, lastDay, end, day: dayMs, sqlTime } = sql;
     const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
+    if (end <= todayStart) {
+      throw new Error(`D3 today-window questions (D3-010/D3-016) require non-midnight UTC anchor (got ${new Date(end).toISOString()})`);
+    }
     const today = `k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)}`;
     const coreId = `(SELECT id FROM ${NET} WHERE name='Core-SW-01')`;
     const vendorUnion = where => fiveVendor.map(t => `SELECT d.id FROM ${t} d WHERE ${where}`).join(' UNION ALL ');

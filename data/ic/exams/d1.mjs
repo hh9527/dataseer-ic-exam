@@ -58,7 +58,6 @@ export default {
 
     // 6. 分光器对照（「全网」口径是否计入无源部件）与异常链路
     builder.addDevice(PON, 'spl-01', { ...place, name: 'D1-分光器-01', classification: 'ne.category.pon.spl', unifiedStatus: '0' });
-    builder.addLink(hub, sto, 'hub-storage', { linkStatus: 2 });
 
     // 7. 存储告警：昨天正午一条（窗口内）+ 三天前一条（窗口外对照）
     const anchorDate = new Date(anchorMs);
@@ -70,6 +69,7 @@ export default {
     // 8. 阈值+频次人群：尖峰设备最近一天奇数小时 CPU 抬升（>98% 超 5 次），低频设备仅 1 小时（<=5 次）；
     // 阈值 98 高于基线采样绝大多数取值，达标人群收敛（背景高载设备至多数台），趋势行数可控
     const spike = builder.addDevice(NET, 'spike-01', { ...swBase, name: 'D1-尖峰设备-01' });
+    builder.addLink(hub, spike, 'hub-spike', { linkStatus: 2 });
     builder.overrideMetric(spike, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => (
       t >= anchorMs - day && Math.floor((t - (anchorMs - day)) / 3600000) % 2 === 1 ? 99 : 1
     ));

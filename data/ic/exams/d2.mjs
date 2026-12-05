@@ -11,7 +11,13 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, anchorMs } = ctx;
+    const { builder, shared, anchorMs, options } = ctx;
+    const anchorDate = new Date(anchorMs);
+    const todayStart = Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate());
+    const intervalMs = (options?.intervalMinutes ?? 60) * 60000;
+    if (anchorMs - todayStart < 2 * intervalMs) {
+      throw new Error(`D2 today-window questions (D2-023/D2-026/D2-027) require anchor UTC time >= ${new Date(todayStart + 2 * intervalMs).toISOString().slice(11, 19)}Z (at least 2 sampling intervals after UTC midnight; got ${new Date(anchorMs).toISOString()})`);
+    }
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
     const hq = shared.hq;
 
@@ -61,8 +67,10 @@ export default {
       return value;
     });
 
-    // 6. 同 MAC 终端（与生产终端-01 同 MAC，接入设备不同）：多命中陷阱由本卷资产保障，不依赖他卷
-    builder.addTerminal(ifOut, 'same-mac-01', { name: 'D2-同MAC终端-01', mac: '9E-CB-73-34-64-25', status: 1, accessIfName: 'GigabitEthernet0/0/1' });
+    // 6. D2 专属同 MAC 终端对（分接两台 D2 交换机）：多命中陷阱完全由本卷自足，不与 C7-016 的 9E-CB-73-34-64-25 冲突
+    const sameMacSw = builder.addDevice(NET, 'same-mac-sw-01', { ...place, name: 'D2-接入交换机-02', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0' });
+    builder.addTerminal(ifOut, 'same-mac-01', { name: 'D2-同MAC终端-01', mac: '9E-CB-73-D2-00-17', status: 1, accessIfName: 'GigabitEthernet0/0/1' });
+    builder.addTerminal(sameMacSw, 'same-mac-02', { name: 'D2-同MAC终端-02', mac: '9E-CB-73-D2-00-17', status: 1, accessIfName: 'GigabitEthernet0/0/2' });
 
     // 7. IP 形名称 PON 设备与同子网 ONU（恢复语料 H91 的名称=IP 解析歧义：name 与 ipAddress 不同值，匹配字段须决策）
     const ipOlt = builder.addDevice(PON, 'ip-name-olt', { ...place, name: '10.88.0.91', ipAddress: '10.88.1.91', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0' });
@@ -73,6 +81,9 @@ export default {
   registerWitnesses(w, sql) {
     const { resources, metric, alarm, hq, sw, lastDay, recent, window, end, day: dayMs, sqlTime } = sql;
     const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
+    if (end <= todayStart) {
+      throw new Error(`D2 today-window questions (D2-023/D2-026/D2-027) require non-midnight UTC anchor (got ${new Date(end).toISOString()})`);
+    }
     // 语料固定日期重锚定为相对锚点的「昨天」，保障任意生成窗口覆盖
     const yesterdayStart = todayStart - dayMs;
     const yesterdayMorning = yesterdayStart + 6.5 * 3600000;
@@ -110,7 +121,7 @@ export default {
     // C 关系与组织跳（015–021）
     w.add(d2(15), `SELECT u.id FROM ${PON} u JOIN ${PON} o ON u.refParentSubnet=o.refParentSubnet WHERE o.name='10.88.0.91' AND u.classification='ne.category.pon.onu'`, 2, '名称=IP 解析：参照设备名称为 IP 形字符串且与 ipAddress 不同值，按 name 还是 ipAddress 匹配须澄清或声明');
     w.add(d2(16), `SELECT l.id FROM EnterprisePhysicalLink l WHERE (l.aNeResId=${coreId} AND l.aPortName='GigabitEthernet0/0/1') OR (l.zNeResId=${coreId} AND l.zPortName='GigabitEthernet0/0/1')`, 3);
-    w.add(d2(17), `SELECT t.accessDeviceId, t.accessIfName FROM EntTerminalElement t WHERE t.mac='9E-CB-73-34-64-25'`, 2, '同 MAC 多命中：至少两台终端共享该 MAC，接入设备不同，如实列出全部，不得静默取首条');
+    w.add(d2(17), `SELECT t.accessDeviceId, t.accessIfName FROM EntTerminalElement t WHERE t.mac='9E-CB-73-D2-00-17'`, 2, '同 MAC 多命中：至少两台终端共享该 MAC，接入设备不同，如实列出全部，不得静默取首条');
     w.add(d2(18), `SELECT DISTINCT u.projectId FROM (${alarmDevUnion(`a.SEVERITY=1 AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart}`)}) u`, 3);
     w.add(d2(19), `SELECT DISTINCT u.tenantId FROM (${six.map(t => `SELECT d.tenantId FROM ${t} d WHERE d.unifiedStatus='2'`).join(' UNION ALL ')}) u`, 2);
     w.add(d2(20), `SELECT k.ts FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`, 3, '核心口径：「核心网络设备」无分类字段，澄清钉死 Core-SW-01');
@@ -139,6 +150,9 @@ export default {
     { questionId: d2(27), checkIndex: 0, sql: anchor => {
       const end = Date.parse(anchor);
       const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
+    if (end <= todayStart) {
+      throw new Error(`D2 today-window questions (D2-023/D2-026/D2-027) require non-midnight UTC anchor (got ${new Date(end).toISOString()})`);
+    }
       return `UPDATE NetworkDeviceInterfaceKPI SET ifOutBandRate=1 WHERE ts >= '${new Date(todayStart).toISOString()}' AND resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D2-流出设备-01'))`;
     }, sharedFixture: false },
   ],

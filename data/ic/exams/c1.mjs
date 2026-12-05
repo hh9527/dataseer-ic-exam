@@ -153,6 +153,11 @@ export default {
     { questionId: c1(11), checkIndex: 1, sql: "DELETE FROM SYS_Chassis WHERE name='C1-存储机框-01'", sharedFixture: false },
     { questionId: c1(12), checkIndex: 1, sql: "UPDATE PhysicalServerPSU SET unifiedHealthStatus=0 WHERE name='C1-服务器电源-01'", sharedFixture: false },
     { questionId: c1(13), checkIndex: 1, sql: "UPDATE SYS_StorageDisk SET parentResId='x' WHERE name='C1-存储盘-01'", sharedFixture: false },
-    { questionId: c1(21), checkIndex: 1, sql: 'DELETE FROM PonDeviceKPI', sharedFixture: false },
+    {
+      questionId: c1(21),
+      checkIndex: 1,
+      sql: anchor => `DELETE FROM PonDeviceKPI WHERE ts < '${new Date(Date.parse(anchor) - 3 * 86400000).toISOString()}'`,
+      sharedFixture: false,
+    },
   ],
 };
