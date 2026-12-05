@@ -22,24 +22,24 @@ try {
     const outDir = join(rootTmp, cfg.name);
     const manifest = generate({ ...cfg, examProfile: true, examQuestions: questionsDir, output: outDir }, model);
     assert.equal(hasValidationFailures(manifest.checks), false, `${cfg.name}: validation failed: ${JSON.stringify(manifest.checks)}`);
-    assert.equal(manifest.examCoverage.questions, 412, `${cfg.name}: expected 412 questions`);
+    assert.equal(manifest.examCoverage.questions, 436, `${cfg.name}: expected 436 questions`);
     assert.equal(manifest.examCoverage.passed, true, `${cfg.name}: exam coverage failed`);
   }
 
-  // 2. 确定性与跨卷无扰动验收：--volumes C6 两次生成一致，且与 --volumes C6,C8,D1,D2 对比 Tier-0/共享基座零扰动
+  // 2. 确定性与跨卷无扰动验收：--volumes C6 两次生成一致，且与 --volumes C6,C8,D1,D2,D3 对比 Tier-0/共享基座零扰动
   const baseOpts = { seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-11-25T02:44:00Z', examProfile: true, examQuestions: questionsDir };
   const c6aDir = join(rootTmp, 'vol-c6-a');
   const c6bDir = join(rootTmp, 'vol-c6-b');
-  const c6c8d1Dir = join(rootTmp, 'vol-c6c8d1d2');
+  const c6c8d1Dir = join(rootTmp, 'vol-c6c8d1d2d3');
 
   const c6a = generate({ ...baseOpts, volumes: ['C6'], output: c6aDir }, model);
   const c6b = generate({ ...baseOpts, volumes: ['C6'], output: c6bDir }, model);
-  const c6c8d1 = generate({ ...baseOpts, volumes: ['C6', 'C8', 'D1', 'D2'], output: c6c8d1Dir }, model);
+  const c6c8d1 = generate({ ...baseOpts, volumes: ['C6', 'C8', 'D1', 'D2', 'D3'], output: c6c8d1Dir }, model);
 
   assert.equal(c6a.database.sha256, c6b.database.sha256, 'Identical inputs must produce identical database hash');
   assert.deepEqual(readFileSync(join(c6aDir, 'icloud.sqlite')), readFileSync(join(c6bDir, 'icloud.sqlite')));
   assert.equal(c6a.examCoverage.questions, 44);
-  assert.equal(c6c8d1.examCoverage.questions, 151);
+  assert.equal(c6c8d1.examCoverage.questions, 175);
 
   const dbA = new DatabaseSync(join(c6aDir, 'icloud.sqlite'), { readOnly: true });
   const dbB = new DatabaseSync(join(c6c8d1Dir, 'icloud.sqlite'), { readOnly: true });
@@ -58,13 +58,13 @@ try {
       for (const id of ids) {
         const rowsA = dbA.prepare(`SELECT * FROM ${kpiTable} WHERE resId=? ORDER BY ts`).all(id);
         const rowsB = dbB.prepare(`SELECT * FROM ${kpiTable} WHERE resId=? ORDER BY ts`).all(id);
-        assert.deepEqual(rowsA, rowsB, `${kpiTable} for ${id} drifted when adding C8/D1/D2`);
+        assert.deepEqual(rowsA, rowsB, `${kpiTable} for ${id} drifted when adding C8/D1/D2/D3`);
       }
     }
 
-    // Tier-0 与 shared-baseline 告警在增删 C8/D1/D2 后保持完全一致（排除 C8/D1/D2 自身设备告警）
-    const alarmSql = "SELECT OCCURUTC, MEDN, ALARMNAME, SEVERITY, ACKED, CLEARED, CLEARUTC, CLEARTIME FROM T_CURRENT_ALARM WHERE MENAME NOT LIKE 'C8-%' AND MENAME NOT LIKE 'D1-%' AND MENAME NOT LIKE 'D2-%' ORDER BY OCCURUTC, MEDN, ALARMNAME";
-    assert.deepEqual(dbA.prepare(alarmSql).all(), dbB.prepare(alarmSql).all(), 'Baseline/Tier-0 alarms drifted when adding C8/D1/D2');
+    // Tier-0 与 shared-baseline 告警在增删 C8/D1/D2/D3 后保持完全一致（排除 C8/D1/D2/D3 自身设备告警）
+    const alarmSql = "SELECT OCCURUTC, MEDN, ALARMNAME, SEVERITY, ACKED, CLEARED, CLEARUTC, CLEARTIME FROM T_CURRENT_ALARM WHERE MENAME NOT LIKE 'C8-%' AND MENAME NOT LIKE 'D1-%' AND MENAME NOT LIKE 'D2-%' AND MENAME NOT LIKE 'D3-%' ORDER BY OCCURUTC, MEDN, ALARMNAME";
+    assert.deepEqual(dbA.prepare(alarmSql).all(), dbB.prepare(alarmSql).all(), 'Baseline/Tier-0 alarms drifted when adding C8/D1/D2/D3');
   } finally {
     dbA.close();
     dbB.close();
