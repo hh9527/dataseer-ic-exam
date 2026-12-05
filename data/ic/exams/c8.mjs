@@ -94,10 +94,7 @@ export default {
     const todayStart = Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate());
     const occurMs = todayStart - 10 * 60000;
     const clearMs = Math.min(todayStart + 10 * 60000, anchorMs - 2000);
-    if (clearMs <= todayStart) {
-      throw new Error(`C8 cross-day alarm requires anchor UTC time > 00:00:02Z (got ${new Date(anchorMs).toISOString()})`);
-    }
-    builder.addAlarm(lower, {
+    if (clearMs >= todayStart) builder.addAlarm(lower, {
       name: 'Route Change',
       severity: 2,
       acked: 1,
@@ -247,8 +244,8 @@ export default {
     w.add(c8(34), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.OCCURUTC >= ${noonStart} AND a.OCCURUTC < ${end}`, 20);
     w.add(c8(35), resources(network, `d.createTime >= ${end - 30 * dayMs} AND d.createTime < ${end}`), 3);
     w.extra(c8(35), resources(network, `d.createTime < ${end - 30 * dayMs}`), 10);
-    w.add(c8(36), `SELECT k.ts FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)}`, 2);
-    w.add(c8(37), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.CLEARED=1 AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart} AND a.CLEARUTC >= ${todayStart} AND a.CLEARUTC < ${end}`);
+    w.add(c8(36), `SELECT k.ts FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)}`, end - todayStart < 7200000 ? 0 : 2);
+    w.add(c8(37), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.CLEARED=1 AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart} AND a.CLEARUTC >= ${todayStart} AND a.CLEARUTC < ${end}`, end - todayStart < 2000 ? 0 : 1);
     w.extra(c8(37), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.CLEARED=1 AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart} AND a.CLEARUTC >= ${yesterdayStart} AND a.CLEARUTC < ${todayStart}`, 10);
     w.add(c8(38), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.OCCURUTC >= ${end - 2 * dayMs} AND a.OCCURUTC < ${end}`, 20);
     w.add(c8(39), `SELECT k.ts FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND k.ts = ${sqlTime(end - 3600000)}`);

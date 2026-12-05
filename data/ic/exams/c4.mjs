@@ -16,7 +16,7 @@ export default {
     w.add(c4(1), `SELECT k.ts FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND k.ts >= ${sqlTime(end - 90 * 60000)} AND k.ts < ${sqlTime(end)}`, 3);
     w.add(c4(2), `SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServerView d ON k.resId=d.id WHERE k.systemPower>800 AND ${recent(7)}`, 3);
     w.extra(c4(2), `SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServerView d ON k.resId=d.id WHERE k.systemPower<=800 AND ${recent(7)}`, 3);
-    w.add(c4(3), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k WHERE k.ifOutBandRate>0.2 AND ${c4Today}`, 5, '带宽利用率为百分数量纲，0.2% 对应 0.2；语料分数约定 0.002 不适用');
+    w.add(c4(3), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k WHERE k.ifOutBandRate>0.2 AND ${c4Today}`, end === c4TodayStart ? 0 : 5, '带宽利用率为百分数量纲，0.2% 对应 0.2；语料分数约定 0.002 不适用');
     w.add(c4(4), `SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower<-20 AND ${lastDay}`, 3);
     w.extra(c4(4), `SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower>=-20 AND ${lastDay}`, 3);
     w.add(c4(5), `SELECT DISTINCT d.id FROM PonDeviceOnuKPI k JOIN EntPonElement d ON k.resId=d.id WHERE d.classification='ne.category.pon.onu' AND k.ifInBandRate>50 AND ${lastDay}`, 3);
@@ -71,7 +71,7 @@ export default {
     w.add(c4(36), `SELECT k.resId FROM NetworkAPKPI k WHERE k.hwAPUpPortPER>1 AND ${lastDay}`, 1);
     w.extra(c4(36), `SELECT k.resId FROM NetworkAPKPI k WHERE k.hwAPUpPortPER<0.5 AND ${lastDay}`, 5);
     w.add(c4(37), `SELECT k.resId FROM StorageHardDriveKPI k WHERE k.utility>70 AND ${lastDay}`, 3);
-    w.add(c4(38), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND ${c4Today}`, 3);
+    w.add(c4(38), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND ${c4Today}`, end === c4TodayStart ? 0 : 3);
     w.add(c4(39), `SELECT DISTINCT d.id FROM ServerDeviceKPI k JOIN PhysicalServerView d ON k.resId=d.id WHERE k.peakPower>1000 AND ${recent(7)}`, 3);
     w.add(c4(40), `SELECT DISTINCT d.id FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${company} AND k.memUsage>60 AND ${lastDay}`, 3);
 

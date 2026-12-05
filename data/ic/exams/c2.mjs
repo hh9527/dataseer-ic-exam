@@ -25,7 +25,7 @@ export default {
     w.add(c2(7), alarm(network, hq, a24));
     w.add(c2(8), `SELECT DISTINCT MEDN FROM T_CURRENT_ALARM a WHERE a.ALARMNAME='SNMP 采集超时' AND ${a7}`);
     w.add(c2(9), `SELECT s.SITE_ID FROM T_CURRENT_ALARM a ${siteOfAlarm} WHERE ${a7} GROUP BY s.SITE_ID`, 5);
-    w.add(c2(10), `SELECT CSN FROM T_CURRENT_ALARM a WHERE a.OCCURUTC >= ${todayStart} AND a.OCCURUTC < ${end}`);
+    w.add(c2(10), `SELECT CSN FROM T_CURRENT_ALARM a WHERE a.OCCURUTC >= ${todayStart} AND a.OCCURUTC < ${end}`, end === todayStart ? 0 : 1);
     w.add(c2(11), alarm(network, "d.name='Acc-SW-01' AND a.ALARMNAME='SNMP 采集超时'", a24), 24);
     w.extra(c2(11), alarm(network, "d.name='Acc-SW-01' AND a.ALARMNAME='SNMP 采集超时'", aw(end - 25 * 3600000, end - day)));
     w.add(c2(12), `SELECT CSN FROM T_CURRENT_ALARM a WHERE a.CLEARED=1 AND a.CLEARUTC >= ${end - day} AND a.CLEARUTC < ${end}`);

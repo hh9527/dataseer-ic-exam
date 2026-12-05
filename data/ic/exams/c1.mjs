@@ -117,7 +117,7 @@ export default {
     w.add(c1(22), `SELECT mem FROM (${mem3})`, 100);
     w.extra(c1(22), `SELECT k.memoryusage FROM StorageDeviceKPI k WHERE ${lastDay}`, 20);
     const cpuHot = `SELECT k.resId FROM NetworkDeviceKPI k WHERE k.cpuUsage>70 AND ${today} UNION ALL SELECT k.resId FROM ServerDeviceKPI k WHERE k.cpuUsage>70 AND ${today} UNION ALL SELECT k.resId FROM StorageDeviceKPI k WHERE k.cpuusage>70 AND ${today}`;
-    w.add(c1(23), `SELECT DISTINCT resId FROM (${cpuHot})`, 20);
+    w.add(c1(23), `SELECT DISTINCT resId FROM (${cpuHot})`, end === todayStart ? 0 : 20);
 
     // E 告警入口全链路导航（024–027）
     const coreLinkPeer = `SELECT CASE WHEN l.aNeResId=d.id THEN l.zNeResId ELSE l.aNeResId END AS peer, CASE WHEN l.aNeResId=d.id THEN l.zNeName ELSE l.aNeName END AS peerName FROM EnterprisePhysicalLink l JOIN ${network} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE d.name='Core-SW-01'`;

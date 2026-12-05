@@ -11,13 +11,7 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, anchorMs, options } = ctx;
-    const anchorDate = new Date(anchorMs);
-    const todayStart = Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate());
-    const intervalMs = (options?.intervalMinutes ?? 60) * 60000;
-    if (anchorMs - todayStart < 2 * intervalMs) {
-      throw new Error(`D2 today-window questions (D2-023/D2-026/D2-027) require anchor UTC time >= ${new Date(todayStart + 2 * intervalMs).toISOString().slice(11, 19)}Z (at least 2 sampling intervals after UTC midnight; got ${new Date(anchorMs).toISOString()})`);
-    }
+    const { builder, shared } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
     const hq = shared.hq;
 
@@ -81,9 +75,6 @@ export default {
   registerWitnesses(w, sql) {
     const { resources, metric, alarm, hq, sw, lastDay, recent, window, end, day: dayMs, sqlTime } = sql;
     const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
-    if (end <= todayStart) {
-      throw new Error(`D2 today-window questions (D2-023/D2-026/D2-027) require non-midnight UTC anchor (got ${new Date(end).toISOString()})`);
-    }
     // 语料固定日期重锚定为相对锚点的「昨天」，保障任意生成窗口覆盖
     const yesterdayStart = todayStart - dayMs;
     const yesterdayMorning = yesterdayStart + 6.5 * 3600000;
@@ -130,15 +121,23 @@ export default {
     // D 排名链（022–025）
     const offlineUnion = six.map(t => `SELECT d.projectId FROM ${t} d WHERE d.unifiedStatus IN ('1','3')`).join(' UNION ALL ');
     w.add(d2(22), `SELECT u.projectId FROM (${offlineUnion}) u GROUP BY u.projectId ORDER BY COUNT(*) DESC, u.projectId ASC LIMIT 5`, 5);
-    w.add(d2(23), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)} ORDER BY k.ifOutBandRate DESC LIMIT 1`);
+    if (end === todayStart) w.boundary(d2(23), "UTC 零点的当天窗口为空");
+    else w.add(d2(23), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)} ORDER BY k.ifOutBandRate DESC LIMIT 1`, end - todayStart < 3600000 ? 0 : 1);
     const devTop5 = `SELECT p.refParentNE AS id FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id WHERE ${recent(7)} GROUP BY p.refParentNE ORDER BY AVG(k.ifInBandRate) DESC LIMIT 5`;
     w.add(d2(24), devTop5, 5);
     w.extra(d2(24), `SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.refParentNE IN (${devTop5})`, 5);
     w.add(d2(25), `SELECT t.accessDeviceId, COUNT(*) AS cnt FROM EntTerminalElement t JOIN ${NET} d ON t.accessDeviceId=d.id GROUP BY t.accessDeviceId`, 2);
 
     // E 阈值交集与窗口（026–028）
-    w.add(d2(26), `SELECT DISTINCT d.id FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${hq} AND k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)} AND k.cpuUsage>80 AND k.memUsage>80`);
-    w.add(d2(27), `SELECT k.resId, k.ts FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='D2-流出设备-01' AND k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)} AND k.ifOutBandRate>98`, 3);
+    if (end === todayStart) w.boundary(d2(26), "UTC 零点的当天窗口为空");
+    else w.add(d2(26), `SELECT DISTINCT d.id FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${hq} AND k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)} AND k.cpuUsage>80 AND k.memUsage>80`, end - todayStart < 3600000 ? 0 : 1);
+    if (end === todayStart) w.boundary(d2(27), "UTC 零点的当天窗口为空");
+    else {
+      const samples = `FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id
+        WHERE d.name='D2-流出设备-01' AND ${window(todayStart, end)}`;
+      w.add(d2(27), `SELECT 1 WHERE
+        (SELECT COUNT(*) ${samples} AND k.ifOutBandRate>98) >= MIN(3, (SELECT COUNT(*) ${samples}))`);
+    }
     w.add(d2(28), `SELECT DISTINCT d.id FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='D2-流出设备-01' AND ${window(yesterdayMorning, yesterdayAfternoon)} AND k.ifOutBandRate>98`);
   },
 
@@ -150,9 +149,6 @@ export default {
     { questionId: d2(27), checkIndex: 0, sql: anchor => {
       const end = Date.parse(anchor);
       const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
-    if (end <= todayStart) {
-      throw new Error(`D2 today-window questions (D2-023/D2-026/D2-027) require non-midnight UTC anchor (got ${new Date(end).toISOString()})`);
-    }
       return `UPDATE NetworkDeviceInterfaceKPI SET ifOutBandRate=1 WHERE ts >= '${new Date(todayStart).toISOString()}' AND resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D2-流出设备-01'))`;
     }, sharedFixture: false },
   ],
