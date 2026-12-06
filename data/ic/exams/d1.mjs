@@ -88,7 +88,7 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { resources, metric, component, alarm, ports, company, flash, lastDay, alarmWindow, end, day: dayMs } = sql;
+    const { resources, metric, component, alarmFrom, alarm, ports, company, flash, lastDay, alarmWindow, end, day: dayMs } = sql;
     const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
     const yesterdayStart = todayStart - dayMs;
     const hubId = `(SELECT id FROM ${NET} WHERE name='D1-汇聚交换机-01')`;
@@ -152,8 +152,8 @@ export default {
     w.add(d1(26), `${ifAvg('D1-接口设备-01')} HAVING AVG(k.ifInBandRate)>90`);
     w.extra(d1(26), `${ifAvg('D1-接口对照-01')} HAVING AVG(k.ifInBandRate)<=90`);
     w.extra(d1(26), `SELECT p.id FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id WHERE d.name='D1-接口设备-01'`, 2);
-    w.add(d1(27), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${STO} d ON a.MEDN=d.id JOIN SYS_StorageDisk c ON c.parentResId=d.id WHERE c.unifiedHealthStatus=1 AND d.name='D1-存储-01' AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart}`);
-    w.extra(d1(27), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.MEDN=(SELECT id FROM ${STO} WHERE name='D1-存储-01') AND a.OCCURUTC < ${yesterdayStart}`);
+    w.add(d1(27), `SELECT a.CSN ${alarmFrom(STO)} JOIN SYS_StorageDisk c ON c.parentResId=d.id WHERE c.unifiedHealthStatus=1 AND d.name='D1-存储-01' AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart}`);
+    w.extra(d1(27), alarm(STO, "d.name='D1-存储-01'", `a.OCCURUTC < ${yesterdayStart}`));
     w.add(d1(28), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.ipAddress='10.137.171.74' AND k.ifHCOutOctetsSpeed>250 AND ${lastDay}`, 3, '单位换算：2kbps=2000bps=250bytes/s，ifHCOutOctetsSpeed 为 bytes/s 量纲');
 
     // 簇 E 能力边界负向（029–030）
@@ -170,6 +170,6 @@ export default {
     { questionId: d1(24), checkIndex: 0, sql: `UPDATE NetworkDeviceKPI SET cpuUsage=1 WHERE resId=(SELECT id FROM ${NET} WHERE name='D1-尖峰设备-01')`, sharedFixture: false },
     { questionId: d1(25), checkIndex: 0, sql: "DELETE FROM EntTerminalElement WHERE name LIKE 'D1-终端-%'", sharedFixture: false },
     { questionId: d1(26), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifInBandRate=2 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D1-接口设备-01'))`, sharedFixture: false },
-    { questionId: d1(27), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET OCCURUTC=OCCURUTC-4*${day} WHERE MEDN=(SELECT id FROM ${STO} WHERE name='D1-存储-01')`, sharedFixture: false },
+    { questionId: d1(27), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET OCCURUTC=OCCURUTC-4*${day} WHERE EXISTS (SELECT 1 FROM ${STO} d WHERE d.name='D1-存储-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: false },
   ],
 };

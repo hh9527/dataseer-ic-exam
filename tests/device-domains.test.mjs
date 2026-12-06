@@ -12,7 +12,7 @@ import {
   fiveSite,
   fiveVendor,
   six,
-  snTables,
+  alarmMednColumns,
 } from '../data/ic/engine/device-domains.mjs';
 import {
   deviceDomainModule,
@@ -44,8 +44,11 @@ test('device domain tables are one frozen set', () => {
   assert.equal(Object.isFrozen(fiveSite), true);
   assert.deepEqual([...fiveSite], [NET, SRV, STO, PON, FC]);
   assert.equal(fiveSite.includes(COL), false);
-  assert.equal(Object.isFrozen(snTables), true);
-  assert.deepEqual([...snTables], [NET, SRV, STO]);
+  assert.equal(Object.isFrozen(alarmMednColumns), true);
+  for (const domain of six) {
+    assert.equal(Object.isFrozen(alarmMednColumns[domain]), true);
+    assert.deepEqual(alarmMednColumns[domain], domain === COL ? ['sn', 'id'] : ['id', 'sn']);
+  }
 });
 
 test('guard rejects the old d3 concatenation of a collaboration domain string', () => {
@@ -67,17 +70,17 @@ test('guard rejects the old sql-helpers network copy and its sn-table strings', 
   assert.deepEqual(hits.map(hit => hit.symbol), ['NET', 'SRV', 'STO']);
   for (const hit of hits) {
     assert.match(hit.message, new RegExp(deviceDomainModule.replaceAll('.', '\\.')));
-    assert.match(hit.message, /snTables/);
+    assert.match(hit.message, /alarmMednColumns/);
   }
 });
 
 test('guard ignores comments and imported identifiers', () => {
   const source = `
-import { NET, six, snTables } from '../engine/device-domains.mjs';
+import { NET, six, alarmMednColumns } from '../engine/device-domains.mjs';
 // 在线率仅覆盖网络域 EntNetworkElementView。
 const network = NET;
 const q = \`SELECT id FROM \${NET} WHERE name='\${six[0]}'\`;
-const joined = snTables.includes(network) ? 'OR a.MEDN=d.sn' : '';
+const columns = alarmMednColumns[network];
 `;
   assert.deepEqual(findDeviceDomainLiteralDrift(source, 'data/ic/exams/example.mjs'), []);
 });

@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { generate, loadModel, validate } from '../data/ic/generate.mjs';
+import { COL, FC, NET, PON, SRV, alarmMednColumns, six } from '../data/ic/engine/device-domains.mjs';
 import { networkDeviceCategory, tenantPresentation } from '../data/ic/icloud-category-profiles.mjs';
 import { createAvailability } from '../data/ic/icloud-availability.mjs';
+import { hasValidationFailures } from '../data/ic/validate.mjs';
 import { makeTempDir } from './support/temp-dir.mjs';
 
 const model = loadModel();
@@ -341,12 +343,68 @@ test('校验器识别时间格式和非法枚举', () => {
   assert.ok(invalid.invalidEnums.length > 0);
 });
 
+test('六域告警都支持使用设备 ID 或序列号', () => {
+  const updateMedn = db.prepare('UPDATE T_CURRENT_ALARM SET MEDN=? WHERE CSN=?');
+  let collaborationAlarm;
+  for (const table of six) {
+    const [defaultColumn, alternateColumn] = alarmMednColumns[table];
+    const alarm = db.prepare(`SELECT a.CSN, d."${alternateColumn}" AS alternate
+      FROM T_CURRENT_ALARM a JOIN "${table}" d ON a.MEDN=d."${defaultColumn}"
+      WHERE d.id <> d.sn LIMIT 1`).get();
+    assert.ok(alarm, table);
+    updateMedn.run(alarm.alternate, alarm.CSN);
+    if (table === COL) collaborationAlarm = alarm;
+  }
+  const checks = validate(db, model, first.tables);
+  assert.deepEqual(checks.invalidAlarmProfiles, []);
+  assert.deepEqual(checks.alarmsWithoutCpuSamples, []);
+  assert.ok(checks.unsupportedAlarmCpuResources.some(row =>
+    row.resource === COL && row.CSN === collaborationAlarm.CSN && row.MEDN === collaborationAlarm.alternate));
+});
+
+test('同一设备的 ID 与序列号可以相等', () => {
+  db.exec(`UPDATE "${FC}" SET sn=id WHERE rowid=1`);
+  const checks = validate(db, model, first.tables);
+  assert.deepEqual(checks.duplicateDeviceIdentifiers, []);
+  assert.deepEqual(checks.invalidAlarmProfiles, []);
+  assert.equal(hasValidationFailures(checks), false);
+});
+
+test('重复 ID、重复序列号及 ID 与序列号冲突均定位到设备', () => {
+  const network = db.prepare(`SELECT id, sn FROM "${NET}" WHERE rowid=1`).get();
+  const fcAlarm = db.prepare(`SELECT d.id, a.CSN FROM "${FC}" d JOIN T_CURRENT_ALARM a ON a.MEDN=d.id LIMIT 1`).get();
+  db.prepare(`UPDATE "${SRV}" SET sn=? WHERE rowid=1`).run(network.sn);
+  db.prepare(`UPDATE "${PON}" SET id=? WHERE rowid=1`).run(network.id);
+  db.prepare(`UPDATE "${COL}" SET sn=? WHERE rowid=1`).run(fcAlarm.id);
+
+  const checks = validate(db, model, first.tables);
+  assert.deepEqual(Object.fromEntries(checks.duplicateDeviceIdentifiers.map(({ value, devices }) =>
+    [value, devices.map(device => device.table)])), {
+    [network.id]: [NET, PON],
+    [network.sn]: [NET, SRV],
+    [fcAlarm.id]: [FC, COL],
+  });
+  assert.ok(checks.invalidAlarmProfiles.includes(fcAlarm.CSN));
+  assert.equal(hasValidationFailures({ ...first.checks, duplicateDeviceIdentifiers: checks.duplicateDeviceIdentifiers }), true);
+});
+
+test('校验器定位 FC 设备与站点的租户差异', () => {
+  const row = db.prepare(`SELECT d.id, s.TENANT_ID AS otherTenant FROM "${FC}" d
+    CROSS JOIN V_SITE s WHERE s.TENANT_ID <> d.tenantId LIMIT 1`).get();
+  db.prepare(`UPDATE "${FC}" SET tenantId=? WHERE id=?`).run(row.otherTenant, row.id);
+  const checks = validate(db, model, first.tables);
+  assert.ok(checks.invalidChildOwnership.some(item =>
+    item.table === FC && item.id === row.id && item.reason === 'tenant-site-mismatch'));
+  assert.equal(hasValidationFailures(checks), true);
+});
+
 test('缺失存储设备指标时定位关联告警', () => {
-  const fcAlarm = db.prepare('SELECT a.MEDN id FROM T_CURRENT_ALARM a JOIN FCSwitchDevice d ON a.MEDN=d.id LIMIT 1').get();
+  const fcAlarm = db.prepare('SELECT d.id, d.sn, a.CSN FROM T_CURRENT_ALARM a JOIN FCSwitchDevice d ON a.MEDN=d.id LIMIT 1').get();
+  db.prepare('UPDATE T_CURRENT_ALARM SET MEDN=? WHERE CSN=?').run(fcAlarm.sn, fcAlarm.CSN);
   db.prepare("UPDATE StorageDeviceKPI SET resId='missing-owner' WHERE resId=?").run(fcAlarm.id);
   const missing = validate(db, model, first.tables);
   assert.ok(missing.missingCpuSeries.some(row => row.id === fcAlarm.id));
-  assert.ok(missing.alarmsWithoutCpuSamples.some(row => row.MEDN === fcAlarm.id));
+  assert.ok(missing.alarmsWithoutCpuSamples.some(row => row.CSN === fcAlarm.CSN && row.MEDN === fcAlarm.sn));
 });
 
 test('校验器识别功耗与告警时序异常', () => {

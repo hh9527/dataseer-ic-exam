@@ -148,7 +148,7 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { resources, hq, company, tenant, sw, recent, window, end, day: dayMs, sqlTime } = sql;
+    const { resources, alarmFrom, hq, company, tenant, sw, recent, window, end, day: dayMs, sqlTime } = sql;
     const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
     // 昨天类题取昨天自然日半开窗，零点锚点下窗口仍为完整昨天，无需边界分支
     const yesterdayStart = todayStart - dayMs;
@@ -175,7 +175,7 @@ export default {
     w.add(d5(5), 'SELECT manufacturer FROM PhysicalServerDisk GROUP BY manufacturer', 2);
     w.extra(d5(5), 'SELECT 1 WHERE (SELECT count(DISTINCT manufacturer) FROM PhysicalServerDisk) < (SELECT count(*) FROM PhysicalServerDisk)');
     w.extra(d5(5), `SELECT d.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.name='D5-多盘服务器-01' GROUP BY d.id HAVING count(*)>=2 AND count(DISTINCT c.manufacturer)=1`);
-    w.add(d5(6), `SELECT DISTINCT d.manufacturer FROM T_CURRENT_ALARM a JOIN ${PON} d ON a.MEDN=d.id WHERE a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0`, 2, '属性投影去重：「查询 X 的厂商」输出去重厂商清单而非逐设备行，同一厂商多台 OLT 只列一档，口径须声明');
+    w.add(d5(6), `SELECT DISTINCT d.manufacturer ${alarmFrom(PON)} WHERE a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0`, 2, '属性投影去重：「查询 X 的厂商」输出去重厂商清单而非逐设备行，同一厂商多台 OLT 只列一档，口径须声明');
 
     // B 平均聚合层级（007–010）
     const srvYesterday = `FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE ${yesterday}`;
@@ -259,7 +259,7 @@ export default {
     }, sharedFixture: false },
     { questionId: d5(12), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId='D5-BOARD-H2A'", sharedFixture: false },
     { questionId: d5(14), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId IN ('D5-BOARD-H1A','D5-BOARD-H1B')", sharedFixture: false },
-    { questionId: d5(16), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET MEDN=(SELECT id FROM ${NET} WHERE name='D5-零告警交换机-01'), MENAME='D5-零告警交换机-01' WHERE MEDN=(SELECT id FROM ${NET} WHERE name='D5-有告警交换机-01')`, sharedFixture: false },
+    { questionId: d5(16), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET MEDN=(SELECT id FROM ${NET} WHERE name='D5-零告警交换机-01'), MENAME='D5-零告警交换机-01' WHERE EXISTS (SELECT 1 FROM ${NET} d WHERE d.name='D5-有告警交换机-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: false },
     { questionId: d5(18), checkIndex: 0, sql: `UPDATE PhysicalServerDisk SET parentResId=(SELECT oriResId FROM ${SRV} WHERE name='D5-无盘服务器-01') WHERE name='D5-固态盘-01'`, sharedFixture: false },
     { questionId: d5(21), checkIndex: 0, sql: `UPDATE ${NET} SET tenantId='V_TENANT-D5-EMPTY' WHERE name='D5-零告警交换机-01'`, sharedFixture: false },
     { questionId: d5(24), checkIndex: 2, sql: `UPDATE DeviceOnlineKPI SET onlineRate=0 WHERE resId=(SELECT id FROM ${NET} WHERE name='D5-在线率低-01')`, sharedFixture: false },

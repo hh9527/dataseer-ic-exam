@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { NET, SRV, STO, PON, FC, COL, alarmMednColumns } from './engine/device-domains.mjs';
+import { NET, SRV, STO, PON, FC, COL, six, alarmMednColumns } from './engine/device-domains.mjs';
 import { alarmFamilies, alarmFields, alarmProfile } from './icloud-alarm-profiles.mjs';
 import { ipv4Fields, ipv6Fields, iso, leaves, quote, wire } from './engine/schema.mjs';
 
@@ -54,6 +54,7 @@ const tenantSiteResourceTables = [
   [SRV, 'id', 'tenantId', 'projectId'],
   [PON, 'id', 'tenantId', 'projectId'],
   [STO, 'id', 'tenantId', 'projectId'],
+  [FC, 'id', 'tenantId', 'projectId'],
   ['EntTerminalElement', 'resId', 'tenantId', 'siteId'],
 ];
 
@@ -64,6 +65,7 @@ export function hasValidationFailures(checks) {
     || checks.invalidTimes.length > 0
     || checks.invalidEnums.length > 0
     || checks.invalidAddresses.length > 0
+    || (checks.duplicateDeviceIdentifiers?.length ?? 0) > 0
     || checks.missingCpuSeries.length > 0
     || checks.alarmsWithoutCpuSamples.length > 0
     || checks.invalidMetricScenarios.length > 0
@@ -89,6 +91,7 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
     invalidTimes: [],
     invalidEnums: [],
     invalidAddresses: [],
+    duplicateDeviceIdentifiers: [],
     relations: [],
     missingCpuSeries: [],
     alarmsWithoutCpuSamples: [],
@@ -130,19 +133,28 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
   }
 
   const ports = db.prepare('SELECT * FROM EnterpriseNetworkLTP').all();
-  const assetKey = (category, id) => JSON.stringify([category, id]);
-  const assets = new Map(Object.keys(alarmFamilies).flatMap(family =>
-    db.prepare(`SELECT * FROM ${quote(family)}`).all().flatMap(owner => {
+  const assets = new Map();
+  for (const family of six) {
+    for (const owner of db.prepare(`SELECT * FROM ${quote(family)}`).iterate()) {
       const profile = alarmProfile(family, owner, ports);
-      return alarmMednColumns[family].map(column => {
-        const medn = owner[column];
-        return [assetKey(profile.MECATEGORY, medn), { ...profile, MEDN: medn }];
-      });
-    })));
+      const device = { table: family, id: owner.id, sn: owner.sn };
+      for (const identifier of new Set([owner.id, owner.sn])) {
+        if (identifier == null || identifier === '') continue;
+        if (!assets.has(identifier)) assets.set(identifier, []);
+        assets.get(identifier).push({ device, profile });
+      }
+    }
+  }
+  for (const [value, matches] of assets) {
+    if (matches.length > 1) {
+      checks.duplicateDeviceIdentifiers.push({ value, devices: matches.map(({ device }) => device) });
+    }
+  }
   for (const alarm of db.prepare('SELECT * FROM T_CURRENT_ALARM').all()) {
-    const expected = assets.get(assetKey(alarm.MECATEGORY, alarm.MEDN));
+    const matches = assets.get(alarm.MEDN);
+    const expected = matches?.length === 1 ? matches[0].profile : undefined;
     if (alarm.EVENTTYPE !== alarmFields(alarm.ALARMNAME).EVENTTYPE || !expected
-      || Object.entries(expected).some(([key, value]) => key !== 'ports' && value !== undefined && alarm[key] !== value)
+      || Object.entries(expected).some(([key, value]) => key !== 'ports' && key !== 'MEDN' && value !== undefined && alarm[key] !== value)
       || (alarm.MOI && !expected.ports.some(port => alarm.MOI === `Port ID=${port.portIndex}`))
       || (['链路质量下降', '端口错误率升高'].includes(alarm.ALARMNAME) && !alarm.MOI)) {
       checks.invalidAlarmProfiles.push(alarm.CSN);
@@ -254,10 +266,13 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
     const missingAlarms = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(resource)} r ON (${medn})
       WHERE a.MECATEGORY = ? AND NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id AND k.ts >= strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch')
         AND k.ts < strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch', '+1 day'))`).all(alarmFamilies[resource]);
-    checks.alarmsWithoutCpuSamples.push(...missingAlarms.map(row => ({ resource, ...row, metric })));
+    checks.alarmsWithoutCpuSamples.push(...missingAlarms.filter(row => assets.get(row.MEDN)?.length === 1)
+      .map(row => ({ resource, ...row, metric })));
   }
 
-  checks.unsupportedAlarmCpuResources = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(COL)} r ON a.MEDN=r.sn WHERE a.MECATEGORY='CollaborationElement'`).all()
+  const collaborationMedn = alarmMednColumns[COL].map(column => `a.MEDN=r.${quote(column)}`).join(' OR ');
+  checks.unsupportedAlarmCpuResources = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(COL)} r ON (${collaborationMedn}) WHERE a.MECATEGORY=?`).all(alarmFamilies[COL])
+    .filter(row => assets.get(row.MEDN)?.length === 1)
     .map(row => ({ resource: COL, ...row, reason: 'No declared CPU sample source' }));
 
   for (const [table, expected] of Object.entries(counts)) {

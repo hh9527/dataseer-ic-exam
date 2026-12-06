@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { checkExamCoverage, ExamCoverageError } from '../data/ic/coverage.mjs';
-import { COL, FC, NET, PON, SRV, STO } from '../data/ic/engine/device-domains.mjs';
+import { COL, NET, PON, six } from '../data/ic/engine/device-domains.mjs';
 import { OwnershipConflictError, OwnershipLedger, ScenarioBuilder } from '../data/ic/engine/scenario-builder.mjs';
 import { keyedRandom } from '../data/ic/engine/schema.mjs';
 import { createSqlHelpers } from '../data/ic/engine/sql-helpers.mjs';
 import { resolveVolumes, validateRegistry } from '../data/ic/exams/registry.mjs';
+import { alarmFamilies } from '../data/ic/icloud-alarm-profiles.mjs';
 import { mutationTargetTables } from './support/exam-checks.mjs';
 
 function makeMockSchemaCtx() {
@@ -200,39 +201,36 @@ test('registry validates dependencies, cycles, duplicates and topological resolu
   assert.throws(() => resolveVolumes(['NONEXISTENT']), /Unknown exam volume/);
 });
 
-test('cross-domain exam witnesses resolve collaboration serials and rank the correct device', t => {
+test('cross-domain exam witnesses resolve IDs and serials and rank the correct device', t => {
   const sql = createSqlHelpers('2026-11-25T02:00:00Z');
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  for (const domain of [NET, SRV, STO, PON, FC, COL]) {
-    const serialColumn = [PON, FC].includes(domain) ? '' : ', sn TEXT';
-    db.exec(`CREATE TABLE ${domain} (id TEXT PRIMARY KEY, projectId TEXT${serialColumn})`);
-  }
-  db.exec(`
-    CREATE TABLE T_CURRENT_ALARM (CSN INTEGER PRIMARY KEY, MEDN TEXT, MECATEGORY TEXT, SEVERITY INTEGER, OCCURUTC INTEGER);
-    INSERT INTO ${NET} VALUES ('net', 'net-site', 'net-sn'), ('other', 'other-site', 'collab-sn');
-    INSERT INTO ${COL} VALUES ('collab', 'collab-site', 'collab-sn');
-    INSERT INTO ${PON} VALUES ('pon', 'pon-site');
-  `);
+  db.exec('CREATE TABLE T_CURRENT_ALARM (CSN INTEGER PRIMARY KEY, MEDN TEXT, MECATEGORY TEXT, SEVERITY INTEGER, OCCURUTC INTEGER)');
   const insert = db.prepare('INSERT INTO T_CURRENT_ALARM (MEDN, MECATEGORY, SEVERITY, OCCURUTC) VALUES (?,?,?,?)');
   const withinYesterday = sql.end - sql.day;
-  for (const id of ['net', 'net-sn', 'net', 'net-sn']) insert.run(id, 'NetworkElement', 1, withinYesterday);
-  for (let i = 0; i < 3; i++) insert.run('collab-sn', 'CollaborationElement', 1, withinYesterday);
-  for (let i = 0; i < 3; i++) {
-    insert.run('pon', 'EntPonElement', 2, withinYesterday);
-    insert.run('pon', 'EntPonElement', 1, sql.end);
-    insert.run('pon', 'EntPonElement', 1, withinYesterday - 1);
+  for (const domain of six) {
+    db.exec(`CREATE TABLE ${domain} (id TEXT PRIMARY KEY, projectId TEXT, sn TEXT UNIQUE)`);
+    db.prepare(`INSERT INTO ${domain} VALUES (?,?,?)`).run(domain, `${domain}-site`, `${domain}-sn`);
+    insert.run(domain, alarmFamilies[domain], 1, withinYesterday);
+    insert.run(`${domain}-sn`, alarmFamilies[domain], 1, withinYesterday);
+    assert.equal(db.prepare(sql.alarm(domain)).all().length, 2);
   }
-  insert.run('pon', 'EntPonElement', 1, withinYesterday);
+  insert.run(NET, alarmFamilies[NET], 1, withinYesterday);
+  insert.run(`${NET}-sn`, alarmFamilies[NET], 1, withinYesterday);
+  insert.run(`${COL}-sn`, alarmFamilies[COL], 1, withinYesterday);
+  for (let i = 0; i < 3; i++) {
+    insert.run(PON, alarmFamilies[PON], 2, withinYesterday);
+    insert.run(PON, alarmFamilies[PON], 1, sql.end);
+    insert.run(PON, alarmFamilies[PON], 1, withinYesterday - 1);
+  }
 
   const checks = new Map();
   for (const volume of resolveVolumes(['D2', 'D3', 'D4']).volumes) {
     volume.registerWitnesses({ add: (id, query) => checks.set(id, query), extra() {}, boundary() {} }, sql);
   }
-  assert.deepEqual(db.prepare(checks.get('D3-015')).all().map(row => row.id), ['collab']);
-  assert.deepEqual(db.prepare(checks.get('D2-018')).all().map(row => row.projectId).sort(), ['collab-site', 'net-site', 'pon-site']);
-  assert.deepEqual(db.prepare(checks.get('D4-001')).all().map(row => row.id).sort(), ['collab', 'net', 'pon']);
-  assert.equal(db.prepare(sql.alarm(COL)).all().length, 3);
+  assert.deepEqual(db.prepare(checks.get('D3-015')).all().map(row => row.id), [COL]);
+  assert.deepEqual(db.prepare(checks.get('D2-018')).all().map(row => row.projectId).sort(), six.map(domain => `${domain}-site`).sort());
+  assert.deepEqual(db.prepare(checks.get('D4-001')).all().map(row => row.id).sort(), [...six].sort());
 });
 
 test('coverage.mjs enforces three-way inventory guard, prefix isolation and structured errors', () => {

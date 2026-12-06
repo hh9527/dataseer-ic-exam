@@ -57,7 +57,7 @@ function positionAt(source, index) {
 }
 
 function driftMessage(filePath, line, column, literal, symbol) {
-  return `${filePath}:${line}:${column}: 从 ${deviceDomainModule} 导入 ${symbol}，替换写死的设备域表名 '${literal}'。六域、站点五域、厂商五域、带序列号三域分别使用 six、fiveSite、fiveVendor、snTables。`;
+  return `${filePath}:${line}:${column}: 从 ${deviceDomainModule} 导入 ${symbol}，替换写死的设备域表名 '${literal}'。六域、站点五域、厂商五域分别使用 six、fiveSite、fiveVendor，告警标识列使用 alarmMednColumns。`;
 }
 
 /**
