@@ -1,5 +1,7 @@
 import { isIP } from 'node:net';
-import { alarmFamilies, alarmFields, alarmProfile } from './icloud-alarm-profiles.mjs';
+import { alarmDeviceMatch } from './engine/sql-helpers.mjs';
+import { NET, SRV, STO, PON, FC, COL, six, alarmMednColumns } from './engine/device-domains.mjs';
+import { alarmFields, alarmProfile } from './icloud-alarm-profiles.mjs';
 import { ipv4Fields, ipv6Fields, iso, leaves, quote, wire } from './engine/schema.mjs';
 
 function scopeSQL(dataset, alias, bindings, model) {
@@ -24,39 +26,36 @@ function relationSQL(key) {
   return `(${parts.map(relationSQL).join(operator === 'And' ? ' AND ' : ' OR ')})`;
 }
 
-const deviceFamiliesSQL = `
-  SELECT id, name, ipAddress FROM EntNetworkElementView
-  UNION ALL SELECT id, name, ipAddress FROM PhysicalServerView
-  UNION ALL SELECT id, name, ipAddress FROM HuaweiStorageDevice
-  UNION ALL SELECT id, name, ipAddress FROM EntPonElement
-  UNION ALL SELECT id, name, ipAddress FROM FCSwitchDevice
-`;
+const deviceFamiliesSQL = [NET, SRV, STO, PON, FC]
+  .map(table => `SELECT id, name, ipAddress FROM ${quote(table)}`)
+  .join(' UNION ALL ');
 
 const childOwnershipSpecs = [
-  ['EnterpriseNetworkLTP', 'refParentNE', 'EntNetworkElementView', 'id'],
-  ['EnterpriseOpticalModule', 'neResId', 'EntNetworkElementView', 'id'],
-  ['EnterpriseSlot', 'refParentNE', 'EntNetworkElementView', 'id'],
-  ['EnterpriseFrame', 'refParentNE', 'EntNetworkElementView', 'id'],
-  ['SYS_StorageDisk', 'parentResId', 'HuaweiStorageDevice', 'id'],
-  ['SYS_Fan', 'parentResId', 'HuaweiStorageDevice', 'id'],
-  ['SYS_Controller', 'parentResId', 'HuaweiStorageDevice', 'id'],
-  ['SYS_PowerSupply', 'parentResId', 'HuaweiStorageDevice', 'id'],
-  ['SYS_BackupPower', 'parentResId', 'HuaweiStorageDevice', 'id'],
-  ['SYS_StoragePort', 'parentResId', 'HuaweiStorageDevice', 'id'],
-  ['PhysicalServerPSU', 'parentResId', 'PhysicalServerView', 'oriResId'],
-  ['PhysicalServerDisk', 'parentResId', 'PhysicalServerView', 'oriResId'],
-  ['PhysicalServerMemory', 'parentResId', 'PhysicalServerView', 'oriResId'],
-  ['PhysicalServerProcessor', 'parentResId', 'PhysicalServerView', 'oriResId'],
-  ['PhysicalServerFan', 'parentResId', 'PhysicalServerView', 'oriResId'],
-  ['PhysicalServerPort', 'parentResId', 'PhysicalServerView', 'oriResId'],
-  ['PhysicalServerOpticalModule', 'neResId', 'PhysicalServerView', 'oriResId'],
+  ['EnterpriseNetworkLTP', 'refParentNE', NET, 'id'],
+  ['EnterpriseOpticalModule', 'neResId', NET, 'id'],
+  ['EnterpriseSlot', 'refParentNE', NET, 'id'],
+  ['EnterpriseFrame', 'refParentNE', NET, 'id'],
+  ['SYS_StorageDisk', 'parentResId', STO, 'id'],
+  ['SYS_Fan', 'parentResId', STO, 'id'],
+  ['SYS_Controller', 'parentResId', STO, 'id'],
+  ['SYS_PowerSupply', 'parentResId', STO, 'id'],
+  ['SYS_BackupPower', 'parentResId', STO, 'id'],
+  ['SYS_StoragePort', 'parentResId', STO, 'id'],
+  ['PhysicalServerPSU', 'parentResId', SRV, 'oriResId'],
+  ['PhysicalServerDisk', 'parentResId', SRV, 'oriResId'],
+  ['PhysicalServerMemory', 'parentResId', SRV, 'oriResId'],
+  ['PhysicalServerProcessor', 'parentResId', SRV, 'oriResId'],
+  ['PhysicalServerFan', 'parentResId', SRV, 'oriResId'],
+  ['PhysicalServerPort', 'parentResId', SRV, 'oriResId'],
+  ['PhysicalServerOpticalModule', 'neResId', SRV, 'oriResId'],
 ];
 
 const tenantSiteResourceTables = [
-  ['EntNetworkElementView', 'id', 'tenantId', 'projectId'],
-  ['PhysicalServerView', 'id', 'tenantId', 'projectId'],
-  ['EntPonElement', 'id', 'tenantId', 'projectId'],
-  ['HuaweiStorageDevice', 'id', 'tenantId', 'projectId'],
+  [NET, 'id', 'tenantId', 'projectId'],
+  [SRV, 'id', 'tenantId', 'projectId'],
+  [PON, 'id', 'tenantId', 'projectId'],
+  [STO, 'id', 'tenantId', 'projectId'],
+  [FC, 'id', 'tenantId', 'projectId'],
   ['EntTerminalElement', 'resId', 'tenantId', 'siteId'],
 ];
 
@@ -67,6 +66,7 @@ export function hasValidationFailures(checks) {
     || checks.invalidTimes.length > 0
     || checks.invalidEnums.length > 0
     || checks.invalidAddresses.length > 0
+    || (checks.duplicateDeviceIdentifiers?.length ?? 0) > 0
     || checks.missingCpuSeries.length > 0
     || checks.alarmsWithoutCpuSamples.length > 0
     || checks.invalidMetricScenarios.length > 0
@@ -80,14 +80,19 @@ export function hasValidationFailures(checks) {
     || checks.invalidNonEthernetPorts.length > 0;
 }
 
-export function validate(db, model, counts, { anchor, start, examProfile = false, anomalies = [] } = {}) {
+export function validate(db, model, counts, { anchor, start, examProfile = false, anomalies = [], integrity = 'full' } = {}) {
+  // 完整性检查档位：'full' 走 PRAGMA integrity_check，'quick' 走 PRAGMA quick_check
+  // （矩阵测试夹具用 quick 省时间），其余取值直接抛错。
+  const pragma = integrity === 'full' ? 'integrity_check' : integrity === 'quick' ? 'quick_check' : null;
+  if (!pragma) throw new Error(`Unsupported integrity mode: ${integrity}`);
   const checks = {
-    integrity: db.prepare('PRAGMA integrity_check').get().integrity_check,
+    integrity: db.prepare(`PRAGMA ${pragma}`).get()[pragma],
     emptyTables: [],
     emptyCarriers: [],
     invalidTimes: [],
     invalidEnums: [],
     invalidAddresses: [],
+    duplicateDeviceIdentifiers: [],
     relations: [],
     missingCpuSeries: [],
     alarmsWithoutCpuSamples: [],
@@ -105,8 +110,8 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
 
   for (const [table, parentTable, key, predicate] of [
     ...['NetworkAPKPI', 'NetworkApRadioKPI', 'NetworkApRadioSsidKPI'].map(table =>
-      [table, 'EntNetworkElementView', table === 'NetworkAPKPI' ? 'resId' : 'parentId', "p.classification IN ('ne.category.fatap','AP')"]),
-    ['PonDevicePonPortKPI', 'EntPonElement', 'parentId', "p.classification='ne.category.olt'"],
+      [table, NET, table === 'NetworkAPKPI' ? 'resId' : 'parentId', "p.classification IN ('ne.category.fatap','AP')"]),
+    ['PonDevicePonPortKPI', PON, 'parentId', "p.classification='ne.category.olt'"],
   ]) {
     const invalid = db.prepare(`SELECT count(*) n FROM ${quote(table)} k LEFT JOIN ${quote(parentTable)} p ON k.${quote(key)}=p.id
       WHERE p.id IS NULL OR NOT (${predicate}) OR k.tenantId IS NOT p.tenantId OR k.projectId IS NOT p.projectId`).get().n;
@@ -129,19 +134,30 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
   }
 
   const ports = db.prepare('SELECT * FROM EnterpriseNetworkLTP').all();
-  const assetKey = (category, id) => JSON.stringify([category, id]);
-  const assets = new Map(Object.keys(alarmFamilies).flatMap(family =>
-    db.prepare(`SELECT * FROM ${quote(family)}`).all().flatMap(owner => {
+  const assets = new Map();
+  for (const family of six) {
+    for (const owner of db.prepare(`SELECT * FROM ${quote(family)}`).iterate()) {
       const profile = alarmProfile(family, owner, ports);
-      const supportsSerial = ['EntNetworkElementView', 'PhysicalServerView', 'HuaweiStorageDevice'].includes(family);
-      return supportsSerial
-        ? [[assetKey(profile.MECATEGORY, profile.MEDN), profile], [assetKey(profile.MECATEGORY, owner.sn), { ...profile, MEDN: owner.sn }]]
-        : [[assetKey(profile.MECATEGORY, profile.MEDN), profile]];
-    })));
+      const device = { table: family, id: owner.id, sn: owner.sn };
+      for (const identifier of new Set([owner.id, owner.sn])) {
+        if (identifier == null || identifier === '') continue;
+        if (!assets.has(identifier)) assets.set(identifier, []);
+        assets.get(identifier).push({ device, profile });
+      }
+    }
+  }
+  for (const [value, matches] of assets) {
+    if (matches.length > 1) {
+      checks.duplicateDeviceIdentifiers.push({ value, devices: matches.map(({ device }) => device) });
+    }
+  }
   for (const alarm of db.prepare('SELECT * FROM T_CURRENT_ALARM').all()) {
-    const expected = assets.get(assetKey(alarm.MECATEGORY, alarm.MEDN));
+    const matches = assets.get(alarm.MEDN);
+    const match = matches?.length === 1 ? matches[0] : undefined;
+    const expected = match && alarmMednColumns[match.device.table].some(column => match.device[column] === alarm.MEDN)
+      ? match.profile : undefined;
     if (alarm.EVENTTYPE !== alarmFields(alarm.ALARMNAME).EVENTTYPE || !expected
-      || Object.entries(expected).some(([key, value]) => key !== 'ports' && value !== undefined && alarm[key] !== value)
+      || Object.entries(expected).some(([key, value]) => key !== 'ports' && key !== 'MEDN' && value !== undefined && alarm[key] !== value)
       || (alarm.MOI && !expected.ports.some(port => alarm.MOI === `Port ID=${port.portIndex}`))
       || (['链路质量下降', '端口错误率升高'].includes(alarm.ALARMNAME) && !alarm.MOI)) {
       checks.invalidAlarmProfiles.push(alarm.CSN);
@@ -156,7 +172,7 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
   }
 
   for (const [table, predicate] of [
-    ...['HuaweiStorageDevice', 'FCSwitchDevice'].map(table => [table,
+    ...[STO, FC].map(table => [table,
       'totalCapacity <= 0 OR usedCapacity < 0 OR unUsedCapacity < 0 OR abs(totalCapacity-usedCapacity-unUsedCapacity)>0.001 OR abs(usedCapacityRate-usedCapacity/totalCapacity)>0.000001 OR usedCapacityRate < 0 OR usedCapacityRate > 1']),
     ['ServerDeviceKPI', 'peakPower < averagePower OR systemPower < 0 OR averagePower < 0'],
     ['StorageHardDriveKPI', 'utility < 0 OR utility > 100 OR avgreadiosize < 0 OR avgwriteiosize < 0'],
@@ -231,7 +247,7 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
 
   // 非以太网口设备（UPS / Printer）端口语义一致性（考卷模式强制检查）。
   if (examProfile) {
-    const badPorts = db.prepare(`SELECT d.id, count(p.id) AS ports FROM EntNetworkElementView d
+    const badPorts = db.prepare(`SELECT d.id, count(p.id) AS ports FROM ${quote(NET)} d
       JOIN EnterpriseNetworkLTP p ON p.refParentNE = d.id
       WHERE d.classification IN ('ne.category.ups','ne.category.printer','UPS','Printer')
         OR d.typeId IN ('Ups','Printer')
@@ -240,23 +256,25 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
   }
 
   const cpuSources = {
-    EntNetworkElementView: 'NetworkDeviceKPI',
-    PhysicalServerView: 'ServerDeviceKPI',
-    HuaweiStorageDevice: 'StorageDeviceKPI',
-    FCSwitchDevice: 'StorageDeviceKPI',
-    EntPonElement: 'PonDeviceKPI',
+    [NET]: 'NetworkDeviceKPI',
+    [SRV]: 'ServerDeviceKPI',
+    [STO]: 'StorageDeviceKPI',
+    [FC]: 'StorageDeviceKPI',
+    [PON]: 'PonDeviceKPI',
   };
   for (const [resource, metric] of Object.entries(cpuSources)) {
     const missing = db.prepare(`SELECT r.id FROM ${quote(resource)} r WHERE NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id)`).all();
     checks.missingCpuSeries.push(...missing.map(row => ({ resource, id: row.id, metric })));
-    const missingAlarms = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(resource)} r ON (a.MEDN=r.id ${['EntNetworkElementView', 'PhysicalServerView', 'HuaweiStorageDevice'].includes(resource) ? 'OR a.MEDN=r.sn' : ''})
-      WHERE a.MECATEGORY = ? AND NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id AND k.ts >= strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch')
-        AND k.ts < strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch', '+1 day'))`).all(alarmFamilies[resource]);
-    checks.alarmsWithoutCpuSamples.push(...missingAlarms.map(row => ({ resource, ...row, metric })));
+    const missingAlarms = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(resource)} r ON ${alarmDeviceMatch(resource, 'r')}
+      WHERE NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id AND k.ts >= strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch')
+        AND k.ts < strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch', '+1 day'))`).all();
+    checks.alarmsWithoutCpuSamples.push(...missingAlarms.filter(row => assets.get(row.MEDN)?.length === 1)
+      .map(row => ({ resource, ...row, metric })));
   }
 
-  checks.unsupportedAlarmCpuResources = db.prepare("SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN EntCollaborationElement r ON a.MEDN=r.sn WHERE a.MECATEGORY='CollaborationElement'").all()
-    .map(row => ({ resource: 'EntCollaborationElement', ...row, reason: 'No declared CPU sample source' }));
+  checks.unsupportedAlarmCpuResources = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(COL)} r ON ${alarmDeviceMatch(COL, 'r')}`).all()
+    .filter(row => assets.get(row.MEDN)?.length === 1)
+    .map(row => ({ resource: COL, ...row, reason: 'No declared CPU sample source' }));
 
   for (const [table, expected] of Object.entries(counts)) {
     const actual = db.prepare(`SELECT count(*) AS n FROM ${quote(table)}`).get().n;

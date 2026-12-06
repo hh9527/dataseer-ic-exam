@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
+import { NET, SRV, STO, PON, FC, COL } from './device-domains.mjs';
 import { categoryValue, enumCategoryValue, networkDeviceClass, tenantLayout } from '../icloud-category-profiles.mjs';
 import { alarmFamilies } from '../icloud-alarm-profiles.mjs';
 import { normalizeUtcMillis } from '../utc-milliseconds.mjs';
@@ -10,12 +11,12 @@ export const ipv6Fields = new Set(['ipv6', 'mgmtIpv6', 'ipv6Gateway']);
 export const resourceNames = {
   V_TENANT: '企业租户',
   V_SITE: '园区站点',
-  EntNetworkElementView: '园区交换机',
-  PhysicalServerView: '业务服务器',
-  HuaweiStorageDevice: '存储阵列',
-  FCSwitchDevice: '存储交换机',
-  EntPonElement: '光接入设备',
-  EntCollaborationElement: '会议终端',
+  [NET]: '园区交换机',
+  [SRV]: '业务服务器',
+  [STO]: '存储阵列',
+  [FC]: '存储交换机',
+  [PON]: '光接入设备',
+  [COL]: '会议终端',
   EnterpriseNetworkLTP: '网络接口',
   EnterpriseSlot: '设备板卡',
   SYS_StorageDisk: '存储磁盘',
@@ -166,7 +167,7 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
 
   function defaultValue(dataset, field, index, rng) {
     const column = field.column;
-    if (dataset.table === 'EntNetworkElementView' && column === 'refParentNE') return null;
+    if (dataset.table === NET && column === 'refParentNE') return null;
     if (field.time) {
       const ms = anchorMs - (45 + index) * 86400000;
       if (field.time.encoding === 'EpochMillis') return ms;
@@ -175,7 +176,7 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
       throw new Error(`Unsupported time encoding ${dataset.table}.${column}`);
     }
     const values = enums.get(`${dataset.table}.${column}`);
-    if (dataset.table === 'EntNetworkElementView' && column === 'classification') {
+    if (dataset.table === NET && column === 'classification') {
       return networkDeviceClass(index, seed, dataset.table, enumDefinitions.get(`${dataset.table}.${column}`));
     }
     if (values) {
@@ -192,7 +193,7 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
       const draw = rng ? rng() : keyedRandom(seed, dataset.table, index, column);
       const number = 10 + draw * 80;
       // Both source catalogs declare capacity utilization as a 0..1 ratio.
-      if (column === 'usedCapacityRate' && ['HuaweiStorageDevice', 'FCSwitchDevice'].includes(dataset.table)) {
+      if (column === 'usedCapacityRate' && [STO, FC].includes(dataset.table)) {
         return Number((number / 100).toFixed(5));
       }
       return Number(number.toFixed(3));
@@ -201,7 +202,7 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
     if (field.scalar !== 'String') throw new Error(`Unsupported scalar ${field.scalar}`);
     if (/tenant_?id/i.test(column)) return id('V_TENANT', dataset.table === 'V_TENANT' ? index : tenants.assignments[index % resources]);
     // 协作设备无站点归属（模型未声明协作→站点关系），projectId 填独立项目 ID 而非站点 ID（模型契约该列非空）
-    if (dataset.table === 'EntCollaborationElement' && column === 'projectId') return id('PROJECT', index);
+    if (dataset.table === COL && column === 'projectId') return id('PROJECT', index);
     if (/^(projectId|refParentSubnet|siteId|SITE_ID|STREXT13|srcSiteId|destSiteId)$/.test(column)) return id('V_SITE', index % resources);
     if (/^(id|resId|CSN|TENANT_ID|oriResId|frameDn)$/i.test(column)) return id(dataset.table, index);
     if (column === 'sn' && Object.hasOwn(alarmFamilies, dataset.table)) return id(`${dataset.table}-SN`, index);
@@ -216,7 +217,7 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
       if (dataset.table === 'EnterpriseNetworkLTP') {
         return `10.${200 + (Math.floor(index / (254 * 256)) % 16)}.${Math.floor(index / 254) % 256}.${index % 254 + 1}`;
       }
-      if (dataset.table === 'EntNetworkElementView' && column === 'ipAddress' && index < 252) {
+      if (dataset.table === NET && column === 'ipAddress' && index < 252) {
         return `192.0.2.${index + 2}`;
       }
       if (nextIpv4 >= 2 * 256 * 254) throw Error('Synthetic IPv4 pool exhausted');

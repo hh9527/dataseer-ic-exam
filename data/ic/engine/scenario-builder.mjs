@@ -1,4 +1,7 @@
+import { NET, SRV, STO, PON, FC } from './device-domains.mjs';
 import { networkDevicePresentation } from '../icloud-category-profiles.mjs';
+
+const BUILDER_AUTHORITY = Symbol('ScenarioBuilder');
 
 /** 运行时所有权冲突错误，携带卷、表、主键与原归属信息。 */
 export class OwnershipConflictError extends Error {
@@ -30,7 +33,7 @@ export class OwnershipLedger {
     return this.entries.get(this.#key(table, rowKey)) ?? null;
   }
 
-  register(table, rowKey, owner, mode = 'added', reason = '') {
+  register(table, rowKey, owner, mode = 'added', reason = '', authority = null) {
     const key = this.#key(table, rowKey);
     const existing = this.entries.get(key);
     if (existing && existing.owner !== owner) {
@@ -39,7 +42,7 @@ export class OwnershipLedger {
         { volume: owner, table, rowKey, existingOwner: existing.owner, reason },
       );
     }
-    this.entries.set(key, { owner, mode, reason });
+    this.entries.set(key, { owner, mode, reason, issuedByBuilder: authority === BUILDER_AUTHORITY });
   }
 
   claim(table, rowKey, owner, reason = '') {
@@ -108,9 +111,12 @@ export class OwnershipLedger {
         const key = String(row[pk]);
         currentByKey.set(key, row);
         const entry = this.getEntry(table, key);
-        if (!tableSnap.has(key) && (!entry || entry.owner !== currentOwner)) {
+        if (!tableSnap.has(key) && !(entry?.issuedByBuilder && entry.owner === currentOwner)) {
+          const hint = table === 'V_TENANT'
+            ? 'use ScenarioBuilder.addTenant'
+            : 'add rows through ScenarioBuilder';
           throw new OwnershipConflictError(
-            `[${currentOwner}] inserted row ${table}.${key} bypassing ScenarioBuilder`,
+            `[${currentOwner}] inserted row ${table}.${key} bypassing ScenarioBuilder; ${hint}`,
             { volume: currentOwner, table, rowKey: key, existingOwner: entry?.owner ?? null },
           );
         }
@@ -133,7 +139,7 @@ export class OwnershipLedger {
 
 const day = 86400000;
 
-/** Schema 感知的增量场景构造工厂，所有写入经 OwnershipLedger 登记。 */
+/** Schema 感知的增量场景构造工厂。 */
 export class ScenarioBuilder {
   constructor({ owner, schemaCtx, rows, ledger, hooks, availability }) {
     this.owner = owner;
@@ -145,9 +151,13 @@ export class ScenarioBuilder {
   }
 
   // 增量行即将占据的真实行位：默认值工厂按行位取 index，保证跨卷增量行的
-  // index 推算地址（EntNetworkElementView.ipAddress）与 Tier-0 及彼此不冲突。
+  // 按 index 推算网络设备的 ipAddress，使其避开 Tier-0 并保持彼此唯一。
   #nextIndex(table) {
     return this.rows.get(table)?.length ?? 0;
+  }
+
+  #issue(table, rowKey, reason = '') {
+    this.ledger.register(table, rowKey, this.owner, 'added', reason, BUILDER_AUTHORITY);
   }
 
   #normalizeKey(key) {
@@ -215,7 +225,24 @@ export class ScenarioBuilder {
       REF_PARENT_SUBNET: props.REF_PARENT_SUBNET ?? null,
       ...props,
     });
-    this.ledger.register(table, row.SITE_ID, this.owner, 'added');
+    this.#issue(table, row.SITE_ID);
+    this.rows.get(table).push(row);
+    return row;
+  }
+
+  addTenant(key, props = {}) {
+    const table = 'V_TENANT';
+    const pk = this.schemaCtx.primaryKey(table);
+    const tenantId = props[pk] ?? props.REL_TENANT_ID ?? `V_TENANT-${this.owner}-${String(key).toUpperCase()}`;
+    const name = props.TENANT_NAME ?? `${this.owner}-${key}`;
+    const row = this.schemaCtx.createDefaultRow(table, this.#nextIndex(table), {
+      REL_TENANT_ID: props.REL_TENANT_ID ?? tenantId,
+      [pk]: tenantId,
+      TENANT_NAME: name,
+      MAIN_TENANT_ID: props.MAIN_TENANT_ID ?? tenantId,
+      ...props,
+    });
+    this.#issue(table, row[pk]);
     this.rows.get(table).push(row);
     return row;
   }
@@ -229,8 +256,8 @@ export class ScenarioBuilder {
       overrides.alias = rest.name;
     }
 
-    if (table === 'EntNetworkElementView') {
-      const networkClasses = this.schemaCtx.enumDefinitions.get('EntNetworkElementView.classification');
+    if (table === NET) {
+      const networkClasses = this.schemaCtx.enumDefinitions.get(`${NET}.classification`);
       const cls = overrides.classification ?? 'ne.category.switch';
       const idx = this.#nextIndex(table);
       const base = this.schemaCtx.createDefaultRow(table, idx, {
@@ -248,7 +275,7 @@ export class ScenarioBuilder {
       if (overrides.projectId && !overrides.refParentSubnet) base.refParentSubnet = overrides.projectId;
       if (overrides.name && !overrides.alias) base.alias = overrides.name;
       this.schemaCtx.validateRow(table, base);
-      this.ledger.register(table, base.id, this.owner, 'added');
+      this.#issue(table, base.id);
       this.rows.get(table).push(base);
       const defaultPorts = ['ne.category.ups', 'ne.category.printer', 'UPS', 'Printer'].includes(base.classification)
         || ['Ups', 'Printer'].includes(base.typeId) ? 0 : 4;
@@ -260,15 +287,15 @@ export class ScenarioBuilder {
       return base;
     }
 
-    if (table === 'PhysicalServerView') {
+    if (table === SRV) {
       overrides.oriResId = overrides.oriResId ?? id;
       if (overrides.projectId && !overrides.refParentSubnet) overrides.refParentSubnet = overrides.projectId;
-    } else if (table === 'EntPonElement') {
+    } else if (table === PON) {
       if (overrides.projectId && !overrides.refParentSubnet) overrides.refParentSubnet = overrides.projectId;
       if (overrides.classification === 'ne.category.olt' && overrides.parentOltResId === undefined) {
         overrides.parentOltResId = '';
       }
-    } else if (table === 'HuaweiStorageDevice' || table === 'FCSwitchDevice') {
+    } else if (table === STO || table === FC) {
       const total = overrides.totalCapacity ?? 20000000;
       const used = overrides.usedCapacity ?? Math.round(total * 0.4);
       const unUsed = overrides.unUsedCapacity ?? (total - used);
@@ -277,7 +304,7 @@ export class ScenarioBuilder {
       overrides.usedCapacity = used;
       overrides.unUsedCapacity = unUsed;
       overrides.usedCapacityRate = overrides.usedCapacityRate ?? (used / total);
-      if (table === 'HuaweiStorageDevice') {
+      if (table === STO) {
         overrides.deviceType = overrides.deviceType ?? 'storage';
         overrides.subClassName = overrides.subClassName ?? 'EnterpriseStorage';
         overrides.parentResId = overrides.parentResId ?? overrides.projectId;
@@ -286,12 +313,12 @@ export class ScenarioBuilder {
       }
       if (!overrides.productmodel && overrides.manufacturer !== undefined) {
         const mfg = overrides.manufacturer || '华为';
-        overrides.productmodel = `${mfg}-${table === 'FCSwitchDevice' ? 'FC' : '存储'}-系列A`;
+        overrides.productmodel = `${mfg}-${table === FC ? 'FC' : '存储'}-系列A`;
       }
     }
 
     const row = this.schemaCtx.createDefaultRow(table, this.#nextIndex(table), overrides);
-    this.ledger.register(table, row[this.schemaCtx.primaryKey(table)], this.owner, 'added');
+    this.#issue(table, row[this.schemaCtx.primaryKey(table)]);
     this.rows.get(table).push(row);
     return row;
   }
@@ -327,7 +354,7 @@ export class ScenarioBuilder {
     }
 
     const row = this.schemaCtx.createDefaultRow(table, this.#nextIndex(table), overrides);
-    this.ledger.register(table, row[pk], this.owner, 'added');
+    this.#issue(table, row[pk]);
     this.rows.get(table).push(row);
     this.#markExplicit(table, row);
     return row;
@@ -347,7 +374,7 @@ export class ScenarioBuilder {
       ...props,
     };
     const row = this.schemaCtx.createDefaultRow(table, this.#nextIndex(table), overrides);
-    this.ledger.register(table, row.resId, this.owner, 'added');
+    this.#issue(table, row.resId);
     this.rows.get(table).push(row);
     this.#markExplicit(table, row);
     return row;
@@ -362,7 +389,7 @@ export class ScenarioBuilder {
       zHandle,
       props: { ...props },
     };
-    this.ledger.register('EnterprisePhysicalLink', id, this.owner, 'added');
+    this.#issue('EnterprisePhysicalLink', id);
     this.hooks.addedLinks.push(linkSpec);
     return linkSpec;
   }
@@ -409,7 +436,7 @@ export class ScenarioBuilder {
   }
 
   allowAnomaly(code, handle, opts = {}) {
-    const table = opts.table ?? (handle.SITE_ID ? 'V_SITE' : handle.resId ? 'EntTerminalElement' : 'EntNetworkElementView');
+    const table = opts.table ?? (handle.SITE_ID ? 'V_SITE' : handle.resId ? 'EntTerminalElement' : NET);
     const pk = this.schemaCtx.primaryKey(table);
     return this.ledger.allowAnomaly(code, table, handle[pk], this.owner, opts);
   }

@@ -10,6 +10,10 @@ test:
 test-data contract catalog:
     IC_GENERATION_CONTRACT="$1" IC_SOURCE_CATALOG="$2" npm run test:data
 
+[positional-arguments]
+test-matrix contract catalog:
+    IC_GENERATION_CONTRACT="$1" IC_SOURCE_CATALOG="$2" npm run test:matrix
+
 # 完整测评数据，固定日期题需选择覆盖题面的 anchor。
 [positional-arguments]
 generate output contract catalog *args:

@@ -1,3 +1,4 @@
+import { NET, SRV, STO, PON, FC, COL } from '../engine/device-domains.mjs';
 const day = 86400000;
 const c6 = n => `C6-${String(n).padStart(3, '0')}`;
 
@@ -25,7 +26,7 @@ export default {
     }
 
     // 2. 增量新增 C6 专属网络设备（UPS/Printer 声明 ports: 0，避免挂多余以太网口）
-    builder.addDevice('EntNetworkElementView', 'single-01', {
+    builder.addDevice(NET, 'single-01', {
       tenantId: companyId,
       projectId: sites.single.SITE_ID,
       name: 'C6-单厂商-01',
@@ -36,7 +37,7 @@ export default {
       unifiedStatus: '0',
       ports: 0,
     });
-    builder.addDevice('EntNetworkElementView', 'single-02', {
+    builder.addDevice(NET, 'single-02', {
       tenantId: companyId,
       projectId: sites.single.SITE_ID,
       name: 'C6-同名设备',
@@ -46,7 +47,7 @@ export default {
       unifiedStatus: '0',
     });
 
-    builder.addDevice('EntNetworkElementView', 'rank-01', {
+    builder.addDevice(NET, 'rank-01', {
       tenantId: companyId,
       projectId: sites.rank.SITE_ID,
       name: 'C6-排名-01',
@@ -55,7 +56,7 @@ export default {
       typeId: 'Lsw',
       unifiedStatus: null,
     });
-    builder.addDevice('EntNetworkElementView', 'rank-02', {
+    builder.addDevice(NET, 'rank-02', {
       tenantId: companyId,
       projectId: sites.rank.SITE_ID,
       name: 'C6-排名-02',
@@ -67,7 +68,7 @@ export default {
       ports: 0,
     });
 
-    const hot01 = builder.addDevice('EntNetworkElementView', 'hot-01', {
+    const hot01 = builder.addDevice(NET, 'hot-01', {
       tenantId: companyId,
       projectId: sites.hot.SITE_ID,
       name: 'C6-高载-01',
@@ -78,7 +79,7 @@ export default {
     });
     builder.overrideMetric(hot01, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 78 + 2 * Math.sin(t / day));
 
-    const hqSwitch = builder.addDevice('EntNetworkElementView', 'hq-lsw-01', {
+    const hqSwitch = builder.addDevice(NET, 'hq-lsw-01', {
       tenantId: companyId,
       projectId: shared.hq.SITE_ID,
       name: 'C6-总部交换机-01',
@@ -87,7 +88,7 @@ export default {
       typeId: 'Lsw',
       unifiedStatus: '0',
     });
-    const hqPeakContrast = builder.addDevice('EntNetworkElementView', 'hq-peak-contrast', {
+    const hqPeakContrast = builder.addDevice(NET, 'hq-peak-contrast', {
       tenantId: companyId,
       projectId: shared.hq.SITE_ID,
       name: 'C6-峰值对照-01',
@@ -102,7 +103,7 @@ export default {
       return t >= spikeStart && t < spikeStart + 3 * 3600000 ? 72 : 40 + 2 * Math.sin(t / day);
     });
 
-    builder.addDevice('EntNetworkElementView', 'twin-ap', {
+    builder.addDevice(NET, 'twin-ap', {
       tenantId: companyId,
       projectId: shared.hq.SITE_ID,
       name: 'C6-同名设备',
@@ -112,7 +113,7 @@ export default {
       unifiedStatus: '4',
     });
 
-    const parkMonitor = builder.addDevice('EntNetworkElementView', 'park-monitor-01', {
+    const parkMonitor = builder.addDevice(NET, 'park-monitor-01', {
       tenantId: companyId,
       projectId: shared.manufacturing.SITE_ID,
       name: 'C6-园区监测-01',
@@ -121,7 +122,7 @@ export default {
       typeId: 'Router',
       unifiedStatus: '0',
     });
-    const eastAlarmRouter = builder.addDevice('EntNetworkElementView', 'east-alarm-router-01', {
+    const eastAlarmRouter = builder.addDevice(NET, 'east-alarm-router-01', {
       tenantId: companyId,
       projectId: shared.manufacturingEast.SITE_ID,
       name: 'C6-东区告警路由-01',
@@ -132,7 +133,7 @@ export default {
     });
 
     // 3. 增量新增跨域资产（FC 空串厂商、ONU 多样型号、公司服务器交换机分类）
-    builder.addDevice('FCSwitchDevice', 'empty-vendor', {
+    builder.addDevice(FC, 'empty-vendor', {
       tenantId: companyId,
       projectId: shared.hq.SITE_ID,
       name: 'C6-空厂商FC-01',
@@ -140,7 +141,7 @@ export default {
       productmodel: '未知-FC-系列A',
       unifiedStatus: '0',
     });
-    builder.addDevice('EntPonElement', 'olt0-onu-extra', {
+    builder.addDevice(PON, 'olt0-onu-extra', {
       tenantId: shared.olts[0].tenantId,
       projectId: shared.olts[0].projectId,
       name: 'C6-ONU-型号对照',
@@ -150,7 +151,7 @@ export default {
       productName: 'HG8145V5',
       unifiedStatus: '0',
     });
-    builder.addDevice('PhysicalServerView', 'srv-switch-01', {
+    builder.addDevice(SRV, 'srv-switch-01', {
       tenantId: companyId,
       projectId: shared.hq.SITE_ID,
       name: 'C6-服务器交换机-01',
@@ -172,36 +173,36 @@ export default {
     const gapBase = { tenantId: companyId, projectId: gapSite.SITE_ID, manufacturer: '华为', unifiedStatus: '0', classification: 'ne.category.switch', typeId: 'Lsw' };
 
     // 条件频次：高频（近 10 天持续 >80，计数 >>5）/ 低频（仅最近 1 小时窗口 3 个采样 >80，计数 <=5）/ 零频（恒 40）
-    const freqHigh = builder.addDevice('EntNetworkElementView', 'freq-high', { ...gapBase, name: 'C6-频次高-01' });
+    const freqHigh = builder.addDevice(NET, 'freq-high', { ...gapBase, name: 'C6-频次高-01' });
     builder.overrideMetric(freqHigh, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => (t >= anchorMs - 10 * day && t < anchorMs ? 85 : 40));
-    const freqLow = builder.addDevice('EntNetworkElementView', 'freq-low', { ...gapBase, name: 'C6-频次低-01' });
+    const freqLow = builder.addDevice(NET, 'freq-low', { ...gapBase, name: 'C6-频次低-01' });
     builder.overrideMetric(freqLow, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => (lastHour(t) ? 85 : 40));
-    const freqZero = builder.addDevice('EntNetworkElementView', 'freq-zero', { ...gapBase, name: 'C6-频次零-01' });
+    const freqZero = builder.addDevice(NET, 'freq-zero', { ...gapBase, name: 'C6-频次零-01' });
     builder.overrideMetric(freqZero, 'NetworkDeviceKPI', 'cpuUsage', () => 40);
 
     // 告警频次门槛 + 下游 KPI：2 条紧急告警（最近 7 天）+ 均值覆写
-    const alarmGate = builder.addDevice('EntNetworkElementView', 'alarm-gate', { ...gapBase, name: 'C6-告警门槛-01' });
+    const alarmGate = builder.addDevice(NET, 'alarm-gate', { ...gapBase, name: 'C6-告警门槛-01' });
     builder.overrideMetric(alarmGate, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 55 + 3 * Math.sin(t / day));
     builder.addAlarm(alarmGate, { name: '设备温度过高', occurOffsetMs: -2 * 3600000, severity: 1, acked: 1, cleared: 0 });
     builder.addAlarm(alarmGate, { name: '设备温度过高', occurOffsetMs: -4 * 3600000, severity: 1, acked: 1, cleared: 0 });
 
     // 双指标合取 + 频次：仅最近 1 小时窗口 3 个采样 CPU/内存同时 >32.69（计数 <5）
-    const dualFreq = builder.addDevice('EntNetworkElementView', 'dual-freq', { ...gapBase, name: 'C6-双指标频次-01' });
+    const dualFreq = builder.addDevice(NET, 'dual-freq', { ...gapBase, name: 'C6-双指标频次-01' });
     builder.overrideMetric(dualFreq, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => (lastHour(t) ? 85 : 20));
     builder.overrideMetric(dualFreq, 'NetworkDeviceKPI', 'memUsage', (_id, t) => (lastHour(t) ? 85 : 20));
 
     // 分区排名：2 台在线防火墙（逐实体 TOP-N 采样，各 >=3 个采样；CPU 恒 <80 隔离频次人群）
-    const fwTop01 = builder.addDevice('EntNetworkElementView', 'fw-top-01', { ...gapBase, name: 'C6-防火墙Top-01', classification: 'ne.category.firewall', typeId: 'Firewall' });
+    const fwTop01 = builder.addDevice(NET, 'fw-top-01', { ...gapBase, name: 'C6-防火墙Top-01', classification: 'ne.category.firewall', typeId: 'Firewall' });
     builder.overrideMetric(fwTop01, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 50 + 10 * Math.sin(t / day));
-    const fwTop02 = builder.addDevice('EntNetworkElementView', 'fw-top-02', { ...gapBase, name: 'C6-防火墙Top-02', classification: 'ne.category.firewall', typeId: 'Firewall' });
+    const fwTop02 = builder.addDevice(NET, 'fw-top-02', { ...gapBase, name: 'C6-防火墙Top-02', classification: 'ne.category.firewall', typeId: 'Firewall' });
     builder.overrideMetric(fwTop02, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 55 + 8 * Math.cos(t / day));
 
     // 组内 BottomN：6 接口交换机（倒数前 5 接口须 >=5 个接口见证；CPU 恒 <80）
-    const ifBottom = builder.addDevice('EntNetworkElementView', 'if-bottom-01', { ...gapBase, name: 'C6-接口倒排-01', ports: 6 });
+    const ifBottom = builder.addDevice(NET, 'if-bottom-01', { ...gapBase, name: 'C6-接口倒排-01', ports: 6 });
     builder.overrideMetric(ifBottom, 'NetworkDeviceKPI', 'cpuUsage', () => 50);
 
     // 率值 SUM：在线交换机内存使用率（百分数率值，不可加；CPU 恒 <80）
-    const rateSum = builder.addDevice('EntNetworkElementView', 'rate-sum-01', { ...gapBase, name: 'C6-率值求和-01' });
+    const rateSum = builder.addDevice(NET, 'rate-sum-01', { ...gapBase, name: 'C6-率值求和-01' });
     builder.overrideMetric(rateSum, 'NetworkDeviceKPI', 'cpuUsage', () => 50);
     builder.overrideMetric(rateSum, 'NetworkDeviceKPI', 'memUsage', (_id, t) => 60 + 5 * Math.sin(t / day));
   },
@@ -228,12 +229,12 @@ export default {
     w.add(c6(3), `SELECT d.manufacturer FROM ${network} d WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME LIKE '江州智造园区%') AND d.unifiedStatus='0' GROUP BY d.manufacturer`, 2);
     w.extra(c6(3), resources(network, `${hq} AND d.manufacturer='思科'`), 1);
 
-    const unionVendors = `SELECT d.manufacturer FROM ${network} d WHERE ${company} UNION ALL SELECT d.manufacturer FROM PhysicalServerView d WHERE ${company} UNION ALL SELECT d.manufacturer FROM HuaweiStorageDevice d WHERE ${company}`;
+    const unionVendors = `SELECT d.manufacturer FROM ${network} d WHERE ${company} UNION ALL SELECT d.manufacturer FROM ${SRV} d WHERE ${company} UNION ALL SELECT d.manufacturer FROM ${STO} d WHERE ${company}`;
     w.add(c6(4), `SELECT manufacturer FROM (${unionVendors}) GROUP BY manufacturer`, 4);
     w.extra(c6(4), `SELECT manufacturer FROM (${unionVendors}) WHERE manufacturer='华为' GROUP BY manufacturer`, 1);
 
-    w.add(c6(5), resources('FCSwitchDevice', "d.manufacturer=''"), 1, '厂商空串记录存在；COUNT(DISTINCT manufacturer) 计入空串而忽略 NULL，须声明空值是否算一档，不得静默剔除');
-    w.extra(c6(5), "SELECT manufacturer FROM FCSwitchDevice WHERE manufacturer!='' GROUP BY manufacturer", 2);
+    w.add(c6(5), resources(FC, "d.manufacturer=''"), 1, '厂商空串记录存在；COUNT(DISTINCT manufacturer) 计入空串而忽略 NULL，须声明空值是否算一档，不得静默剔除');
+    w.extra(c6(5), `SELECT manufacturer FROM ${FC} WHERE manufacturer!='' GROUP BY manufacturer`, 2);
 
     w.add(c6(6), `SELECT d.manufacturer, d.projectId FROM ${network} d WHERE ${company} GROUP BY d.manufacturer, d.projectId`, 6);
 
@@ -282,26 +283,26 @@ export default {
 
     w.add(c6(20), `SELECT d.projectId ${alarmDevice} WHERE ${company} AND ${a7} GROUP BY d.projectId`, 3);
 
-    const namedOnus = `FROM EntPonElement o JOIN EntPonElement u ON u.parentOltResId=o.id WHERE o.name='光接入设备-01' AND u.classification='ne.category.pon.onu'`;
+    const namedOnus = `FROM ${PON} o JOIN ${PON} u ON u.parentOltResId=o.id WHERE o.name='光接入设备-01' AND u.classification='ne.category.pon.onu'`;
     w.add(c6(21), `SELECT u.id ${namedOnus}`, 3);
     w.extra(c6(21), `SELECT u.productName ${namedOnus} GROUP BY u.productName`, 2);
 
-    w.add(c6(22), resources('EntCollaborationElement', '1'), 5, '协作设备只有大类 Collaboration、无二级分类；分布中须声明缺失档处理口径（单列一档或排除），不得丢弃或臆造二级类');
+    w.add(c6(22), resources(COL, '1'), 5, '协作设备只有大类 Collaboration、无二级分类；分布中须声明缺失档处理口径（单列一档或排除），不得丢弃或臆造二级类');
     w.extra(c6(22), "SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.MECATEGORY='CollaborationElement'", 1);
     w.extra(c6(22), `SELECT a.METYPE FROM T_CURRENT_ALARM a WHERE a.MECATEGORY='NetworkElement' AND ${a7} GROUP BY a.METYPE`, 3);
 
     w.add(c6(23), resources(network, `${company} AND ${sw}`), 5);
-    w.extra(c6(23), resources('FCSwitchDevice', company), 3);
-    w.extra(c6(23), resources('PhysicalServerView', `${company} AND d.classification='ne.category.server.switch'`), 1);
+    w.extra(c6(23), resources(FC, company), 3);
+    w.extra(c6(23), resources(SRV, `${company} AND d.classification='ne.category.server.switch'`), 1);
 
     // 聚合函数与粒度语义（024–030）
     w.add(c6(24), alarm(network, hq, a24), 10);
     w.extra(c6(24), `SELECT DISTINCT d.id ${alarmDevice} WHERE ${hq} AND ${a24}`, 3);
     w.extra(c6(24), `SELECT a.SEVERITY ${alarmDevice} WHERE ${hq} AND ${a24} GROUP BY a.SEVERITY`, 3);
 
-    w.add(c6(25), resources('HuaweiStorageDevice', `${company} AND d.deviceType='storage' AND d.usedCapacity=0`), 1);
-    w.extra(c6(25), resources('HuaweiStorageDevice', `${company} AND d.deviceType='storage' AND d.usedCapacity>0`), 3);
-    w.extra(c6(25), resources('HuaweiStorageDevice', `${company} AND d.deviceType='storage'`), 4);
+    w.add(c6(25), resources(STO, `${company} AND d.deviceType='storage' AND d.usedCapacity=0`), 1);
+    w.extra(c6(25), resources(STO, `${company} AND d.deviceType='storage' AND d.usedCapacity>0`), 3);
+    w.extra(c6(25), resources(STO, `${company} AND d.deviceType='storage'`), 4);
 
     w.add(c6(26), resources(network, `${company} AND d.unifiedStatus='0'`), 5);
     w.extra(c6(26), resources(network, `${company} AND d.unifiedStatus='2'`), 1);
@@ -370,14 +371,14 @@ export default {
 
   counterexamples: [
     { questionId: c6(9), checkIndex: 0, sql: "DELETE FROM V_SITE WHERE NAME='C6-空载站点'", sharedFixture: false },
-    { questionId: c6(7), checkIndex: 1, sql: "UPDATE EntNetworkElementView SET manufacturer='新华三' WHERE name='C6-单厂商-01'", sharedFixture: false },
-    { questionId: c6(8), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET name='C6-已改名-01' WHERE name='C6-同名设备'", sharedFixture: false },
-    { questionId: c6(26), checkIndex: 1, sql: "UPDATE EntNetworkElementView SET unifiedStatus='0' WHERE unifiedStatus='2' AND tenantId IN (SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江州市澄川精密制造有限公司')", sharedFixture: false },
+    { questionId: c6(7), checkIndex: 1, sql: `UPDATE ${NET} SET manufacturer='新华三' WHERE name='C6-单厂商-01'`, sharedFixture: false },
+    { questionId: c6(8), checkIndex: 0, sql: `UPDATE ${NET} SET name='C6-已改名-01' WHERE name='C6-同名设备'`, sharedFixture: false },
+    { questionId: c6(26), checkIndex: 1, sql: `UPDATE ${NET} SET unifiedStatus='0' WHERE unifiedStatus='2' AND tenantId IN (SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江州市澄川精密制造有限公司')`, sharedFixture: false },
     { questionId: c6(16), checkIndex: 0, sql: "UPDATE V_SITE SET NAME='C6-改名站点' WHERE SITE_ID='V_SITE-C6-TWINA'", sharedFixture: false },
-    { questionId: c6(5), checkIndex: 0, sql: "UPDATE FCSwitchDevice SET manufacturer='博科' WHERE manufacturer=''", sharedFixture: false },
+    { questionId: c6(5), checkIndex: 0, sql: `UPDATE ${FC} SET manufacturer='博科' WHERE manufacturer=''`, sharedFixture: false },
     { questionId: c6(37), checkIndex: 0, sql: "DELETE FROM V_TENANT WHERE TENANT_NAME!='江州市澄川精密制造有限公司'", sharedFixture: true },
-    { questionId: c6(38), checkIndex: 0, sql: "UPDATE NetworkDeviceKPI SET cpuUsage=40 WHERE resId=(SELECT id FROM EntNetworkElementView WHERE name='C6-频次高-01')", sharedFixture: false },
-    { questionId: c6(42), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET unifiedStatus='1' WHERE name LIKE 'C6-防火墙Top-%'", sharedFixture: false },
-    { questionId: c6(44), checkIndex: 0, sql: "UPDATE NetworkDeviceKPI SET memUsage=0 WHERE resId=(SELECT id FROM EntNetworkElementView WHERE name='C6-率值求和-01')", sharedFixture: false },
+    { questionId: c6(38), checkIndex: 0, sql: `UPDATE NetworkDeviceKPI SET cpuUsage=40 WHERE resId=(SELECT id FROM ${NET} WHERE name='C6-频次高-01')`, sharedFixture: false },
+    { questionId: c6(42), checkIndex: 0, sql: `UPDATE ${NET} SET unifiedStatus='1' WHERE name LIKE 'C6-防火墙Top-%'`, sharedFixture: false },
+    { questionId: c6(44), checkIndex: 0, sql: `UPDATE NetworkDeviceKPI SET memUsage=0 WHERE resId=(SELECT id FROM ${NET} WHERE name='C6-率值求和-01')`, sharedFixture: false },
   ],
 };

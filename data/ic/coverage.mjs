@@ -29,6 +29,7 @@ export function checkExamCoverage(db, directory, {
   volumes: requestedVolumes,
   registry = defaultVolumes,
   throwOnFailure = true,
+  tables: mutatedTables,
 } = {}) {
   const sql = createSqlHelpers(anchor);
 
@@ -99,6 +100,14 @@ export function checkExamCoverage(db, directory, {
     byVolume.set(volume.id, registeredIds);
   }
 
+  // 反例裁剪选项：传入被改表名集合（数组或 Set）时，只执行 SQL 文本引用了其中至少
+  // 一张表的见证，其余如实标为 skipped（不填 rows/passed）且不进入失败清单；未传或
+  // 为空时与全量检查完全一致。引用按单词边界、大小写不敏感做保守匹配，宁可多跑。
+  const tableNames = mutatedTables ? [...mutatedTables] : null;
+  const tablePatterns = tableNames?.length
+    ? tableNames.map(t => new RegExp(`(^|[^A-Za-z0-9_])${String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9_]|$)`, 'i'))
+    : null;
+
   // 按卷执行三方题量核对：目录 .md 数 === volume.questionCount === 该卷注册见证数
   const results = [];
   const failures = [];
@@ -138,6 +147,10 @@ export function checkExamCoverage(db, directory, {
       seenIds.add(id);
 
       const checks = spec.checks.map((check, checkIndex) => {
+        // 裁剪模式下未引用被改表的见证直接跳过，沿用调用方先前的全量检查基线结论
+        if (tablePatterns && !tablePatterns.some(re => re.test(check.sql))) {
+          return { ...check, skipped: true };
+        }
         const rows = db.prepare(`SELECT count(*) n FROM (${check.sql})`).get().n;
         const passed = rows >= check.minimum;
         if (!passed) {

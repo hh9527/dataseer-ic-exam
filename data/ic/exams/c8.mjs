@@ -1,3 +1,4 @@
+import { NET, SRV, STO, PON } from '../engine/device-domains.mjs';
 const day = 86400000;
 const c8 = n => `C8-${String(n).padStart(3, '0')}`;
 
@@ -18,21 +19,21 @@ export default {
     });
 
     // 2. 增量新增 6 台专属交换机（仅后 3 台处于最近 30 天新增窗）
-    const exact = builder.addDevice('EntNetworkElementView', 'exact-01', {
+    const exact = builder.addDevice(NET, 'exact-01', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-精确-01',
       createTime: anchorMs - 60 * day,
       unifiedStatus: '0',
     });
-    builder.addDevice('EntNetworkElementView', 'exact-twin', {
+    builder.addDevice(NET, 'exact-twin', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-精确-01-备',
       createTime: anchorMs - 60 * day,
       unifiedStatus: '4',
     });
-    const lower = builder.addDevice('EntNetworkElementView', 'lower-01', {
+    const lower = builder.addDevice(NET, 'lower-01', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-大小写-01',
@@ -40,7 +41,7 @@ export default {
       createTime: anchorMs - 5 * day,
       unifiedStatus: '0',
     });
-    builder.addDevice('EntNetworkElementView', 'colon-01', {
+    builder.addDevice(NET, 'colon-01', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-分隔符-01',
@@ -48,7 +49,7 @@ export default {
       createTime: anchorMs - 12 * day,
       unifiedStatus: '0',
     });
-    builder.addDevice('EntNetworkElementView', 'name-mark-01', {
+    builder.addDevice(NET, 'name-mark-01', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-析取标记-01',
@@ -56,7 +57,7 @@ export default {
       createTime: anchorMs - 25 * day,
       unifiedStatus: '0',
     });
-    builder.addDevice('EntNetworkElementView', 'alias-mark-02', {
+    builder.addDevice(NET, 'alias-mark-02', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-别名-02',
@@ -66,7 +67,7 @@ export default {
     });
 
     // 3. 增量新增 2 台专属存储阵列（空串 vs NULL MAC，且确保 >60TB 大容量人群跨种子稳定）
-    builder.addDevice('HuaweiStorageDevice', 'null-mac-empty', {
+    builder.addDevice(STO, 'null-mac-empty', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-空值-01',
@@ -74,7 +75,7 @@ export default {
       totalCapacity: 65000000,
       unifiedStatus: '0',
     });
-    builder.addDevice('HuaweiStorageDevice', 'null-mac-null', {
+    builder.addDevice(STO, 'null-mac-null', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-空值-02',
@@ -105,20 +106,20 @@ export default {
 
     // 6. 缺口补充场景（C8-045–049）：双指标合取、时间点钉锚、跨主体点+窗、高精度阈值
     const dualBase = { tenantId: otherTenantId, projectId: site.SITE_ID, classification: 'LSW', typeId: 'Lsw', unifiedStatus: '0', manufacturer: '华为' };
-    const dualBoth = builder.addDevice('EntNetworkElementView', 'dual-both', { ...dualBase, name: 'C8-双指标Both-01' });
+    const dualBoth = builder.addDevice(NET, 'dual-both', { ...dualBase, name: 'C8-双指标Both-01' });
     // 两项均值都达标，CPU 和内存各自在窗口的不同半段升高。
     const midpoint = anchorMs - 15 * day;
     builder.overrideMetric(dualBoth, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => t < midpoint ? 50 : 3);
     builder.overrideMetric(dualBoth, 'NetworkDeviceKPI', 'memUsage', (_id, t) => t < midpoint ? 5 : 50);
-    const dualCpu = builder.addDevice('EntNetworkElementView', 'dual-cpu', { ...dualBase, name: 'C8-双指标CPU-01' });
+    const dualCpu = builder.addDevice(NET, 'dual-cpu', { ...dualBase, name: 'C8-双指标CPU-01' });
     builder.overrideMetric(dualCpu, 'NetworkDeviceKPI', 'cpuUsage', () => 50);
     builder.overrideMetric(dualCpu, 'NetworkDeviceKPI', 'memUsage', () => 5);
-    const dualMem = builder.addDevice('EntNetworkElementView', 'dual-mem', { ...dualBase, name: 'C8-双指标Mem-01' });
+    const dualMem = builder.addDevice(NET, 'dual-mem', { ...dualBase, name: 'C8-双指标Mem-01' });
     builder.overrideMetric(dualMem, 'NetworkDeviceKPI', 'cpuUsage', () => 3);
     builder.overrideMetric(dualMem, 'NetworkDeviceKPI', 'memUsage', () => 50);
 
     // 时间点钉锚 ONU（绝对 createTime，秒级等值）
-    builder.addDevice('EntPonElement', 'time-point-onu', {
+    builder.addDevice(PON, 'time-point-onu', {
       tenantId: otherTenantId,
       projectId: site.SITE_ID,
       name: 'C8-时间点ONU-01',
@@ -136,7 +137,7 @@ export default {
       ALIAS: 'C8-时间锚站点',
       CREATE_TIME: Date.UTC(2026, 5, 10, 11, 17, 17),
     });
-    builder.addDevice('EntNetworkElementView', 'time-anchor-dev', {
+    builder.addDevice(NET, 'time-anchor-dev', {
       tenantId: otherTenantId,
       projectId: anchorSite.SITE_ID,
       name: 'C8-时间锚设备-01',
@@ -147,12 +148,12 @@ export default {
     });
 
     // 高精度阈值服务器（边界 46.8 >=46.74 / 对照 46.7 <46.74）
-    const hp01 = builder.addDevice('PhysicalServerView', 'hp-01', {
+    const hp01 = builder.addDevice(SRV, 'hp-01', {
       tenantId: otherTenantId, projectId: site.SITE_ID, name: 'C8-高精度-01',
       classification: 'ne.category.server.rack', manufacturer: '华为', unifiedStatus: '0',
     });
     builder.overrideMetric(hp01, 'ServerDeviceKPI', 'memUsage', () => 46.8);
-    const hp02 = builder.addDevice('PhysicalServerView', 'hp-02', {
+    const hp02 = builder.addDevice(SRV, 'hp-02', {
       tenantId: otherTenantId, projectId: site.SITE_ID, name: 'C8-高精度-02',
       classification: 'ne.category.server.rack', manufacturer: '华为', unifiedStatus: '0',
     });
@@ -181,7 +182,7 @@ export default {
     w.add(c8(6), resources(network, "d.name LIKE '%C8-析取标记%' OR d.alias LIKE '%C8-析取标记%'"), 2);
     w.extra(c8(6), resources(network, "d.name LIKE '%C8-析取标记%'"));
     w.extra(c8(6), resources(network, "d.alias LIKE '%C8-析取标记%' AND d.name NOT LIKE '%C8-析取标记%'"));
-    w.add(c8(7), resources('EntPonElement', "d.classification='ne.category.pon.onu' AND d.productName LIKE '%HG8245%'"), 10);
+    w.add(c8(7), resources(PON, "d.classification='ne.category.pon.onu' AND d.productName LIKE '%HG8245%'"), 10);
     w.add(c8(8), resources(network, `${normMac}!=''`), 10, '归一化后零命中：目标 MAC 规范化后仍无匹配，如实报零，不得放宽归一化规则或切换字段凑答案');
 
     // 逻辑组合（009–016）
@@ -192,8 +193,8 @@ export default {
     w.add(c8(11), metric('NetworkDeviceKPI', network, 'k.cpuUsage>70 OR k.memUsage>70', lastDay), 3);
     w.extra(c8(11), metric('NetworkDeviceKPI', network, 'k.cpuUsage>70 AND k.memUsage<=70', lastDay));
     w.extra(c8(11), metric('NetworkDeviceKPI', network, 'k.memUsage>70 AND k.cpuUsage<=70', lastDay));
-    w.add(c8(12), resources('PhysicalServerView', "d.classification!='ne.category.server.rack'"), 10);
-    w.extra(c8(12), resources('PhysicalServerView', "d.classification='ne.category.server.rack'"), 5);
+    w.add(c8(12), resources(SRV, "d.classification!='ne.category.server.rack'"), 10);
+    w.extra(c8(12), resources(SRV, "d.classification='ne.category.server.rack'"), 5);
     w.add(c8(13), resources(network, "d.classification!='LSW' AND d.classification!='ne.category.switch' AND d.classification!='AR' AND d.classification!='ne.category.router'"), 10);
     w.extra(c8(13), resources(network, sw), 10);
     w.add(c8(14), `SELECT d.id FROM ${network} d WHERE ${hq} AND (d.unifiedStatus IN ('1','3') OR EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0))`, 3);
@@ -209,10 +210,10 @@ export default {
     w.extra(c8(18), ports('k.ifInBandRate>20', lastDay), 5);
     w.add(c8(19), ports('k.ifHCInOctetsSpeed>209715.2', lastDay), 5);
     w.extra(c8(19), ports('k.ifHCInOctetsSpeed<=209715.2', lastDay), 5);
-    w.add(c8(20), resources('HuaweiStorageDevice', 'd.totalCapacity>62914560'), 1, '容量单位换算：totalCapacity 为 MB，60TB 按 1TB=1048576MB 换算为 62914560；允许澄清或明确二进制口径');
-    w.extra(c8(20), resources('HuaweiStorageDevice', 'd.totalCapacity<=62914560'), 5);
-    w.add(c8(21), metric('PonDeviceOnuKPI', 'EntPonElement', "d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower>-20", lastDay), 3);
-    w.extra(c8(21), metric('PonDeviceOnuKPI', 'EntPonElement', "d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower<=-20", lastDay), 3);
+    w.add(c8(20), resources(STO, 'd.totalCapacity>62914560'), 1, '容量单位换算：totalCapacity 为 MB，60TB 按 1TB=1048576MB 换算为 62914560；允许澄清或明确二进制口径');
+    w.extra(c8(20), resources(STO, 'd.totalCapacity<=62914560'), 5);
+    w.add(c8(21), metric('PonDeviceOnuKPI', PON, "d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower>-20", lastDay), 3);
+    w.extra(c8(21), metric('PonDeviceOnuKPI', PON, "d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower<=-20", lastDay), 3);
     w.add(c8(22), resources('PhysicalServerProcessor', 'd.frequency>=2800'), 5);
     w.extra(c8(22), resources('PhysicalServerProcessor', 'd.frequency=2800'), 5);
     w.extra(c8(22), resources('PhysicalServerProcessor', 'd.frequency>2800'), 5);
@@ -222,10 +223,10 @@ export default {
     w.extra(c8(24), resources('EnterpriseNetworkLTP', 'd.bandwidth=10000000000'), 10);
 
     // 字段与空值谓词（025–032）
-    w.add(c8(25), resources('HuaweiStorageDevice', "d.manufacturer='HPE'"), 5);
-    w.extra(c8(25), resources('HuaweiStorageDevice', "d.subClassName='HPEStorageDevice'"), 5);
-    w.add(c8(26), resources('HuaweiStorageDevice', "d.mac=''"));
-    w.extra(c8(26), resources('HuaweiStorageDevice', 'd.mac IS NULL'));
+    w.add(c8(25), resources(STO, "d.manufacturer='HPE'"), 5);
+    w.extra(c8(25), resources(STO, "d.subClassName='HPEStorageDevice'"), 5);
+    w.add(c8(26), resources(STO, "d.mac=''"));
+    w.extra(c8(26), resources(STO, 'd.mac IS NULL'));
     w.add(c8(27), resources('EntTerminalElement', 'd.status=-1'));
     w.extra(c8(27), resources('EntTerminalElement', 'd.status IN (0,1)'), 10);
     w.add(c8(28), resources('EnterpriseNetworkLTP', 'd.derivedOccupied IS NOT NULL'), 10);
@@ -236,7 +237,7 @@ export default {
     w.extra(c8(30), resources('EntTerminalElement', 'd.vlanId=10'));
     w.add(c8(31), `SELECT d.id FROM ${network} d WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.ACKED=0)`);
     w.extra(c8(31), 'SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.ACKED=0', 20);
-    w.add(c8(32), component('SYS_StorageDisk', 'HuaweiStorageDevice', 'id', "d.name='存储阵列-01'"));
+    w.add(c8(32), component('SYS_StorageDisk', STO, 'id', "d.name='存储阵列-01'"));
     w.extra(c8(32), resources('PhysicalServerDisk', '1'), 10);
 
     // 时间谓词构造（033–040）
@@ -277,28 +278,28 @@ export default {
 
     // 时间点钉锚与跨主体点+窗（047–048）
     const pointMs = Date.UTC(2024, 5, 15, 16, 0, 0);
-    w.add(c8(47), resources('EntPonElement', `d.createTime=${pointMs} AND d.ipAddress='10.88.0.47'`), 1);
-    w.extra(c8(47), resources('EntPonElement', `d.createTime>=${pointMs} AND d.createTime<${pointMs + 1000}`), 1);
+    w.add(c8(47), resources(PON, `d.createTime=${pointMs} AND d.ipAddress='10.88.0.47'`), 1);
+    w.extra(c8(47), resources(PON, `d.createTime>=${pointMs} AND d.createTime<${pointMs + 1000}`), 1);
     const anchorPoint = Date.UTC(2026, 5, 10, 11, 17, 17);
     w.add(c8(48), `SELECT s.SITE_ID FROM V_SITE s WHERE s.CREATE_TIME=${anchorPoint} AND s.NAME='C8-时间锚站点'`, 1);
     w.extra(c8(48), `SELECT k.ts FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='C8-时间锚站点') AND ${recent(30)}`, 1);
 
     // 高精度阈值不得舍入（049）
-    w.add(c8(49), `SELECT d.id FROM ServerDeviceKPI k JOIN PhysicalServerView d ON k.resId=d.id WHERE d.name='C8-高精度-01' AND ${recent(30)} GROUP BY d.id HAVING AVG(k.memUsage)>=46.74`, 1);
-    w.extra(c8(49), `SELECT d.id FROM ServerDeviceKPI k JOIN PhysicalServerView d ON k.resId=d.id WHERE d.name='C8-高精度-02' AND ${recent(30)} GROUP BY d.id HAVING AVG(k.memUsage)<46.74`, 1);
+    w.add(c8(49), `SELECT d.id FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE d.name='C8-高精度-01' AND ${recent(30)} GROUP BY d.id HAVING AVG(k.memUsage)>=46.74`, 1);
+    w.extra(c8(49), `SELECT d.id FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE d.name='C8-高精度-02' AND ${recent(30)} GROUP BY d.id HAVING AVG(k.memUsage)<46.74`, 1);
   },
 
   counterexamples: [
-    { questionId: c8(1), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET mac='02:00:00:00:ff:01' WHERE name='C8-大小写-01'", sharedFixture: false },
-    { questionId: c8(2), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET mac='02:00:00:00:ff:02' WHERE name='C8-分隔符-01'", sharedFixture: false },
-    { questionId: c8(3), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET name='C8-精确-01-备' WHERE name='C8-精确-01'", sharedFixture: false },
+    { questionId: c8(1), checkIndex: 0, sql: `UPDATE ${NET} SET mac='02:00:00:00:ff:01' WHERE name='C8-大小写-01'`, sharedFixture: false },
+    { questionId: c8(2), checkIndex: 0, sql: `UPDATE ${NET} SET mac='02:00:00:00:ff:02' WHERE name='C8-分隔符-01'`, sharedFixture: false },
+    { questionId: c8(3), checkIndex: 0, sql: `UPDATE ${NET} SET name='C8-精确-01-备' WHERE name='C8-精确-01'`, sharedFixture: false },
     { questionId: c8(16), checkIndex: 1, sql: "UPDATE EnterpriseFrame SET manufacturer='华为' WHERE manufacturer IS NULL", sharedFixture: false },
     { questionId: c8(17), checkIndex: 0, sql: 'UPDATE EnterpriseNetworkLTP SET bandwidth=1000 WHERE bandwidth=1000000000', sharedFixture: false },
-    { questionId: c8(26), checkIndex: 0, sql: "UPDATE HuaweiStorageDevice SET mac='02:00:00:00:ff:03' WHERE name LIKE 'C8-空值-%'", sharedFixture: false },
-    { questionId: c8(35), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET createTime=0 WHERE name LIKE 'C8-%'", sharedFixture: false },
+    { questionId: c8(26), checkIndex: 0, sql: `UPDATE ${STO} SET mac='02:00:00:00:ff:03' WHERE name LIKE 'C8-空值-%'`, sharedFixture: false },
+    { questionId: c8(35), checkIndex: 0, sql: `UPDATE ${NET} SET createTime=0 WHERE name LIKE 'C8-%'`, sharedFixture: false },
     { questionId: c8(37), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE CLEARED=1 AND date(OCCURUTC/1000,'unixepoch') < date(CLEARUTC/1000,'unixepoch')", sharedFixture: false },
-    { questionId: c8(45), checkIndex: 0, sql: "UPDATE NetworkDeviceKPI SET memUsage=5 WHERE resId=(SELECT id FROM EntNetworkElementView WHERE name='C8-双指标Both-01')", sharedFixture: false },
-    { questionId: c8(47), checkIndex: 0, sql: "UPDATE EntPonElement SET createTime=0 WHERE name='C8-时间点ONU-01'", sharedFixture: false },
-    { questionId: c8(49), checkIndex: 0, sql: "UPDATE ServerDeviceKPI SET memUsage=46.7 WHERE resId=(SELECT id FROM PhysicalServerView WHERE name='C8-高精度-01')", sharedFixture: false },
+    { questionId: c8(45), checkIndex: 0, sql: `UPDATE NetworkDeviceKPI SET memUsage=5 WHERE resId=(SELECT id FROM ${NET} WHERE name='C8-双指标Both-01')`, sharedFixture: false },
+    { questionId: c8(47), checkIndex: 0, sql: `UPDATE ${PON} SET createTime=0 WHERE name='C8-时间点ONU-01'`, sharedFixture: false },
+    { questionId: c8(49), checkIndex: 0, sql: `UPDATE ServerDeviceKPI SET memUsage=46.7 WHERE resId=(SELECT id FROM ${SRV} WHERE name='C8-高精度-01')`, sharedFixture: false },
   ],
 };

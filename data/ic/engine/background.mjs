@@ -1,3 +1,4 @@
+import { NET, STO, PON, FC } from './device-domains.mjs';
 import { categoryRandom, networkDevicePresentation } from '../icloud-category-profiles.mjs';
 import { wire } from './schema.mjs';
 
@@ -28,7 +29,7 @@ export function generateBackground(schemaCtx, { seed, resources, anchorMs, avail
     return { id: owner.id ?? row.resId ?? `${table}:${index}`, classification: owner.classification ?? '' };
   };
 
-  const networkClasses = enumDefinitions.get('EntNetworkElementView.classification');
+  const networkClasses = enumDefinitions.get(`${NET}.classification`);
   const sites = rows.get('V_SITE');
   const company = rows.get('V_TENANT')[0];
   const otherTenant = rows.get('V_TENANT').find(t => t.REL_TENANT_ID !== company.REL_TENANT_ID);
@@ -47,7 +48,7 @@ export function generateBackground(schemaCtx, { seed, resources, anchorMs, avail
   const manufacturing = location('江州智造园区', companySites);
   const manufacturingEast = location('江州智造园区东区', companySites);
 
-  const network = rows.get('EntNetworkElementView');
+  const network = rows.get(NET);
   const routerCodes = networkClasses.find(member => member.id === 'Router').wires.map(wire);
   if (network.filter(row => routerCodes.includes(row.classification)).length < 2 && resources > networkClasses.length) {
     network[networkClasses.length].classification = routerCodes[0];
@@ -114,9 +115,9 @@ export function generateBackground(schemaCtx, { seed, resources, anchorMs, avail
 
   network.forEach((row, index) => Object.assign(row,
     networkDevicePresentation(row.classification, networkClasses, row.manufacturer, index, row.productName),
-    { unifiedStatus: availability.rate(availabilityIdentity(row, 'EntNetworkElementView', index), anchorMs - 1, 1) === 0 ? '1' : '0' }));
+    { unifiedStatus: availability.rate(availabilityIdentity(row, NET, index), anchorMs - 1, 1) === 0 ? '1' : '0' }));
 
-  const pon = rows.get('EntPonElement');
+  const pon = rows.get(PON);
   const oltCount = Math.max(1, Math.floor(resources / 8));
   const splitterCount = Math.max(1, Math.floor(resources / 4));
   for (let i = 0; i < pon.length; i++) {
@@ -127,10 +128,10 @@ export function generateBackground(schemaCtx, { seed, resources, anchorMs, avail
     for (const column of ['tenantId', 'projectId', 'refParentSubnet']) pon[i][column] = pon[parent][column];
   }
 
-  for (const table of ['HuaweiStorageDevice', 'FCSwitchDevice']) {
+  for (const table of [STO, FC]) {
     rows.get(table).forEach((row, index) => {
       const draw = categoryRandom(seed, table, index, 'storage-family');
-      const classification = table === 'FCSwitchDevice' ? 'FcSwitch'
+      const classification = table === FC ? 'FcSwitch'
         : ['HuaweiStorage', 'ThirdPartyStorage', 'FcSwitch'][index]
           ?? (draw < 0.7 ? 'HuaweiStorage' : draw < 0.95 ? 'ThirdPartyStorage' : 'FcSwitch');
       const fc = classification === 'FcSwitch';

@@ -1,143 +1,122 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { after, test } from 'node:test';
 import { generate, loadModel, validate } from '../data/ic/generate.mjs';
 import { hasValidationFailures } from '../data/ic/validate.mjs';
+import { assertCounterexamples, assertExamReport } from './support/exam-checks.mjs';
+import { makeTempDir } from './support/temp-dir.mjs';
 
 const questionsDir = fileURLToPath(new URL('../questions/', import.meta.url));
 const model = loadModel();
-const rootTmp = mkdtempSync(join(process.env.TMPDIR || join(homedir(), '.cache/tmp'), 'ic-matrix-'));
+const base = {
+  seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60,
+  anchor: '2026-11-25T02:44:00Z', examProfile: true, examQuestions: questionsDir,
+  integrity: 'quick',
+};
+const midnight = { seed: 20260926, anchor: '2026-11-25T00:00:00Z' };
 
-try {
-  // 1. 参数健壮性矩阵：--resources 120、3 组不同 --seed、2 组不同 --anchor-utc
-  const matrixCases = [
-    { name: 'min-resources-120', seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-11-25T02:44:00Z' },
-    { name: 'seed-20261111', seed: 20261111, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-11-25T02:44:00Z' },
-    { name: 'anchor-2026-10-15', seed: 424242, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-10-15T06:30:00Z' },
-  ];
-  for (const cfg of matrixCases) {
-    const outDir = join(rootTmp, cfg.name);
-    const manifest = generate({ ...cfg, examProfile: true, examQuestions: questionsDir, output: outDir }, model);
-    assert.equal(hasValidationFailures(manifest.checks), false, `${cfg.name}: validation failed: ${JSON.stringify(manifest.checks)}`);
-    assert.equal(manifest.examCoverage.questions, 436, `${cfg.name}: expected 436 questions`);
-    assert.equal(manifest.examCoverage.passed, true, `${cfg.name}: exam coverage failed`);
-  }
+// 跨用例复用的夹具按参数只生成一次，进程结束时释放
+const sharedFixtures = new Map();
+after(() => {
+  for (const shared of sharedFixtures.values()) rmSync(shared.output, { recursive: true, force: true });
+  sharedFixtures.clear();
+});
 
-  // 2. 确定性与跨卷无扰动验收：--volumes C6 两次生成一致，且与 --volumes C6,C8,D1,D2,D3 对比 Tier-0/共享基座零扰动
-  const baseOpts = { seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-11-25T02:44:00Z', examProfile: true, examQuestions: questionsDir };
-  const c6aDir = join(rootTmp, 'vol-c6-a');
-  const c6bDir = join(rootTmp, 'vol-c6-b');
-  const c6c8d1Dir = join(rootTmp, 'vol-c6c8d1d2d3');
-
-  const c6a = generate({ ...baseOpts, volumes: ['C6'], output: c6aDir }, model);
-  const c6b = generate({ ...baseOpts, volumes: ['C6'], output: c6bDir }, model);
-  const c6c8d1 = generate({ ...baseOpts, volumes: ['C6', 'C8', 'D1', 'D2', 'D3'], output: c6c8d1Dir }, model);
-
-  assert.equal(c6a.database.sha256, c6b.database.sha256, 'Identical inputs must produce identical database hash');
-  assert.deepEqual(readFileSync(join(c6aDir, 'icloud.sqlite')), readFileSync(join(c6bDir, 'icloud.sqlite')));
-  assert.equal(c6a.examCoverage.questions, 44);
-  assert.equal(c6c8d1.examCoverage.questions, 175);
-
-  const dbA = new DatabaseSync(join(c6aDir, 'icloud.sqlite'), { readOnly: true });
-  const dbB = new DatabaseSync(join(c6c8d1Dir, 'icloud.sqlite'), { readOnly: true });
-  try {
-    // Tier-0 与 shared-baseline 设备的 KPI 采样逐行完全一致
-    const sharedDevices = [
-      ['NetworkDeviceKPI', "SELECT id FROM EntNetworkElementView WHERE name IN ('Core-SW-01','Acc-SW-01') OR id='EntNetworkElementView-0001'"],
-      ['ServerDeviceKPI', "SELECT id FROM PhysicalServerView WHERE name='江州计算-01' OR id='PhysicalServerView-0001'"],
-      ['StorageDeviceKPI', "SELECT id FROM HuaweiStorageDevice WHERE name='存储阵列-01' UNION ALL SELECT id FROM FCSwitchDevice WHERE id='FCSwitchDevice-0001'"],
-      ['PonDeviceKPI', "SELECT id FROM EntPonElement WHERE name='光接入设备-01'"],
-      ['DeviceOnlineKPI', "SELECT id FROM EntNetworkElementView WHERE name IN ('Core-SW-01','Acc-SW-01')"],
-    ];
-    for (const [kpiTable, idSql] of sharedDevices) {
-      const ids = dbA.prepare(idSql).all().map(r => r.id);
-      assert(ids.length > 0, `Missing shared ids for ${kpiTable}`);
-      for (const id of ids) {
-        const rowsA = dbA.prepare(`SELECT * FROM ${kpiTable} WHERE resId=? ORDER BY ts`).all(id);
-        const rowsB = dbB.prepare(`SELECT * FROM ${kpiTable} WHERE resId=? ORDER BY ts`).all(id);
-        assert.deepEqual(rowsA, rowsB, `${kpiTable} for ${id} drifted when adding C8/D1/D2/D3`);
-      }
-    }
-
-    // Tier-0 与 shared-baseline 告警在增删 C8/D1/D2/D3 后保持完全一致（排除 C8/D1/D2/D3 自身设备告警）
-    const alarmSql = "SELECT OCCURUTC, MEDN, ALARMNAME, SEVERITY, ACKED, CLEARED, CLEARUTC, CLEARTIME FROM T_CURRENT_ALARM WHERE MENAME NOT LIKE 'C8-%' AND MENAME NOT LIKE 'D1-%' AND MENAME NOT LIKE 'D2-%' AND MENAME NOT LIKE 'D3-%' ORDER BY OCCURUTC, MEDN, ALARMNAME";
-    assert.deepEqual(dbA.prepare(alarmSql).all(), dbB.prepare(alarmSql).all(), 'Baseline/Tier-0 alarms drifted when adding C8/D1/D2/D3');
-  } finally {
-    dbA.close();
-    dbB.close();
-  }
-
-  // 3. 跨表一致性校验负向验证（在 min-resources-120 库副本 SAVEPOINT 内测试）
-  const checkDb = new DatabaseSync(join(rootTmp, 'min-resources-120', 'icloud.sqlite'));
-  const minManifest = JSON.parse(readFileSync(join(rootTmp, 'min-resources-120', 'manifest.json'), 'utf8'));
-  const baseValidateOpts = {
-    anchor: '2026-11-25T02:44:00Z',
-    start: minManifest.window.start,
-    examProfile: true,
-    anomalies: [{ code: 'tenant-site-mismatch', table: 'EntNetworkElementView', rowKey: 'EntNetworkElementView-C7-conflict-01' }],
-  };
-  try {
-    assert.equal(hasValidationFailures(validate(checkDb, model, minManifest.tables, baseValidateOpts)), false);
-
-    // 3a. 破坏链路冗余字段
-    checkDb.exec('SAVEPOINT neg_check');
-    checkDb.exec("UPDATE EnterprisePhysicalLink SET aNeName='WRONG_NAME' WHERE rowid=1");
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidLinkRedundancy.length > 0);
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 3b. 破坏子部件租户一致
-    checkDb.exec('SAVEPOINT neg_check');
-    checkDb.exec("UPDATE EnterpriseNetworkLTP SET tenantId='wrong-tenant' WHERE rowid=1");
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidChildOwnership.some(x => x.reason === 'child-parent-mismatch'));
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 3c. 未登记白名单的设备-站点租户冲突应被拦截
-    checkDb.exec('SAVEPOINT neg_check');
-    checkDb.exec("UPDATE EntNetworkElementView SET tenantId='wrong-tenant' WHERE name='Core-SW-01'");
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidChildOwnership.some(x => x.reason === 'tenant-site-mismatch'));
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 3d. 破坏已清除告警 CLEARTIME != CLEARUTC
-    checkDb.exec('SAVEPOINT neg_check');
-    checkDb.exec('UPDATE T_CURRENT_ALARM SET CLEARTIME=CLEARUTC+1 WHERE CLEARED=1');
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidAlarmClearTimes.length > 0);
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 3e. 给 UPS 设备挂载多余以太网口应被拦截
-    checkDb.exec('SAVEPOINT neg_check');
-    const ups = checkDb.prepare("SELECT id FROM EntNetworkElementView WHERE classification='ne.category.ups' LIMIT 1").get();
-    assert(ups, 'Expected UPS device in exam DB');
-    checkDb.prepare('UPDATE EnterpriseNetworkLTP SET refParentNE=? WHERE rowid=1').run(ups.id);
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidNonEthernetPorts.some(x => x.id === ups.id));
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 4. 全卷结构化反例验收（无 --volumes 过滤，核对全部 18 卷 436 题及共享/卷专属反例零跨卷泄漏）
-    const examTestPath = fileURLToPath(new URL('./icloud-exam.test.mjs', import.meta.url));
-    const examTestRes = spawnSync(
-      process.execPath,
-      [examTestPath, join(rootTmp, 'min-resources-120', 'icloud.sqlite'), questionsDir, '2026-11-25T02:44:00Z'],
-      { encoding: 'utf8' },
-    );
-    assert.equal(examTestRes.status, 0, `Full-volume icloud-exam.test.mjs failed:\n${examTestRes.stderr}\n${examTestRes.stdout}`);
-    assert.match(examTestRes.stdout, /Passed: 436 question contracts across 18 volumes/);
-
-    // UTC 零点和刚过零点均能生成并覆盖完整题库。
-    for (const anchor of ['2026-11-25T00:00:00Z', '2026-11-25T00:30:00Z']) {
-      const output = join(rootTmp, 'early-window');
-      const result = generate({ ...baseOpts, anchor, output }, model);
-      assert.equal(result.examCoverage.questions, 436);
-      assert.equal(result.examCoverage.passed, true);
-      rmSync(output, { recursive: true });
-    }
-  } finally {
-    checkDb.close();
-  }
-
-  console.log('Passed: parameter robustness matrix (resources=120, multiple seeds/anchors), determinism, zero cross-volume perturbation, negative consistency checks, full-volume counterexamples, and early UTC windows');
-} finally {
-  rmSync(rootTmp, { recursive: true, force: true });
+function fixture(t, name, overrides = {}, { reuse = false } = {}) {
+  const key = reuse ? JSON.stringify(overrides) : null;
+  const shared = reuse ? sharedFixtures.get(key) : undefined;
+  if (shared) return shared.sample;
+  const output = makeTempDir('ic-matrix-' + name + '-');
+  if (!reuse) t.after(() => rmSync(output, { recursive: true, force: true }));
+  const directory = join(output, 'data');
+  const manifest = generate({ ...base, ...overrides, output: directory }, model);
+  assert.equal(hasValidationFailures(manifest.checks), false, name + ': manifest validation');
+  const volumes = assertExamReport(manifest.examCoverage, overrides.volumes);
+  const sample = { path: join(directory, manifest.database.file), manifest, volumes };
+  if (reuse) sharedFixtures.set(key, { output, sample });
+  return sample;
 }
+
+function assertConsistencyGuards(db, manifest) {
+  db.exec('SAVEPOINT inconsistent_rows');
+  try {
+    // 记录被破坏的行，使一轮校验能逐项核对五种守卫。
+    const link = db.prepare("UPDATE EnterprisePhysicalLink SET aNeName='WRONG_NAME' WHERE rowid=1 RETURNING id").get();
+    const port = db.prepare("UPDATE EnterpriseNetworkLTP SET tenantId='wrong-tenant' WHERE rowid=1 RETURNING id").get();
+    const device = db.prepare("UPDATE EntNetworkElementView SET tenantId='wrong-tenant' WHERE name='Core-SW-01' RETURNING id").get();
+    const alarm = db.prepare(`UPDATE T_CURRENT_ALARM SET CLEARTIME=CLEARUTC+1
+      WHERE rowid=(SELECT rowid FROM T_CURRENT_ALARM WHERE CLEARED=1 LIMIT 1) RETURNING CSN`).get();
+    const ups = db.prepare("SELECT id FROM EntNetworkElementView WHERE classification='ne.category.ups' LIMIT 1").get();
+    assert.ok(ups, 'Expected UPS device in exam DB');
+    db.prepare('UPDATE EnterpriseNetworkLTP SET refParentNE=? WHERE rowid=2').run(ups.id);
+
+    const checks = validate(db, model, manifest.tables, {
+      anchor: manifest.window.endExclusive,
+      start: manifest.window.start,
+      examProfile: true,
+      integrity: 'quick',
+      anomalies: [{ code: 'tenant-site-mismatch', table: 'EntNetworkElementView', rowKey: 'EntNetworkElementView-C7-conflict-01' }],
+    });
+    assert.ok(checks.invalidLinkRedundancy.includes(link.id), 'Link endpoint name');
+    assert.ok(checks.invalidChildOwnership.some(x => x.table === 'EnterpriseNetworkLTP'
+      && x.id === port.id && x.reason === 'child-parent-mismatch'), 'Port tenant');
+    assert.ok(checks.invalidChildOwnership.some(x => x.table === 'EntNetworkElementView'
+      && x.id === device.id && x.reason === 'tenant-site-mismatch'), 'Device site tenant');
+    assert.ok(!checks.invalidChildOwnership.some(x => x.id === 'EntNetworkElementView-C7-conflict-01'
+      && x.reason === 'tenant-site-mismatch'), 'Registered C7 anomaly');
+    assert.ok(checks.invalidAlarmClearTimes.includes(alarm.CSN), 'Alarm clear time');
+    assert.ok(checks.invalidNonEthernetPorts.some(x => x.id === ups.id), 'UPS Ethernet port');
+  } finally {
+    db.exec('ROLLBACK TO inconsistent_rows; RELEASE inconsistent_rows');
+  }
+}
+
+test('十月全卷基准库的跨表守卫和逐题反例', t => {
+  const { path, manifest, volumes } = fixture(t, 'full', { seed: 424242, anchor: '2026-10-15T06:30:00Z' });
+  const db = new DatabaseSync(path);
+  try {
+    assertConsistencyGuards(db, manifest);
+    assertCounterexamples(db, questionsDir, manifest.options.anchor, volumes);
+  } finally {
+    db.close();
+  }
+});
+
+for (const [name, sample, reuse] of [
+  ['UTC 零点', midnight, true],
+  ['UTC 零点后', { seed: 20261111, anchor: '2026-11-25T00:30:00Z' }, false],
+]) {
+  test(`全卷参数覆盖 · ${name}`, t => fixture(t, String(sample.seed), sample, { reuse }));
+}
+
+test('C6 重放与跨卷零扰动', async t => {
+  const subset = { ...midnight, volumes: ['C6'] };
+  const baseline = fixture(t, 'c6', subset);
+  await t.test('相同输入的 SQLite 文件摘要一致', t => {
+    const replay = fixture(t, 'replay', subset);
+    assert.equal(replay.manifest.database.sha256, baseline.manifest.database.sha256);
+  });
+  // 全卷零点参数样本与 C6 子集库同种子同锚点，直接充当对照库
+  const full = fixture(t, 'full-midnight', midnight, { reuse: true });
+  const db = new DatabaseSync(baseline.path, { readOnly: true });
+  try {
+    db.exec(`ATTACH DATABASE '${full.path.replaceAll("'", "''")}' AS full`);
+    // 启用其他卷不改变 C6 子集库的任何一行 KPI
+    for (const { table } of model.datasets.filter(dataset => dataset.fields.some(field => field.column === 'ts'))) {
+      const drifted = db.prepare(`SELECT count(*) n FROM (SELECT * FROM main.${table} EXCEPT SELECT * FROM full.${table})`).get().n;
+      assert.equal(drifted, 0, `${table}: rows of the C6-only build are missing or changed in the full build`);
+    }
+    // 告警的身份、时间与状态逐行比对：CSN 随告警总数后移，反规范化的设备属性列（如 PRODUCTNAME）
+    // 随新增设备的默认属性走，两者都不参与比对
+    const columns = 'OCCURUTC, MEDN, MENAME, ALARMNAME, SEVERITY, ACKED, CLEARED, CLEARUTC, CLEARTIME';
+    const alarms = `SELECT ${columns} FROM`;
+    assert.ok(db.prepare('SELECT count(*) n FROM main.T_CURRENT_ALARM').get().n > 0, 'Baseline must contain alarms');
+    assert.equal(db.prepare(`SELECT count(*) n FROM (${alarms} main.T_CURRENT_ALARM EXCEPT ${alarms} full.T_CURRENT_ALARM)`).get().n, 0,
+      'Alarms of the C6-only build are missing or changed in the full build');
+  } finally {
+    db.close();
+  }
+});
