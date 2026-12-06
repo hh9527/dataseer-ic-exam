@@ -427,6 +427,52 @@ export class ScenarioBuilder {
     this.hooks.extraTimes.push({ owner: this.owner, table, timesFn });
   }
 
+  addMetricGap(ownerHandle, table, startMs, endMs) {
+    if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || endMs <= startMs) {
+      throw new Error(`[${this.owner}] addMetricGap requires an ordered millisecond window`);
+    }
+    const ownerId = ownerHandle?.id ?? ownerHandle?.resId ?? ownerHandle?.slotNativeId;
+    if (
+      ownerId === undefined
+      || ownerId === null
+      || (typeof ownerId === 'string' && !ownerId.trim())
+      || (typeof ownerId !== 'string' && !Number.isSafeInteger(ownerId))
+    ) {
+      throw new Error(`[${this.owner}] addMetricGap requires a valid ownerHandle identifier`);
+    }
+    if (this.schemaCtx?.tables) {
+      const dataset = this.schemaCtx.tables.get(table);
+      if (!dataset || !dataset.fields.some(f => f.column === 'ts')) {
+        throw new Error(`[${this.owner}] addMetricGap requires a time-series KPI table (got ${String(table)})`);
+      }
+    }
+    if (this.ledger && this.rows) {
+      let ownerTable = null;
+      for (const [candidateTable, list] of this.rows) {
+        if (Array.isArray(list) && list.includes(ownerHandle)) {
+          ownerTable = candidateTable;
+          break;
+        }
+      }
+      if (!ownerTable) {
+        throw new OwnershipConflictError(
+          `[${this.owner}] addMetricGap ownerHandle (${ownerId}) is not a registered row`,
+          { volume: this.owner, table, rowKey: ownerId, existingOwner: null, reason: 'addMetricGap' },
+        );
+      }
+      const pk = this.schemaCtx?.primaryKey ? this.schemaCtx.primaryKey(ownerTable) : 'id';
+      const rowKey = ownerHandle[pk] ?? ownerId;
+      const entry = this.ledger.getEntry(ownerTable, rowKey);
+      if (!entry || entry.owner !== this.owner) {
+        throw new OwnershipConflictError(
+          `[${this.owner}] cannot add metric gap on ${ownerTable}.${rowKey}: owned by [${entry?.owner ?? 'unclaimed-tier0'}]`,
+          { volume: this.owner, table: ownerTable, rowKey, existingOwner: entry?.owner ?? 'unclaimed-tier0', reason: 'addMetricGap' },
+        );
+      }
+    }
+    this.hooks.metricGaps.push({ owner: this.owner, ownerId, table, startMs, endMs });
+  }
+
   scheduleOutage(handle, startMs, endMs) {
     this.availability.schedule(handle, startMs, endMs);
   }

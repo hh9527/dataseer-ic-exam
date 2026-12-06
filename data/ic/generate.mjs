@@ -469,7 +469,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
   const { output, seed, resources, days, intervalMinutes, anchor: inputAnchor, storageGapHours = 0, alarmsPerResourcePerDay = 2 } = options;
 
   // 阶段 1：契约加载与参数校验
-  const { anchor, anchorMs, interval, samples, startMs } = validateOptions(options);
+  const { anchor, anchorMs, interval, samples, startMs, timeZone } = validateOptions(options);
   const { catalogBytes, catalog } = loadCatalog(options.catalog ?? process.env.IC_SOURCE_CATALOG);
   const schemaCtx = createSchemaContext(model, catalog, { seed, resources, tenants: options.tenants, anchorMs });
   const resolved = options.examProfile ? resolveVolumes(options.volumes) : { includeSharedBaseline: false, volumes: [] };
@@ -491,6 +491,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     addedAlarms: [],
     metricOverrides: [],
     customMetrics: [],
+    metricGaps: [],
     extraTimes: [],
   };
 
@@ -899,6 +900,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
         system: dataset.fields.findIndex(field => field.column === 'systemPower'),
       } : null;
       const tableOverrides = overrideIndex.get(table);
+      const tableMetricGaps = hooks.metricGaps.filter(gap => gap.table === table);
       const applyHooks = Boolean(options.examProfile);
 
       for (const [index, base] of rows.get(table).entries()) {
@@ -918,6 +920,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
           ({ plan, field, position, shape: waves(table, field.column, seriesIdx) }));
         const values = dataset.fields.map(field => base[field.column]);
         const resId = base.resId;
+        const resourceGaps = tableMetricGaps.filter(gap => gap.ownerId === resId);
         const ctx = {
           index: seriesIdx, sample: 0, samples, interval, startMs, time: 0,
           hour: 0, weekday: true, incident: 0, progress: 0, seed, table, resId, online,
@@ -929,6 +932,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
           const jitter = sample === 0 || sample === samples - 1 ? 0
             : Math.floor(((sample * 7919 + phase * 104729) % 1009) / 1009 * Math.min(180000, interval * 0.04));
           const sampleTime = startMs + sample * interval + jitter;
+          if (resourceGaps.some(gap => sampleTime >= gap.startMs && sampleTime < gap.endMs)) continue;
           values[tsPosition] = fastIso(sampleTime);
           ctx.sample = sample;
           ctx.time = sampleTime;
@@ -966,6 +970,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
             const optics = table === 'PonDeviceOnuKPI' ? createPonOptics(seed, base.resId, base.parentId) : null;
             for (const time of extraTimes) {
               if (time >= anchorMs) continue;
+              if (tableMetricGaps.some(gap => gap.ownerId === base.resId && time >= gap.startMs && time < gap.endMs)) continue;
               const row = { ...base, ts: iso(time) };
               const opticalValues = optics?.(time);
               for (const field of dataset.fields) {
@@ -1023,7 +1028,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
     }
 
     const examCoverage = options.examProfile
-      ? checkExamCoverage(db, options.examQuestions ?? defaultQuestions, { anchor, volumes: options.volumes })
+      ? checkExamCoverage(db, options.examQuestions ?? defaultQuestions, { anchor, timeZone, volumes: options.volumes })
       : null;
 
     const alarmDays = db.prepare("SELECT date(OCCURUTC / 1000,'unixepoch') day, count(*) alarms, sum(SEVERITY='1') critical, sum(CLEARED=0) uncleared FROM T_CURRENT_ALARM GROUP BY day ORDER BY day").all();
@@ -1040,12 +1045,13 @@ export function generate(options, model = loadModel(options.contract, options.ca
         days,
         intervalMinutes,
         anchor: inputAnchor,
+        timeZone,
         storageGapHours,
         alarmsPerResourcePerDay,
         ...(options.volumes?.length ? { volumes: options.volumes } : {}),
       },
       generation: {
-        revision: 18,
+        revision: 19,
         examProfile: options.examProfile ? 'ic-exam/v2' : null,
         examVolumes: options.examProfile ? resolved.volumes.map(v => v.id) : [],
         namedSiteProfile: 'named-business-sites/v1',
@@ -1065,6 +1071,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
         alarmSeverityWeights: { critical: 1, major: 1.8, minor: 3.2, warning: 4 },
         profile: 'daily-business-demo',
         seriesGaps,
+        scenarioMetricGaps: hooks.metricGaps.map(({ owner, ownerId, table, startMs, endMs }) => ({ owner, ownerId, table, start: iso(startMs), endExclusive: iso(endMs) })),
         alarmDays,
         metricBusinessUtcOffsetHours: 8,
       },
@@ -1113,11 +1120,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       'exam-questions': { type: 'string' },
       volumes: { type: 'string' },
       'anchor-utc': { type: 'string' },
+      'time-zone': { type: 'string', default: 'UTC' },
       help: { type: 'boolean' },
     },
   });
   if (values.help) {
-    console.log('Usage: node data/ic/generate.mjs --contract FILE --catalog FILE [--output DIR] [--seed N] [--resources N>=6]\n  [--tenants N] [--days N] [--interval-minutes N] [--storage-gap-hours N] [--alarms-per-resource-per-day N]\n  [--anchor-utc YYYY-MM-DDTHH:MM:SSZ]\n  [--exam-profile --exam-questions DIR --volumes C6,C7] (>=120 resources, >=93 days)\nRequires Node.js 22.13+; reads the static JSON generation contract. Creates icloud.sqlite, manifest.json and model.json.\nExisting output directories are preserved. Default: 12 resources/table, 32 days, hourly samples, alarms every day.');
+    console.log('Usage: node data/ic/generate.mjs --contract FILE --catalog FILE [--output DIR] [--seed N] [--resources N>=6]\n  [--tenants N] [--days N] [--interval-minutes N] [--storage-gap-hours N] [--alarms-per-resource-per-day N]\n  [--anchor-utc YYYY-MM-DDTHH:MM:SSZ] [--time-zone IANA]\n  [--exam-profile --exam-questions DIR --volumes C6,C7] (>=120 resources, >=93 days)\nRequires Node.js 22.13+; reads the static JSON generation contract. Creates icloud.sqlite, manifest.json and model.json.\nExisting output directories are preserved. Default: 12 resources/table, 32 days, hourly samples, alarms every day.');
   } else {
     const volumesList = values.volumes
       ? values.volumes.split(',').map(s => s.trim()).filter(Boolean)
@@ -1137,6 +1145,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       examQuestions: values['exam-questions'],
       volumes: volumesList,
       anchor: values['anchor-utc'] ?? iso(Math.floor(Date.now() / 60000) * 60000),
+      timeZone: values['time-zone'],
     });
     console.log(JSON.stringify({
       output: resolve(values.output),

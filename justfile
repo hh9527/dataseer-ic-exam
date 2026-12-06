@@ -20,5 +20,5 @@ generate output contract catalog *args:
     node data/ic/generate.mjs --output "$1" --contract "$2" --catalog "$3" --resources 150 --tenants 30 --days 93 --interval-minutes 60 --exam-profile "${@:4}"
 
 [positional-arguments]
-check-data database anchor:
-    node data/ic/coverage.mjs "$1" "$PWD/questions" "$2"
+check-data database anchor *args:
+    node data/ic/coverage.mjs "$1" "$PWD/questions" "$2" "${@:3}"

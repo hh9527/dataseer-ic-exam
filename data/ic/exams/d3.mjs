@@ -53,9 +53,8 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { resources, hq, recent, lastDay, end, sqlTime, alarmFrom, alarmWindow } = sql;
-    const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
-    const today = `k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)}`;
+    const { resources, hq, recent, lastDay, end, calendar, todayWindow, alarmFrom, alarmWindow } = sql;
+    const { todayStart } = calendar;
     const coreId = `(SELECT id FROM ${NET} WHERE name='Core-SW-01')`;
     const vendorUnion = where => fiveVendor.map(t => `SELECT d.id FROM ${t} d WHERE ${where}`).join(' UNION ALL ');
 
@@ -72,8 +71,8 @@ export default {
     w.add(d3(7), `SELECT u.id FROM (${devAvg7}) u WHERE u.a > (SELECT AVG(a) FROM (${devAvg7}) v)`, 3);
     w.add(d3(8), `SELECT u.id FROM (${devAvg7.replace('GROUP BY d.id', `AND ${hq} GROUP BY d.id`)}) u WHERE u.a > (SELECT AVG(a) FROM (${devAvg7.replace('GROUP BY d.id', `AND ${hq} GROUP BY d.id`)}) v)`, 1);
     w.add(d3(9), resources(STO, `d.totalCapacity < (SELECT AVG(totalCapacity) FROM ${STO})`), 3);
-    if (end === todayStart) w.boundary(d3(10), "UTC 零点的当天窗口为空");
-    else w.add(d3(10), `WITH ia AS (SELECT k.resId, k.parentId, AVG(k.ifInBandRate) AS a FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND ${today} GROUP BY k.resId), da AS (SELECT parentId, AVG(a) AS da FROM ia GROUP BY parentId) SELECT ia.resId FROM ia JOIN da ON ia.parentId=da.parentId WHERE ia.a > da.da`, end - todayStart < 3600000 ? 0 : 3);
+    if (end === todayStart) w.boundary(d3(10), "客户端当地今日零点的当天窗口为空");
+    else w.add(d3(10), `WITH ia AS (SELECT k.resId, k.parentId, AVG(k.ifInBandRate) AS a FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND ${todayWindow} GROUP BY k.resId), da AS (SELECT parentId, AVG(a) AS da FROM ia GROUP BY parentId) SELECT ia.resId FROM ia JOIN da ON ia.parentId=da.parentId WHERE ia.a > da.da`, end - todayStart < 3600000 ? 0 : 3);
     w.add(d3(11), `SELECT d.id FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE ${recent(7)} GROUP BY d.id`, 3, '参照系歧义：「超过平均」未指明全网还是本站点平均，须澄清或声明口径');
     w.add(d3(12), `SELECT d.id FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='D3-等值站点') AND ${recent(7)} GROUP BY d.id HAVING AVG(k.cpuUsage)=50`, 3, '全等人群零命中：站点内设备 CPU 全等，高于站点平均命中为零，如实报零不得放宽阈值凑答案');
 
@@ -83,8 +82,8 @@ export default {
     w.add(d3(14), `SELECT u.id FROM (${offlineSite}) u ORDER BY u.c DESC, u.id ASC LIMIT 1 OFFSET 1`);
     const alarmDevCount = six.map(t => `SELECT d.id ${alarmFrom(t)} WHERE a.SEVERITY=1 AND ${alarmWindow}`).join(' UNION ALL ');
     w.add(d3(15), `SELECT u.id FROM (${alarmDevCount}) u GROUP BY u.id ORDER BY COUNT(*) DESC, u.id ASC LIMIT 1 OFFSET 1`);
-    if (end === todayStart) w.boundary(d3(16), "UTC 零点的当天窗口为空");
-    else w.add(d3(16), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND ${today} GROUP BY k.resId ORDER BY MAX(k.ifOutBandRate) DESC, k.resId ASC LIMIT 1 OFFSET 1`, end - todayStart < 3600000 ? 0 : 1);
+    if (end === todayStart) w.boundary(d3(16), "客户端当地今日零点的当天窗口为空");
+    else w.add(d3(16), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND ${todayWindow} GROUP BY k.resId ORDER BY MAX(k.ifOutBandRate) DESC, k.resId ASC LIMIT 1 OFFSET 1`, end - todayStart < 3600000 ? 0 : 1);
     w.add(d3(17), `SELECT d.id FROM ${STO} d ORDER BY d.totalCapacity ASC, d.id ASC LIMIT 1 OFFSET 2`);
     w.add(d3(18), `SELECT d.id FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.name IN ('D3-并列最高-01','D3-并列最高-02') AND d.unifiedStatus='0' AND ${recent(7)} GROUP BY d.id HAVING AVG(k.cpuUsage)=95`, 2, '并列序位语义：最高值并列时「第二」取并列另一台还是次高值须澄清或声明口径');
 
