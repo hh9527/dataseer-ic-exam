@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { NET, SRV, STO, PON, FC, six } from './engine/device-domains.mjs';
 import { checkExamCoverage } from './coverage.mjs';
 import { generateBackground } from './engine/background.mjs';
 import { OwnershipConflictError, OwnershipLedger, ScenarioBuilder } from './engine/scenario-builder.mjs';
@@ -184,7 +185,7 @@ function fastIso(ms) {
   return `${date}T${time}Z`;
 }
 
-const deviceFamilies = ['EntNetworkElementView', 'PhysicalServerView', 'HuaweiStorageDevice', 'EntPonElement', 'FCSwitchDevice'];
+const deviceFamilies = [NET, SRV, STO, PON, FC];
 
 function buildDeviceLookup(rows) {
   const map = new Map();
@@ -248,8 +249,8 @@ function deriveRelationsAndPorts({ model, schemaCtx, rows, tier0Counts, hooks, l
   // 派生以太网口 EnterpriseNetworkLTP（UPS/Printer 在考卷模式下声明 ports=0，不挂载多余以太网口）
   const tier0LtpTemplate = rows.get('EnterpriseNetworkLTP');
   const nextLtp = [];
-  const netRows = rows.get('EntNetworkElementView');
-  const t0NetCount = tier0Counts.get('EntNetworkElementView') ?? netRows.length;
+  const netRows = rows.get(NET);
+  const t0NetCount = tier0Counts.get(NET) ?? netRows.length;
 
   function populatePortFields(portRow, device, portIdx, waveIndex) {
     portRow.refParentNE = device.id;
@@ -323,8 +324,8 @@ function deriveRelationsAndPorts({ model, schemaCtx, rows, tier0Counts, hooks, l
   });
 
   // 存储设备 parentResId 默认同步至 projectId
-  for (const storage of rows.get('HuaweiStorageDevice')) {
-    if (!isPinned('HuaweiStorageDevice', storage, 'parentResId')) {
+  for (const storage of rows.get(STO)) {
+    if (!isPinned(STO, storage, 'parentResId')) {
       storage.parentResId = storage.projectId;
     }
   }
@@ -335,7 +336,7 @@ function deriveRelationsAndPorts({ model, schemaCtx, rows, tier0Counts, hooks, l
     for (let pass = 0; pass < 3; pass++) {
       for (const group of groups.values()) {
         if (!parentColumns.has(group.column)) continue;
-        if (group.table === 'HuaweiStorageDevice') continue;
+        if (group.table === STO) continue;
         const pk = schemaCtx.primaryKey(group.table);
         const targetIndex = new Map();
         for (const target of group.targets) {
@@ -553,9 +554,9 @@ export function generate(options, model = loadModel(options.contract, options.ca
     }
 
     // 根据 availability 收口未显式钉死的网络设备在线状态
-    for (const [index, row] of rows.get('EntNetworkElementView').entries()) {
-      if (hooks.pinnedStatus.has(row.id) || ledger.isPinned('EntNetworkElementView', row.id, 'unifiedStatus')) continue;
-      const identity = { id: row.id ?? `EntNetworkElementView:${index}`, classification: row.classification ?? '' };
+    for (const [index, row] of rows.get(NET).entries()) {
+      if (hooks.pinnedStatus.has(row.id) || ledger.isPinned(NET, row.id, 'unifiedStatus')) continue;
+      const identity = { id: row.id ?? `${NET}:${index}`, classification: row.classification ?? '' };
       row.unifiedStatus = availability.rate(identity, anchorMs - 1, 1) === 0 ? '1' : '0';
     }
   }
@@ -577,23 +578,23 @@ export function generate(options, model = loadModel(options.contract, options.ca
 
   // 构建 KPI 序列与稳定 seriesIndex（保证 Tier-0 与他卷下标零漂移）
   const { tables } = schemaCtx;
-  const pon = rows.get('EntPonElement');
+  const pon = rows.get(PON);
   const kpiSeriesIndex = new Map();
   const ownerTables = {
     NetworkDeviceInterfaceKPI: 'EnterpriseNetworkLTP',
     NetworkDeviceBoardKPI: 'EnterpriseSlot',
-    ServerDeviceKPI: 'PhysicalServerView',
-    StorageDeviceKPI: 'HuaweiStorageDevice',
+    ServerDeviceKPI: SRV,
+    StorageDeviceKPI: STO,
     StorageHardDriveKPI: 'SYS_StorageDisk',
   };
 
   for (const [table, dataset] of tables) {
     if (!dataset.fields.some(field => field.column === 'ts')) continue;
-    const ownerTable = ownerTables[table] ?? (table.startsWith('Pon') ? 'EntPonElement' : 'EntNetworkElementView');
+    const ownerTable = ownerTables[table] ?? (table.startsWith('Pon') ? PON : NET);
     const apSeries = { NetworkAPKPI: 1, NetworkApRadioKPI: 2, NetworkApRadioSsidKPI: 3 }[table];
     const ponPorts = table === 'PonDevicePonPortKPI';
     const owners = apSeries
-      ? rows.get('EntNetworkElementView').filter(row => ['ne.category.fatap', 'AP'].includes(row.classification))
+      ? rows.get(NET).filter(row => ['ne.category.fatap', 'AP'].includes(row.classification))
       : ponPorts
         ? pon.filter(row => row.classification === 'ne.category.olt')
         : rows.get(ownerTable);
@@ -636,7 +637,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
 
     if (table === 'PonDeviceOnuKPI') {
       const onus = pon.filter(entry => entry.classification === 'ne.category.pon.onu');
-      const t0PonCount = tier0Counts.get('EntPonElement') ?? 0;
+      const t0PonCount = tier0Counts.get(PON) ?? 0;
       const list = onus.map((onu, idx) => {
         const rawIdx = ownerTier0Index.get(onu) ?? -1;
         const stableIdx = rawIdx >= 0 && rawIdx < t0PonCount ? idx : (hash32(onu.id) & 0x7fffffff);
@@ -657,9 +658,9 @@ export function generate(options, model = loadModel(options.contract, options.ca
     let tier0Seq = 0;
     const combinedOwners = table === 'StorageDeviceKPI'
       ? [...owners.map((o, i) => ({ owner: o, stableIdx: i < t0OwnerCount ? i : (hash32(o.id) & 0x7fffffff) })),
-        ...rows.get('FCSwitchDevice').map((o, i) => ({
+        ...rows.get(FC).map((o, i) => ({
           owner: o,
-          stableIdx: i < (tier0Counts.get('FCSwitchDevice') ?? 0) ? (t0OwnerCount + i) : (hash32(o.id) & 0x7fffffff),
+          stableIdx: i < (tier0Counts.get(FC) ?? 0) ? (t0OwnerCount + i) : (hash32(o.id) & 0x7fffffff),
         }))]
       : owners.map(o => {
         // Tier-0 成员按行身份判定而非行位置：端口表重建后，Tier-0 的非以太网设备不占端口，
@@ -694,7 +695,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
   const seriesGaps = [];
   if (storageGapHours) {
     rows.get('StorageDeviceKPI').forEach((row, index) => {
-      if (index < (tier0Counts.get('HuaweiStorageDevice') ?? resources) && [2, 11].includes(index)) {
+      if (index < (tier0Counts.get(STO) ?? resources) && [2, 11].includes(index)) {
         seriesGaps.push({
           table: 'StorageDeviceKPI',
           resId: row.resId,
@@ -734,13 +735,13 @@ export function generate(options, model = loadModel(options.contract, options.ca
     const end = Math.min(anchorMs, day + 86400000);
     const weekday = ![0, 6].includes(new Date(day).getUTCDay());
     const volume = resources * alarmsPerResourcePerDay;
-    const count = Math.max(6, Math.round(volume * (weekday ? 1.1 : 0.8)
+    const count = Math.max(six.length, Math.round(volume * (weekday ? 1.1 : 0.8)
       * (1 + 0.18 * Math.sin(dayIndex * 0.8) + (dayIndex % 13 === 4 ? 0.35 : 0))));
     for (let slot = 0; slot < count; slot++) {
       const row = { ...alarmTemplates[slot % alarmTemplates.length] };
-      const index = (Math.floor(slot / 6) + dayIndex * 5) % resources;
+      const index = (Math.floor(slot / six.length) + dayIndex * 5) % resources;
       const eventIndex = alarms.length;
-      const family = ['EntNetworkElementView', 'PhysicalServerView', 'HuaweiStorageDevice', 'EntPonElement', 'FCSwitchDevice', 'EntCollaborationElement'][slot % 6];
+      const family = six[slot % six.length];
       const owner = rows.get(family)[index];
       const { ports, ...profile } = alarmAssets.get(family)[index];
       Object.assign(row, profile);
@@ -761,10 +762,10 @@ export function generate(options, model = loadModel(options.contract, options.ca
       const occur = Math.max(startMs, Math.min((gapEnds.get(owner.id) ?? anchorMs) - duration - 1,
         Math.floor(begin + (slot + 0.2 + alarmRandom() * 0.6) / count * Math.max(1, end - begin - duration))));
       const metricTable = {
-        PhysicalServerView: 'ServerDeviceKPI',
-        HuaweiStorageDevice: 'StorageDeviceKPI',
-        FCSwitchDevice: 'StorageDeviceKPI',
-        EntPonElement: 'PonDeviceKPI',
+        [SRV]: 'ServerDeviceKPI',
+        [STO]: 'StorageDeviceKPI',
+        [FC]: 'StorageDeviceKPI',
+        [PON]: 'PonDeviceKPI',
       }[family] ?? 'NetworkDeviceKPI';
       const load = waves(metricTable, metricTable === 'StorageDeviceKPI' ? 'cpuusage' : 'cpuUsage', index).at(occur).load;
       Object.assign(row, alarmFields(alarmEvent(

@@ -1,4 +1,4 @@
-import { NET, SRV, STO, PON, six, fiveVendor, snTables } from '../engine/device-domains.mjs';
+import { NET, SRV, STO, PON, six, fiveVendor } from '../engine/device-domains.mjs';
 const day = 86400000;
 const d3 = n => `D3-${String(n).padStart(3, '0')}`;
 
@@ -53,7 +53,7 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { resources, hq, recent, lastDay, end, day: dayMs, sqlTime } = sql;
+    const { resources, hq, recent, lastDay, end, sqlTime, alarmFrom, alarmWindow } = sql;
     const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
     const today = `k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)}`;
     const coreId = `(SELECT id FROM ${NET} WHERE name='Core-SW-01')`;
@@ -81,7 +81,7 @@ export default {
     w.add(d3(13), `SELECT u.id FROM (${devAvg7}) u ORDER BY u.a DESC, u.id ASC LIMIT 1 OFFSET 1`);
     const offlineSite = `SELECT u.projectId AS id, COUNT(*) AS c FROM (${six.map(t => `SELECT d.projectId FROM ${t} d WHERE d.unifiedStatus IN ('1','3')`).join(' UNION ALL ')}) u GROUP BY u.projectId`;
     w.add(d3(14), `SELECT u.id FROM (${offlineSite}) u ORDER BY u.c DESC, u.id ASC LIMIT 1 OFFSET 1`);
-    const alarmDevCount = six.map(t => `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${t} d ON (a.MEDN=d.id${snTables.includes(t) ? ' OR a.MEDN=d.sn' : ''}) WHERE a.SEVERITY=1 AND a.OCCURUTC >= ${end - dayMs} AND a.OCCURUTC < ${end}`).join(' UNION ALL ');
+    const alarmDevCount = six.map(t => `SELECT d.id ${alarmFrom(t)} WHERE a.SEVERITY=1 AND ${alarmWindow}`).join(' UNION ALL ');
     w.add(d3(15), `SELECT u.id FROM (${alarmDevCount}) u GROUP BY u.id ORDER BY COUNT(*) DESC, u.id ASC LIMIT 1 OFFSET 1`);
     if (end === todayStart) w.boundary(d3(16), "UTC 零点的当天窗口为空");
     else w.add(d3(16), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND ${today} GROUP BY k.resId ORDER BY MAX(k.ifOutBandRate) DESC, k.resId ASC LIMIT 1 OFFSET 1`, end - todayStart < 3600000 ? 0 : 1);

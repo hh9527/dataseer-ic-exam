@@ -1,4 +1,4 @@
-import { NET, SRV, STO, six, snTables } from '../engine/device-domains.mjs';
+import { NET, SRV, STO, six } from '../engine/device-domains.mjs';
 const day = 86400000;
 const hour = 3600000;
 const d4 = n => `D4-${String(n).padStart(3, '0')}`;
@@ -101,12 +101,12 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { hq, company, flash, window, recent, lastDay, alarmWindow, end, day: dayMs, sqlTime } = sql;
+    const { hq, company, flash, window, recent, lastDay, alarmFrom, alarmWindow, end, day: dayMs, sqlTime } = sql;
     const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
     const yesterdayStart = todayStart - dayMs;
     const today = `k.ts >= ${sqlTime(todayStart)} AND k.ts < ${sqlTime(end)}`;
     const devUnion = where => six.map(t =>
-      `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${t} d ON (a.MEDN=d.id${snTables.includes(t) ? ' OR a.MEDN=d.sn' : ''}) WHERE ${where}`
+      `SELECT d.id ${alarmFrom(t)} WHERE ${where}`
     ).join(' UNION ALL ');
     // 在线率日粒度对齐：按 utc_day 分桶，每桶一个日值（桶内小时采样聚合），跨桶再按题意聚合。
     const onlineBuckets = (where, time, perDevice = false) =>

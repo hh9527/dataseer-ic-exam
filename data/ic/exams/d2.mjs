@@ -1,4 +1,4 @@
-import { NET, SRV, STO, PON, six, snTables } from '../engine/device-domains.mjs';
+import { NET, SRV, STO, PON, six } from '../engine/device-domains.mjs';
 const day = 86400000;
 const d2 = n => `D2-${String(n).padStart(3, '0')}`;
 
@@ -70,7 +70,7 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { resources, metric, alarm, hq, sw, lastDay, recent, window, end, day: dayMs, sqlTime } = sql;
+    const { resources, metric, alarmFrom, alarm, hq, sw, lastDay, recent, window, end, day: dayMs, sqlTime } = sql;
     const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
     // 语料固定日期重锚定为相对锚点的「昨天」，保障任意生成窗口覆盖
     const yesterdayStart = todayStart - dayMs;
@@ -78,7 +78,7 @@ export default {
     const yesterdayAfternoon = yesterdayStart + 14.5 * 3600000;
     const coreId = `(SELECT id FROM ${NET} WHERE name='Core-SW-01')`;
     const alarmDevUnion = where => six.map(t =>
-      `SELECT d.projectId FROM T_CURRENT_ALARM a JOIN ${t} d ON (a.MEDN=d.id${snTables.includes(t) ? ' OR a.MEDN=d.sn' : ''}) WHERE ${where}`
+      `SELECT d.projectId ${alarmFrom(t)} WHERE ${where}`
     ).join(' UNION ALL ');
 
     // A 条件下钻（001–008）

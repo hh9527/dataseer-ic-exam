@@ -1,4 +1,5 @@
-import { NET, snTables } from './device-domains.mjs';
+import { alarmFamilies } from '../icloud-alarm-profiles.mjs';
+import { NET, alarmMednColumns } from './device-domains.mjs';
 
 /** 共享见证 SQL 构造助手与考卷通用场景常量。 */
 export function createSqlHelpers(anchor) {
@@ -22,8 +23,12 @@ export function createSqlHelpers(anchor) {
   const resources = (table, where = '1') => `SELECT d.* FROM ${table} d WHERE ${where}`;
   const metric = (table, owner, where = '1', time = lastDay) =>
     `SELECT DISTINCT d.id FROM ${table} k JOIN ${owner} d ON k.resId=d.id WHERE ${where} AND ${time}`;
+  const alarmFrom = owner => {
+    const medn = alarmMednColumns[owner].map(column => `a.MEDN=d.${column}`).join(' OR ');
+    return `FROM T_CURRENT_ALARM a JOIN ${owner} d ON a.MECATEGORY='${alarmFamilies[owner]}' AND (${medn})`;
+  };
   const alarm = (owner, where = '1', time = '1') =>
-    `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${owner} d ON (a.MEDN=d.id ${snTables.includes(owner) ? 'OR a.MEDN=d.sn' : ''}) WHERE ${where} AND ${time}`;
+    `SELECT a.CSN ${alarmFrom(owner)} WHERE ${where} AND ${time}`;
   const component = (table, owner, key, where = '1') =>
     `SELECT c.* FROM ${table} c JOIN ${owner} d ON c.parentResId=d.${key} WHERE ${where}`;
   const ports = (where = '1', time = lastDay) =>
@@ -48,6 +53,7 @@ export function createSqlHelpers(anchor) {
     alarmWindow,
     resources,
     metric,
+    alarmFrom,
     alarm,
     component,
     ports,

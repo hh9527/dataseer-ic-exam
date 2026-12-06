@@ -131,6 +131,15 @@ export function findDeviceDomainLiteralDrift(source, filePath) {
         if (index < source.length) advance(2);
         continue;
       }
+      if (/[A-Za-z_$]/.test(source[index])) {
+        const start = index;
+        while (isIdentChar(source[index])) advance(1);
+        const name = source.slice(start, index);
+        if (symbolByLiteral.has(name) && /^\s*:/.test(source.slice(index))) {
+          pushSpans(name, start, null, { soleStatic: true });
+        }
+        continue;
+      }
       const quote = source[index];
       if (quote === "'" || quote === '"') {
         const stringStart = index;
@@ -230,10 +239,25 @@ export function scanDeviceDomainModules(repoRoot) {
   const files = readdirSync(examsDir)
     .filter(name => name.endsWith('.mjs'))
     .map(name => join(examsDir, name));
-  files.push(join(repoRoot, 'data/ic/engine/sql-helpers.mjs'));
+  for (const name of [
+    'engine/sql-helpers', 'engine/schema', 'engine/background', 'engine/scenario-builder',
+    'generate', 'validate', 'icloud-category-profiles', 'icloud-alarm-profiles',
+  ]) {
+    files.push(join(repoRoot, 'data/ic', name + '.mjs'));
+  }
   const hits = [];
   for (const file of files.sort()) {
-    hits.push(...findDeviceDomainLiteralDrift(readFileSync(file, 'utf8'), relative(repoRoot, file)));
+    const path = relative(repoRoot, file);
+    const source = readFileSync(file, 'utf8');
+    for (const hit of findDeviceDomainLiteralDrift(source, path)) {
+      // These values are emitted as MECATEGORY and subClassName in generated records.
+      const prefix = source.slice(0, hit.enclosing?.start ?? hit.start);
+      if (hit.exactContent && hit.enclosing) {
+        if (path === 'data/ic/icloud-alarm-profiles.mjs' && /\[(STO|PON|FC)\]:\s*$/.test(prefix)) continue;
+        if (path === 'data/ic/engine/background.mjs' && /row\.subClassName\s*=\s*fc\s*\?\s*$/.test(prefix)) continue;
+      }
+      hits.push(hit);
+    }
   }
   return hits;
 }

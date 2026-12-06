@@ -82,7 +82,12 @@ const joined = snTables.includes(network) ? 'OR a.MEDN=d.sn' : '';
   assert.deepEqual(findDeviceDomainLiteralDrift(source, 'data/ic/exams/example.mjs'), []);
 });
 
-test('exam modules and sql-helpers do not hardcode device domain table names', () => {
+test('guard detects device table names used as bare object keys', () => {
+  const hits = findDeviceDomainLiteralDrift("const names = { EntNetworkElementView: '园区交换机' };", 'engine/schema.mjs');
+  assert.deepEqual(hits.map(hit => hit.symbol), ['NET']);
+});
+
+test('exam, generation and validation modules import device domain table names', () => {
   const hits = scanDeviceDomainModules(repoRoot);
   assert.deepEqual(hits.map(hit => hit.message), []);
 });
