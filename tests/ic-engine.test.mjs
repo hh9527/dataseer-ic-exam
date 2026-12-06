@@ -8,6 +8,7 @@ import { checkExamCoverage, ExamCoverageError } from '../data/ic/coverage.mjs';
 import { OwnershipConflictError, OwnershipLedger, ScenarioBuilder } from '../data/ic/engine/scenario-builder.mjs';
 import { keyedRandom } from '../data/ic/engine/schema.mjs';
 import { resolveVolumes, validateRegistry } from '../data/ic/exams/registry.mjs';
+import { mutationTargetTables } from './support/exam-checks.mjs';
 
 function makeMockSchemaCtx() {
   return {
@@ -190,5 +191,107 @@ test('coverage.mjs enforces three-way inventory guard, prefix isolation and stru
   } finally {
     db.close();
     rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('coverage.mjs tables option runs only witnesses referencing the mutated tables', () => {
+  const tmpDir = makeTempDir('ic-cov-tables-');
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('CREATE TABLE items (id TEXT PRIMARY KEY)');
+    db.exec("INSERT INTO items VALUES ('a')");
+    db.exec('CREATE TABLE items_backup (id TEXT PRIMARY KEY)');
+    db.exec("INSERT INTO items_backup VALUES ('b')");
+    db.exec('CREATE TABLE other (id TEXT PRIMARY KEY)');
+
+    mkdirSync(join(tmpDir, 'V1'), { recursive: true });
+    writeFileSync(join(tmpDir, 'V1', 'V1-001.md'), '## 任务\n检查项 1\n');
+
+    const v1 = {
+      id: 'V1',
+      questionCount: 1,
+      registerWitnesses(w) {
+        w.add('V1-001', 'SELECT id FROM ITEMS');          // check 0: 大小写不敏感命中 items
+        w.extra('V1-001', 'SELECT id FROM items_backup'); // check 1: 词边界不把 items_backup 当 items
+        w.extra('V1-001', 'SELECT id FROM other', 5);     // check 2: 不命中；other 为空，全量检查本会失败
+      },
+    };
+
+    const pruned = checkExamCoverage(db, tmpDir, { anchor: '2026-11-25T00:00:00Z', registry: [v1], tables: ['items'] });
+    assert.equal(pruned.passed, true);
+    const checks = pruned.results[0].checks;
+    assert.equal(checks.length, 3);
+    assert.equal(checks[0].rows, 1);
+    assert.equal(checks[0].passed, true);
+    assert.ok(!('skipped' in checks[0]));
+    assert.equal(checks[1].skipped, true);
+    assert.ok(!('rows' in checks[1]) && !('passed' in checks[1]));
+    assert.equal(checks[2].skipped, true);
+
+    // 不传 tables 时行为与全量检查一致：check 2 因 other 为空且 minimum=5 失败
+    assert.throws(
+      () => checkExamCoverage(db, tmpDir, { anchor: '2026-11-25T00:00:00Z', registry: [v1] }),
+      err => err instanceof ExamCoverageError
+        && err.failures.length === 1
+        && err.failures[0].id === 'V1-001'
+        && err.failures[0].checkIndex === 2
+        && err.failures[0].rows === 0
+        && err.failures[0].minimum === 5,
+    );
+
+    // 空表集合视同未裁剪：零表名不构成跳过依据
+    assert.throws(
+      () => checkExamCoverage(db, tmpDir, { anchor: '2026-11-25T00:00:00Z', registry: [v1], tables: [] }),
+      err => err instanceof ExamCoverageError && err.failures.some(f => f.checkIndex === 2),
+    );
+  } finally {
+    db.close();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('mutationTargetTables parses write targets and bails out conservatively', () => {
+  const setOf = sql => [...mutationTargetTables(sql)];
+
+  // 各语句形态
+  assert.deepEqual(setOf("UPDATE EntNetworkElementView SET sn='x' WHERE sn='y'"), ['EntNetworkElementView']);
+  assert.deepEqual(setOf('DELETE FROM ServerDeviceKPI WHERE ts < 1'), ['ServerDeviceKPI']);
+  assert.deepEqual(setOf('INSERT INTO V_SITE (SITE_ID, NAME) VALUES (1, 2)'), ['V_SITE']);
+  assert.deepEqual(setOf('INSERT OR REPLACE INTO V_SITE VALUES (1, 2)'), ['V_SITE']);
+  assert.deepEqual(setOf('INSERT OR IGNORE INTO V_SITE VALUES (1, 2)'), ['V_SITE']);
+  assert.deepEqual(setOf('REPLACE INTO V_SITE VALUES (1, 2)'), ['V_SITE']);
+  assert.deepEqual(setOf('UPDATE OR FAIL T_CURRENT_ALARM SET CLEARED=0'), ['T_CURRENT_ALARM']);
+  assert.deepEqual(setOf('UPDATE or abort EntNetworkElementView SET sn=1'), ['EntNetworkElementView']);
+
+  // 引号表名、引号转义与 schema 限定名
+  assert.deepEqual(setOf('UPDATE "My Table" SET x=1'), ['My Table']);
+  assert.deepEqual(setOf('UPDATE "We""ird" SET x=1'), ['We"ird']);
+  assert.deepEqual(setOf('DELETE FROM [T 2]'), ['T 2']);
+  assert.deepEqual(setOf('DELETE FROM `tick``quote`'), ['tick`quote']);
+  assert.deepEqual(setOf('DELETE FROM main.T_CURRENT_ALARM'), ['T_CURRENT_ALARM']);
+
+  // 多语句、字符串与注释中的内容不参与解析、结尾分号
+  assert.deepEqual(
+    setOf("UPDATE HuaweiStorageDevice SET a=1; UPDATE EntPonElement SET b=2 WHERE c='DELETE FROM T_CURRENT_ALARM' -- DELETE FROM V_SITE\n"),
+    ['HuaweiStorageDevice', 'EntPonElement'],
+  );
+  assert.deepEqual(setOf('UPDATE T_CURRENT_ALARM SET a=1;'), ['T_CURRENT_ALARM']);
+
+  // 应当返回空集合：未识别写操作、形态没把握
+  for (const sql of [
+    '',
+    '   ',
+    'CREATE TABLE t (x)',
+    'DROP TABLE T_CURRENT_ALARM',
+    'ALTER TABLE T_CURRENT_ALARM ADD COLUMN c',
+    'PRAGMA journal_mode=DELETE',
+    "ATTACH DATABASE 'x.sqlite' AS x",
+    'SELECT id FROM T_CURRENT_ALARM',
+    'BEGIN; UPDATE T_CURRENT_ALARM SET a=1; COMMIT',
+    'TRUNCATE TABLE T_CURRENT_ALARM',
+    'UPDATE /* 未闭合注释',
+    "UPDATE T_CURRENT_ALARM SET a='未闭合",
+  ]) {
+    assert.equal(mutationTargetTables(sql).size, 0, `expected empty target set for: ${sql}`);
   }
 });

@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import { after, test } from 'node:test';
 import { generate, loadModel, validate } from '../data/ic/generate.mjs';
 import { hasValidationFailures } from '../data/ic/validate.mjs';
 import { assertCounterexamples, assertExamReport } from './support/exam-checks.mjs';
@@ -14,16 +14,30 @@ const model = loadModel();
 const base = {
   seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60,
   anchor: '2026-11-25T02:44:00Z', examProfile: true, examQuestions: questionsDir,
+  integrity: 'quick',
 };
+const midnight = { seed: 20260926, anchor: '2026-11-25T00:00:00Z' };
 
-function fixture(t, name, overrides = {}) {
+// 跨用例复用的夹具按参数只生成一次，进程结束时释放
+const sharedFixtures = new Map();
+after(() => {
+  for (const shared of sharedFixtures.values()) rmSync(shared.output, { recursive: true, force: true });
+  sharedFixtures.clear();
+});
+
+function fixture(t, name, overrides = {}, { reuse = false } = {}) {
+  const key = reuse ? JSON.stringify(overrides) : null;
+  const shared = reuse ? sharedFixtures.get(key) : undefined;
+  if (shared) return shared.sample;
   const output = makeTempDir('ic-matrix-' + name + '-');
-  t.after(() => rmSync(output, { recursive: true, force: true }));
+  if (!reuse) t.after(() => rmSync(output, { recursive: true, force: true }));
   const directory = join(output, 'data');
   const manifest = generate({ ...base, ...overrides, output: directory }, model);
   assert.equal(hasValidationFailures(manifest.checks), false, name + ': manifest validation');
   const volumes = assertExamReport(manifest.examCoverage, overrides.volumes);
-  return { path: join(directory, manifest.database.file), manifest, volumes };
+  const sample = { path: join(directory, manifest.database.file), manifest, volumes };
+  if (reuse) sharedFixtures.set(key, { output, sample });
+  return sample;
 }
 
 function assertConsistencyGuards(db, manifest) {
@@ -43,6 +57,7 @@ function assertConsistencyGuards(db, manifest) {
       anchor: manifest.window.endExclusive,
       start: manifest.window.start,
       examProfile: true,
+      integrity: 'quick',
       anomalies: [{ code: 'tenant-site-mismatch', table: 'EntNetworkElementView', rowKey: 'EntNetworkElementView-C7-conflict-01' }],
     });
     assert.ok(checks.invalidLinkRedundancy.includes(link.id), 'Link endpoint name');
@@ -70,52 +85,38 @@ test('十月全卷基准库的跨表守卫和逐题反例', t => {
   }
 });
 
-for (const [name, seed, anchor] of [
-  ['UTC 零点', 20260926, '2026-11-25T00:00:00Z'],
-  ['UTC 零点后', 20261111, '2026-11-25T00:30:00Z'],
+for (const [name, sample, reuse] of [
+  ['UTC 零点', midnight, true],
+  ['UTC 零点后', { seed: 20261111, anchor: '2026-11-25T00:30:00Z' }, false],
 ]) {
-  test(`全卷参数覆盖 · ${name}`, t => fixture(t, String(seed), { seed, anchor }));
+  test(`全卷参数覆盖 · ${name}`, t => fixture(t, String(sample.seed), sample, { reuse }));
 }
 
 test('C6 重放与跨卷零扰动', async t => {
-  const baselineVolumes = ['C6'];
-  const addedVolumes = ['C8', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'];
-  const baseline = fixture(t, 'c6', { volumes: baselineVolumes });
+  const subset = { ...midnight, volumes: ['C6'] };
+  const baseline = fixture(t, 'c6', subset);
   await t.test('相同输入的 SQLite 文件摘要一致', t => {
-    const replay = fixture(t, 'replay', { volumes: baselineVolumes });
+    const replay = fixture(t, 'replay', subset);
     assert.equal(replay.manifest.database.sha256, baseline.manifest.database.sha256);
   });
-  const expanded = fixture(t, 'expanded', { volumes: [...baselineVolumes, ...addedVolumes] });
-  const dbA = new DatabaseSync(baseline.path, { readOnly: true });
-  const dbB = new DatabaseSync(expanded.path, { readOnly: true });
+  // 全卷零点参数样本与 C6 子集库同种子同锚点，直接充当对照库
+  const full = fixture(t, 'full-midnight', midnight, { reuse: true });
+  const db = new DatabaseSync(baseline.path, { readOnly: true });
   try {
-    const sharedDevices = [
-      ['NetworkDeviceKPI', "SELECT id FROM EntNetworkElementView WHERE name IN ('Core-SW-01','Acc-SW-01') OR id='EntNetworkElementView-0001'"],
-      ['ServerDeviceKPI', "SELECT id FROM PhysicalServerView WHERE name='江州计算-01' OR id='PhysicalServerView-0001'"],
-      ['StorageDeviceKPI', "SELECT id FROM HuaweiStorageDevice WHERE name='存储阵列-01' UNION ALL SELECT id FROM FCSwitchDevice WHERE id='FCSwitchDevice-0001'"],
-      ['PonDeviceKPI', "SELECT id FROM EntPonElement WHERE name='光接入设备-01'"],
-      ['DeviceOnlineKPI', "SELECT id FROM EntNetworkElementView WHERE name IN ('Core-SW-01','Acc-SW-01')"],
-    ];
-    for (const [kpiTable, idSql] of sharedDevices) {
-      const ids = dbA.prepare(idSql).all().map(r => r.id);
-      assert(ids.length > 0, `Missing shared ids for ${kpiTable}`);
-      for (const id of ids) {
-        const rowsA = dbA.prepare(`SELECT * FROM ${kpiTable} WHERE resId=? ORDER BY ts`).all(id);
-        const rowsB = dbB.prepare(`SELECT * FROM ${kpiTable} WHERE resId=? ORDER BY ts`).all(id);
-        assert.ok(rowsA.length, `Missing baseline ${kpiTable} samples for ${id}`);
-        assert.deepEqual(rowsA, rowsB, `${kpiTable} for ${id} drifted when adding ${addedVolumes.join(',')}`);
-      }
+    db.exec(`ATTACH DATABASE '${full.path.replaceAll("'", "''")}' AS full`);
+    // 启用其他卷不改变 C6 子集库的任何一行 KPI
+    for (const { table } of model.datasets.filter(dataset => dataset.fields.some(field => field.column === 'ts'))) {
+      const drifted = db.prepare(`SELECT count(*) n FROM (SELECT * FROM main.${table} EXCEPT SELECT * FROM full.${table})`).get().n;
+      assert.equal(drifted, 0, `${table}: rows of the C6-only build are missing or changed in the full build`);
     }
-
+    // 告警的身份、时间与状态逐行比对：CSN 随告警总数后移，反规范化的设备属性列（如 PRODUCTNAME）
+    // 随新增设备的默认属性走，两者都不参与比对
     const columns = 'OCCURUTC, MEDN, MENAME, ALARMNAME, SEVERITY, ACKED, CLEARED, CLEARUTC, CLEARTIME';
-    const alarms = `SELECT ${columns} FROM T_CURRENT_ALARM`;
-    const order = `ORDER BY ${columns}`;
-    const filter = addedVolumes.map(() => 'MENAME NOT GLOB ?').join(' AND ');
-    const expected = dbA.prepare(`${alarms} ${order}`).all();
-    assert.ok(expected.length, 'Baseline must contain alarms');
-    assert.deepEqual(dbB.prepare(`${alarms} WHERE MENAME IS NULL OR (${filter}) ${order}`).all(...addedVolumes.map(id => id + '-*')), expected);
+    const alarms = `SELECT ${columns} FROM`;
+    assert.ok(db.prepare('SELECT count(*) n FROM main.T_CURRENT_ALARM').get().n > 0, 'Baseline must contain alarms');
+    assert.equal(db.prepare(`SELECT count(*) n FROM (${alarms} main.T_CURRENT_ALARM EXCEPT ${alarms} full.T_CURRENT_ALARM)`).get().n, 0,
+      'Alarms of the C6-only build are missing or changed in the full build');
   } finally {
-    dbB.close();
-    dbA.close();
+    db.close();
   }
 });

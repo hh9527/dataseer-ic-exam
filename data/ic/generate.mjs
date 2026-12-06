@@ -57,51 +57,131 @@ const profiles = {
 const defaultWaves = createKpiWaves(20261031);
 const defaultAvailability = createAvailability(20261031);
 
-export function metricValue(table, column, index, sample, interval, random, samples = 1, startMs = 0, waves = defaultWaves, online = null, sampleTime = startMs + sample * interval) {
-  const elapsed = sample * interval;
-  // A synthetic UTC+08 business clock: peaks around afternoon, quiet nights,
-  // lower weekends and occasional resource-specific incidents.
-  const clock = new Date(startMs + elapsed + 8 * 3600000);
-  const hour = clock.getUTCHours() + clock.getUTCMinutes() / 60;
-  const shape = waves(table, column, index);
-  const { daily, load: dayLoad, jitter } = shape.at(startMs + elapsed);
-  const weekday = ![0, 6].includes(clock.getUTCDay());
-  const incident = (Math.floor(elapsed / 86400000) + index) % 11 === 3
-    ? Math.exp(-Math.pow((hour - 15) / 1.2, 2)) : 0;
-  const progress = sample / Math.max(1, samples - 1);
-  const trend = progress * [18, -12, 2][index % 3] * shape.trend;
+// 指标分支只随 (table, column) 变化：建列级求值计划一次，正则链的判定顺序
+// 与旧 metricValue 的 if 链逐项一致，热路径按 kind 直接分发。
+const columnPlans = new Map();
+const noisyKinds = new Set(['profile', 'temperature', 'loss', 'ping', 'speed', 'utilization']);
+function columnPlan(table, column) {
+  const key = `${table}\0${column}`;
+  let plan = columnPlans.get(key);
+  if (plan) return plan;
+  const kind = /effcnt$/i.test(column) ? 'effcnt'
+    : profiles[table]?.[column] ? 'profile'
+    : /onlineRate/i.test(column) ? 'onlineRate'
+    : /optics.*power/i.test(column) ? 'optics'
+    : /rssi/i.test(column) ? 'rssi'
+    : /noise/i.test(column) ? 'noise'
+    : /temperature/i.test(column) ? 'temperature'
+    : /loss|retry.*rate|PortPER/i.test(column) ? 'loss'
+    : /errors?|BipError/i.test(column) ? 'errors'
+    : /jitter/i.test(column) ? 'jitter'
+    : /PingRespTime/i.test(column) ? 'ping'
+    : /delay/i.test(column) ? 'delay'
+    : /^(portCount|adminStatusCount)$/i.test(column) ? 'portTotal'
+    : /^(portUsedCount|operStatusCount)$/i.test(column) ? 'portUsed'
+    : /count|Terminals/i.test(column) ? 'count'
+    : /speed|traffic|octets|bytes|Ethport.*Rate/i.test(column) ? 'speed'
+    : /power/i.test(column) ? 'power'
+    : 'utilization';
+  plan = {
+    column, kind, noise: noisyKinds.has(kind), profiles: profiles[table]?.[column],
+    rawProfile: /power|iosize/i.test(column), tx: /tx/i.test(column),
+    scale: /bytes|octets(?!speed)/i.test(column) ? 100000000 : 100000,
+  };
+  columnPlans.set(key, plan);
+  return plan;
+}
+
+// 单元格求值：各分支表达式与旧 metricValue 逐字一致。噪声只在分支用到时才计算——
+// keyedRandom 是纯函数（输出完全由键决定），每格按需调用一次与旧的
+// 「非 effcnt 列恰好消费一次 random」在取值上等价；ctx.noise 预置时直接使用
+// （metricValue 对外契约仍消费调用方传入的 random）。
+function cellValue(plan, shape, ctx) {
+  if (plan.kind === 'effcnt') return 1;
+  const { index, sample, interval, startMs, time, weekday, incident, progress, seed, table, resId, online } = ctx;
+  const { daily, load: dayLoad, jitter } = shape.at(startMs + sample * interval);
   const load = dayLoad * (weekday ? 1 : 0.76);
   const variation = jitter * 8;
-  const profile = profiles[table]?.[column]?.[index % 3];
-  if (/effcnt$/i.test(column)) return 1;
-  const noise = (random() - 0.5) * 1.2;
-  if (profile) {
-    const number = Math.max(0, profile[0] * shape.baseline + profile[1] * daily + trend * 0.25
-      + (index % 7 - 3) * 0.5 + variation + noise + incident * profile[1]);
-    return /power|iosize/i.test(column) ? number : utilization(number);
+  const noise = ctx.noise ?? (plan.noise ? (keyedRandom(seed, table, resId, time, plan.column) - 0.5) * 1.2 : 0);
+  switch (plan.kind) {
+    case 'profile': {
+      const profile = plan.profiles[index % 3];
+      const trend = progress * [18, -12, 2][index % 3] * shape.trend;
+      const number = Math.max(0, profile[0] * shape.baseline + profile[1] * daily + trend * 0.25
+        + (index % 7 - 3) * 0.5 + variation + noise + incident * profile[1]);
+      return plan.rawProfile ? number : utilization(number);
+    }
+    case 'onlineRate':
+      return (online ?? ((time, span) => defaultAvailability.rate({ id: `${table}:${index}` }, time, span)))(time, interval);
+    case 'optics': return (plan.tx ? -4 : -20) + daily * 1.5 - incident * 3;
+    case 'rssi': return -65 + daily * 7 - incident * 8;
+    case 'noise': return -96 + daily * 3 + incident * 7;
+    case 'temperature': return 33 + load * 25 + (index % 5) + incident * 20 + noise;
+    case 'loss': return Math.max(0, 0.08 + load * 0.15 + incident * 3 + noise * 0.03);
+    case 'errors': return Math.round(load * 2 + incident * (20 + (index % 5)));
+    case 'jitter': return 0.3 + load * 2 + incident * 12;
+    case 'ping': return Math.max(1, [24, 55, 82][index % 3] * shape.baseline + daily * 8 + variation + incident * 45 + noise);
+    case 'delay': return 2 + load * 12 + incident * 80;
+    case 'portTotal': return table === 'NetworkDeviceKPI' ? 4 : 48;
+    case 'portUsed': return Math.round((table === 'NetworkDeviceKPI' ? 4 : 48) * load);
+    case 'count': return Math.round(8 + (20 + (index % 8) * 8) * load + incident * 10);
+    case 'speed': return Math.max(0, plan.scale * (1 + (index % 6) * 0.35) * (load + incident * 0.25 + noise * 0.005));
+    case 'power': return 150 + index * 10 + daily * 20;
+    default: {
+      const trend = progress * [18, -12, 2][index % 3] * shape.trend;
+      return utilization([68, 45, 18][index % 3] * shape.baseline + daily * 9 + trend
+        + (index % 7 - 3) * 0.8 + variation + noise + incident * 18);
+    }
   }
-  if (/onlineRate/i.test(column)) {
-    return (online ?? ((time, span) => defaultAvailability.rate({ id: `${table}:${index}` }, time, span)))(sampleTime, interval);
+}
+
+// 每个采样计算一次的业务时钟量（hour/weekday/incident/progress），写入 ctx 供各列共用
+function sampleEnvelope(ctx) {
+  const elapsed = ctx.sample * ctx.interval;
+  // A synthetic UTC+08 business clock: peaks around afternoon, quiet nights,
+  // lower weekends and occasional resource-specific incidents.
+  const clock = new Date(ctx.startMs + elapsed + 8 * 3600000);
+  const hour = clock.getUTCHours() + clock.getUTCMinutes() / 60;
+  ctx.hour = hour;
+  ctx.weekday = ![0, 6].includes(clock.getUTCDay());
+  ctx.incident = (Math.floor(elapsed / 86400000) + ctx.index) % 11 === 3
+    ? Math.exp(-Math.pow((hour - 15) / 1.2, 2)) : 0;
+  ctx.progress = ctx.sample / Math.max(1, ctx.samples - 1);
+}
+
+export function metricValue(table, column, index, sample, interval, random, samples = 1, startMs = 0, waves = defaultWaves, online = null, sampleTime = startMs + sample * interval) {
+  const plan = columnPlan(table, column);
+  // 对外旧契约：非 effcnt 列恰好消费一次 random()，即使分支不用噪声
+  // （调用方可能传入有状态 RNG，推进状态的次数保持不变）。
+  const ctx = {
+    index, sample, samples, interval, startMs, time: sampleTime,
+    weekday: true, incident: 0, progress: 0, seed: 0, table, resId: '', online,
+    noise: plan.kind === 'effcnt' ? 0 : (random() - 0.5) * 1.2,
+  };
+  sampleEnvelope(ctx);
+  return cellValue(plan, waves(table, column, index), ctx);
+}
+
+// 仅限 KPI 展开主循环使用的时间戳格式化，输出与 Date#toISOString 一致：
+// 日期段按 UTC 日由 Date 换算并缓存，时间段按日内毫秒缓存拼接。
+// 缓存上界很小：天数 + 24 × 采样抖动取值数（约千级），键含绝对时刻，跨 generate 调用可复用。
+const isoDayCache = new Map();
+const isoTimeCache = new Map();
+const pad = (value, width) => String(value).padStart(width, '0');
+function fastIso(ms) {
+  const day = Math.floor(ms / 86400000);
+  const remainder = ms - day * 86400000;
+  let date = isoDayCache.get(day);
+  if (date === undefined) {
+    date = new Date(ms).toISOString().slice(0, 10);
+    isoDayCache.set(day, date);
   }
-  if (/optics.*power/i.test(column)) return (/tx/i.test(column) ? -4 : -20) + daily * 1.5 - incident * 3;
-  if (/rssi/i.test(column)) return -65 + daily * 7 - incident * 8;
-  if (/noise/i.test(column)) return -96 + daily * 3 + incident * 7;
-  if (/temperature/i.test(column)) return 33 + load * 25 + (index % 5) + incident * 20 + noise;
-  if (/loss|retry.*rate|PortPER/i.test(column)) return Math.max(0, 0.08 + load * 0.15 + incident * 3 + noise * 0.03);
-  if (/errors?|BipError/i.test(column)) return Math.round(load * 2 + incident * (20 + (index % 5)));
-  if (/jitter/i.test(column)) return 0.3 + load * 2 + incident * 12;
-  if (/PingRespTime/i.test(column)) return Math.max(1, [24, 55, 82][index % 3] * shape.baseline + daily * 8 + variation + incident * 45 + noise);
-  if (/delay/i.test(column)) return 2 + load * 12 + incident * 80;
-  if (/^(portCount|adminStatusCount)$/i.test(column)) return table === 'NetworkDeviceKPI' ? 4 : 48;
-  if (/^(portUsedCount|operStatusCount)$/i.test(column)) return Math.round((table === 'NetworkDeviceKPI' ? 4 : 48) * load);
-  if (/count|Terminals/i.test(column)) return Math.round(8 + (20 + (index % 8) * 8) * load + incident * 10);
-  if (/speed|traffic|octets|bytes|Ethport.*Rate/i.test(column)) {
-    const scale = /bytes|octets(?!speed)/i.test(column) ? 100000000 : 100000;
-    return Math.max(0, scale * (1 + (index % 6) * 0.35) * (load + incident * 0.25 + noise * 0.005));
+  let time = isoTimeCache.get(remainder);
+  if (time === undefined) {
+    time = `${pad(Math.floor(remainder / 3600000), 2)}:${pad(Math.floor(remainder / 60000) % 60, 2)}:${pad(Math.floor(remainder / 1000) % 60, 2)}.${pad(remainder % 1000, 3)}`;
+    isoTimeCache.set(remainder, time);
   }
-  if (/power/i.test(column)) return 150 + index * 10 + daily * 20;
-  return utilization([68, 45, 18][index % 3] * shape.baseline + daily * 9 + trend
-    + (index % 7 - 3) * 0.8 + variation + noise + incident * 18);
+  return `${date}T${time}Z`;
 }
 
 const deviceFamilies = ['EntNetworkElementView', 'PhysicalServerView', 'HuaweiStorageDevice', 'EntPonElement', 'FCSwitchDevice'];
@@ -398,6 +478,8 @@ export function generate(options, model = loadModel(options.contract, options.ca
   const availability = createAvailability(seed);
   const bg = generateBackground(schemaCtx, { seed, resources, anchorMs, availability });
   const { rows, tier0Counts, namedSites, namedSiteRefs } = bg;
+  // 在共享基座与各卷追加行之前冻结 Tier-0 行集合，供 KPI 序列下标按行身份识别 Tier-0
+  const tier0Rows = new Map([...rows].map(([table, list]) => [table, new Set(list)]));
 
   const ledger = options.examProfile ? new OwnershipLedger() : null;
   const hooks = {
@@ -572,18 +654,21 @@ export function generate(options, model = loadModel(options.contract, options.ca
       continue;
     }
 
+    let tier0Seq = 0;
     const combinedOwners = table === 'StorageDeviceKPI'
-      ? [...owners.map((o, i) => ({ owner: o, t0: i < t0OwnerCount, stableIdx: i < t0OwnerCount ? i : (hash32(o.id) & 0x7fffffff) })),
+      ? [...owners.map((o, i) => ({ owner: o, stableIdx: i < t0OwnerCount ? i : (hash32(o.id) & 0x7fffffff) })),
         ...rows.get('FCSwitchDevice').map((o, i) => ({
           owner: o,
-          t0: i < (tier0Counts.get('FCSwitchDevice') ?? 0),
           stableIdx: i < (tier0Counts.get('FCSwitchDevice') ?? 0) ? (t0OwnerCount + i) : (hash32(o.id) & 0x7fffffff),
         }))]
-      : owners.map((o, i) => ({
-        owner: o,
-        t0: i < t0OwnerCount,
-        stableIdx: i < t0OwnerCount ? i : (hash32(o.id ?? o.resId ?? o.slotNativeId ?? String(i)) & 0x7fffffff),
-      }));
+      : owners.map(o => {
+        // Tier-0 成员按行身份判定而非行位置：端口表重建后，Tier-0 的非以太网设备不占端口，
+        // 位置与 Tier-0 计数不再对应。Tier-0 序列取其内部序号，其余序列按 id 哈希，
+        // 启用的卷不同不影响既有序列的下标
+        const isTier0 = tier0Rows.get(ownerTable).has(o);
+        const stableIdx = isTier0 ? tier0Seq++ : (hash32(o.id ?? o.resId ?? o.slotNativeId) & 0x7fffffff);
+        return { owner: o, stableIdx };
+      });
 
     const baseRows = rows.get(table);
     const list = combinedOwners.map(({ owner, stableIdx }, idx) => {
@@ -750,17 +835,23 @@ export function generate(options, model = loadModel(options.contract, options.ca
   rows.set('T_CURRENT_ALARM', alarms);
 
   // 阶段 7 & 8：建表、键控哈希 RNG 流式 KPI 展开、校验、覆盖检查与原子发布
+  // 覆写索引为 table → column → ownerId 三级 Map，热路径免拼字符串键；
+  // customMetrics 仍对每个单元格全量调用，不按表过滤。
   const overrideIndex = new Map();
   for (const ov of hooks.metricOverrides) {
-    const key = `${ov.table}\0${ov.column}\0${ov.ownerId}`;
-    overrideIndex.set(key, ov.fn);
+    let byColumn = overrideIndex.get(ov.table);
+    if (!byColumn) overrideIndex.set(ov.table, byColumn = new Map());
+    let byOwner = byColumn.get(ov.column);
+    if (!byOwner) byColumn.set(ov.column, byOwner = new Map());
+    byOwner.set(ov.ownerId, ov.fn);
   }
-  const applyMetricHooks = (table, column, ownerId, time, baseValue) => {
+  const customMetrics = hooks.customMetrics;
+  const applyMetricHooks = (tableOverrides, table, column, ownerId, time, baseValue) => {
     let val = baseValue;
-    for (const custom of hooks.customMetrics) {
+    for (const custom of customMetrics) {
       val = custom.fn(table, column, ownerId, time, val);
     }
-    const fn = overrideIndex.get(`${table}\0${column}\0${ownerId}`);
+    const fn = tableOverrides?.get(column)?.get(ownerId);
     if (fn) val = fn(ownerId, time, val);
     return val;
   };
@@ -780,7 +871,8 @@ export function generate(options, model = loadModel(options.contract, options.ca
   let db;
   try {
     db = new DatabaseSync(databasePath);
-    db.exec('PRAGMA journal_mode=DELETE; BEGIN');
+    // 排序器改用内存临时存储以加快建索引，不改变落盘内容
+    db.exec('PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY; BEGIN');
     const counts = {};
     const indices = new Set();
 
@@ -794,41 +886,64 @@ export function generate(options, model = loadModel(options.contract, options.ca
       const sourceFields = catalog.datasets.find(entry => entry.table === table).fields;
       const metricColumns = new Set(sourceFields.filter(field => field.columnType === 'measure').map(field => field.name));
       const seriesIdxMap = kpiSeriesIndex.get(table);
+      // 逐列求值计划与插入位置只在进入表循环前解析一次
+      const measurePlans = metric
+        ? dataset.fields.map((field, position) => ({ plan: columnPlan(table, field.column), field, position }))
+          .filter(entry => metricColumns.has(entry.field.column))
+        : [];
+      const tsPosition = dataset.fields.findIndex(field => field.column === 'ts');
+      const powerFields = table === 'ServerDeviceKPI' ? {
+        peak: dataset.fields.findIndex(field => field.column === 'peakPower'),
+        average: dataset.fields.findIndex(field => field.column === 'averagePower'),
+        system: dataset.fields.findIndex(field => field.column === 'systemPower'),
+      } : null;
+      const tableOverrides = overrideIndex.get(table);
+      const applyHooks = Boolean(options.examProfile);
 
       for (const [index, base] of rows.get(table).entries()) {
+        if (!metric) {
+          insert.run(...dataset.fields.map(field => base[field.column]));
+          counts[table]++;
+          continue;
+        }
         const seriesIdx = seriesIdxMap?.get(base) ?? index;
         const resource = availabilityIdentity(base, table, seriesIdx);
         const online = (time, span) => availability.rate(resource, time, span);
         const optics = table === 'PonDeviceOnuKPI' ? createPonOptics(seed, base.resId, base.parentId) : null;
         const phase = Math.floor(categoryRandom(seed, table, base.resId ?? index, 'sampling-phase') * 101);
         const missing = 2 + Math.floor(categoryRandom(seed, table, base.resId ?? index, 'sampling-missing') * 7);
+        // 波形按（序列, 列）解析一次；行值缓冲按列位置复用，避免每行展开对象
+        const cells = measurePlans.map(({ plan, field, position }) =>
+          ({ plan, field, position, shape: waves(table, field.column, seriesIdx) }));
+        const values = dataset.fields.map(field => base[field.column]);
+        const resId = base.resId;
+        const ctx = {
+          index: seriesIdx, sample: 0, samples, interval, startMs, time: 0,
+          hour: 0, weekday: true, incident: 0, progress: 0, seed, table, resId, online,
+        };
 
-        for (let sample = 0; sample < (metric ? samples : 1); sample++) {
-          if (metric && table === 'StorageDeviceKPI' && startMs + sample * interval >= (gapEnds.get(base.resId) ?? anchorMs)) continue;
-          if (metric && intervalMinutes < 360 && sample > 0 && sample < samples - 1 && (sample * 37 + phase) % 101 < missing) continue;
-          const row = { ...base };
-          if (metric) {
-            const jitter = sample === 0 || sample === samples - 1 ? 0
-              : Math.floor(((sample * 7919 + phase * 104729) % 1009) / 1009 * Math.min(180000, interval * 0.04));
-            row.ts = iso(startMs + sample * interval + jitter);
-            const sampleTime = Date.parse(row.ts);
-            const opticalValues = optics?.(sampleTime);
-            for (const field of dataset.fields) {
-              if (!metricColumns.has(field.column)) continue;
-              const rng = () => keyedRandom(seed, table, base.resId, sampleTime, field.column);
-              let number = opticalValues?.[field.column] ?? metricValue(
-                table, field.column, seriesIdx, sample, interval, rng, samples, startMs, waves, online, sampleTime,
-              );
-              if (options.examProfile) number = applyMetricHooks(table, field.column, row.resId, sampleTime, number);
-              if (field.scalar === 'Int') number = Math.round(number);
-              if (field.scalar === 'Float') number = Number(number.toFixed(3));
-              if (field.scalar === 'Int' || field.scalar === 'Float') row[field.column] = number;
-            }
+        for (let sample = 0; sample < samples; sample++) {
+          if (table === 'StorageDeviceKPI' && startMs + sample * interval >= (gapEnds.get(resId) ?? anchorMs)) continue;
+          if (intervalMinutes < 360 && sample > 0 && sample < samples - 1 && (sample * 37 + phase) % 101 < missing) continue;
+          const jitter = sample === 0 || sample === samples - 1 ? 0
+            : Math.floor(((sample * 7919 + phase * 104729) % 1009) / 1009 * Math.min(180000, interval * 0.04));
+          const sampleTime = startMs + sample * interval + jitter;
+          values[tsPosition] = fastIso(sampleTime);
+          ctx.sample = sample;
+          ctx.time = sampleTime;
+          sampleEnvelope(ctx);
+          const opticalValues = optics?.(sampleTime);
+          for (const { plan, field, position, shape } of cells) {
+            let number = opticalValues?.[field.column] ?? cellValue(plan, shape, ctx);
+            if (applyHooks) number = applyMetricHooks(tableOverrides, table, field.column, resId, sampleTime, number);
+            if (field.scalar === 'Int') number = Math.round(number);
+            if (field.scalar === 'Float') number = Number(number.toFixed(3));
+            if (field.scalar === 'Int' || field.scalar === 'Float') values[position] = number;
           }
-          if (table === 'ServerDeviceKPI') {
-            row.peakPower = Math.max(row.peakPower, Number((Math.max(row.averagePower * 1.12, row.systemPower * 1.05)).toFixed(3)));
+          if (powerFields) {
+            values[powerFields.peak] = Math.max(values[powerFields.peak], Number((Math.max(values[powerFields.average] * 1.12, values[powerFields.system] * 1.05)).toFixed(3)));
           }
-          insert.run(...dataset.fields.map(field => row[field.column]));
+          insert.run(...values);
           counts[table]++;
         }
       }
@@ -858,7 +973,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
                 let n = opticalValues?.[field.column] ?? metricValue(
                   table, field.column, seriesIdx, Math.floor((time - startMs) / interval), interval, rng, samples, startMs, waves, online, time,
                 );
-                n = applyMetricHooks(table, field.column, row.resId, time, n);
+                n = applyMetricHooks(tableOverrides, table, field.column, row.resId, time, n);
                 if (field.scalar === 'Int') row[field.column] = Math.round(n);
                 if (field.scalar === 'Float') row[field.column] = Number(n.toFixed(3));
               }
@@ -900,6 +1015,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
       start: iso(startMs),
       examProfile: Boolean(options.examProfile),
       anomalies: ledger?.getAnomalies() ?? [],
+      integrity: options.integrity ?? 'full',
     });
     if (hasValidationFailures(checks)) {
       throw new Error(`Validation failed: ${JSON.stringify(checks)}`);
@@ -928,7 +1044,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
         ...(options.volumes?.length ? { volumes: options.volumes } : {}),
       },
       generation: {
-        revision: 17,
+        revision: 18,
         examProfile: options.examProfile ? 'ic-exam/v2' : null,
         examVolumes: options.examProfile ? resolved.volumes.map(v => v.id) : [],
         namedSiteProfile: 'named-business-sites/v1',

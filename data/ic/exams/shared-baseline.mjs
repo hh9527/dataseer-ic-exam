@@ -1,3 +1,4 @@
+import { hash32 } from '../engine/schema.mjs';
 import { networkDevicePresentation } from '../icloud-category-profiles.mjs';
 
 const day = 86400000;
@@ -487,11 +488,14 @@ export default {
 
     // 10. 注册共享 KPI 覆写与额外采样时刻
     const startMs = anchorMs - ctx.options.days * day;
+    // 同比基线偏移只随设备身份变化：Tier-0 服务器沿用 Tier-0 内序号，各卷新增的服务器按 id 哈希；
+    // 不取行位置，否则启用的卷不同时新增服务器的位置会变
+    const tier0ServerSeq = new Map(rows.get('PhysicalServerView').map((server, index) => [server.id, index]));
+    const yoyOffset = ownerId => tier0ServerSeq.get(ownerId) ?? (hash32(ownerId) % 10);
     builder.addCustomMetric((table, column, ownerId, time, value) => {
       if (table === 'ServerDeviceKPI' && time < startMs) {
         if (column === 'cpuUsage') {
-          const idx = rows.get('PhysicalServerView').findIndex(r => r.id === ownerId);
-          return 32 + (Math.max(0, idx) % 10) + 4 * Math.sin(time / day);
+          return 32 + (yoyOffset(ownerId) % 10) + 4 * Math.sin(time / day);
         }
         if (column === 'memUsage') return 42 + 3 * Math.cos(time / day);
       }

@@ -80,9 +80,13 @@ export function hasValidationFailures(checks) {
     || checks.invalidNonEthernetPorts.length > 0;
 }
 
-export function validate(db, model, counts, { anchor, start, examProfile = false, anomalies = [] } = {}) {
+export function validate(db, model, counts, { anchor, start, examProfile = false, anomalies = [], integrity = 'full' } = {}) {
+  // 完整性检查档位：'full' 走 PRAGMA integrity_check，'quick' 走 PRAGMA quick_check
+  // （矩阵测试夹具用 quick 省时间），其余取值直接抛错。
+  const pragma = integrity === 'full' ? 'integrity_check' : integrity === 'quick' ? 'quick_check' : null;
+  if (!pragma) throw new Error(`Unsupported integrity mode: ${integrity}`);
   const checks = {
-    integrity: db.prepare('PRAGMA integrity_check').get().integrity_check,
+    integrity: db.prepare(`PRAGMA ${pragma}`).get()[pragma],
     emptyTables: [],
     emptyCarriers: [],
     invalidTimes: [],
