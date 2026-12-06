@@ -18,7 +18,7 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, rows, ledger, schemaCtx, anchorMs } = ctx;
+    const { builder, shared, anchorMs } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
     const anchorDate = new Date(anchorMs);
     const todayStart = Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate());
@@ -55,15 +55,12 @@ export default {
     const alarmOlt = builder.addDevice(PON, 'alarm-olt', { ...place, name: 'D5-OLT-告警-01', classification: 'ne.category.olt', manufacturer: '中兴', unifiedStatus: '0' });
     builder.addAlarm(alarmOlt, { name: 'OLT 管理通道异常', occurOffsetMs: -2 * hour, severity: 1, acked: 1, cleared: 0 });
 
-    // 4. 零设备租户（021）：150 资源 30 租户下背景租户均承载设备，增量登记一个无设备租户；
-    // ScenarioBuilder 无租户工厂，按 addSite 同构方式经 OwnershipLedger 登记新增行
-    const emptyTenant = schemaCtx.createDefaultRow('V_TENANT', rows.get('V_TENANT').length, {
+    // 4. 零设备租户（021）：150 资源 30 租户下背景租户均承载设备，增量登记一个无设备租户
+    builder.addTenant('empty', {
       REL_TENANT_ID: 'V_TENANT-D5-EMPTY',
       TENANT_NAME: 'D5-空载租户',
       MAIN_TENANT_ID: 'V_TENANT-D5-EMPTY',
     });
-    ledger.register('V_TENANT', emptyTenant.REL_TENANT_ID, 'D5', 'added');
-    rows.get('V_TENANT').push(emptyTenant);
 
     // 5. 两级聚合功率人群（011/015）：窗口均值 >100W 与 ≤100W 对照；
     // 尖峰服务器单采样 >100W 但窗口均值 ≤100W（「平均超过」≠「曾经超过」）；10000W 由数据范围天然零命中

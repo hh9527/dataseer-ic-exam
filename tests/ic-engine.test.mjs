@@ -86,6 +86,84 @@ test('OwnershipLedger blocks cross-volume claims and unauthorized mutations', ()
   );
 });
 
+test('hand-registered V_TENANT insert is rejected; use ScenarioBuilder.addTenant', () => {
+  // 复现 d5.mjs 在引入 addTenant 之前的写法：createDefaultRow + ledger.register + rows.push。
+  // register 把行标成当前卷所有，旧守卫因此放行。
+  const ledger = new OwnershipLedger();
+  const schemaCtx = {
+    ...makeMockSchemaCtx(),
+    primaryKey(table) {
+      if (table === 'V_SITE') return 'SITE_ID';
+      if (table === 'V_TENANT') return 'REL_TENANT_ID';
+      return 'id';
+    },
+  };
+  const rows = new Map([
+    ['V_TENANT', [{ REL_TENANT_ID: 'V_TENANT-0', TENANT_NAME: '背景租户' }]],
+    ['V_SITE', []],
+  ]);
+  const before = ledger.snapshotNonOwned(rows, 'D5', schemaCtx.primaryKey);
+  const emptyTenant = schemaCtx.createDefaultRow('V_TENANT', rows.get('V_TENANT').length, {
+    REL_TENANT_ID: 'V_TENANT-D5-EMPTY',
+    TENANT_NAME: 'D5-空载租户',
+    MAIN_TENANT_ID: 'V_TENANT-D5-EMPTY',
+  });
+  ledger.register('V_TENANT', emptyTenant.REL_TENANT_ID, 'D5', 'added');
+  rows.get('V_TENANT').push(emptyTenant);
+  assert.throws(
+    () => ledger.assertNoUnauthorizedMutations(rows, 'D5', before, schemaCtx.primaryKey),
+    err => err instanceof OwnershipConflictError
+      && /bypassing ScenarioBuilder; use ScenarioBuilder\.addTenant/.test(err.message)
+      && err.table === 'V_TENANT'
+      && err.rowKey === 'V_TENANT-D5-EMPTY',
+  );
+});
+
+test('ScenarioBuilder.addTenant issues the next tenant row and passes the ownership guard', () => {
+  const ledger = new OwnershipLedger();
+  const seen = [];
+  const schemaCtx = {
+    ...makeMockSchemaCtx(),
+    anchorMs: 1700000000000,
+    primaryKey(table) {
+      if (table === 'V_SITE') return 'SITE_ID';
+      if (table === 'V_TENANT') return 'REL_TENANT_ID';
+      return 'id';
+    },
+    createDefaultRow(table, index, overrides) {
+      seen.push({ table, index, overrides });
+      return { ...overrides };
+    },
+  };
+  const rows = new Map([
+    ['V_TENANT', [{ REL_TENANT_ID: 'V_TENANT-0', TENANT_NAME: '背景租户' }]],
+    ['V_SITE', []],
+  ]);
+  const hooks = { explicitComponents: new Map(), devicePorts: new Map(), pinnedStatus: new Set(), addedLinks: [], addedAlarms: [], metricOverrides: [], customMetrics: [], extraTimes: [] };
+  const builder = new ScenarioBuilder({ owner: 'D5', schemaCtx, rows, ledger, hooks });
+  const before = ledger.snapshotNonOwned(rows, 'D5', schemaCtx.primaryKey);
+  const added = builder.addTenant('empty', {
+    REL_TENANT_ID: 'V_TENANT-D5-EMPTY',
+    TENANT_NAME: 'D5-空载租户',
+    MAIN_TENANT_ID: 'V_TENANT-D5-EMPTY',
+  });
+  assert.deepEqual(added, {
+    REL_TENANT_ID: 'V_TENANT-D5-EMPTY',
+    TENANT_NAME: 'D5-空载租户',
+    MAIN_TENANT_ID: 'V_TENANT-D5-EMPTY',
+  });
+  assert.equal(seen[0].table, 'V_TENANT');
+  assert.equal(seen[0].index, 1);
+  assert.equal(rows.get('V_TENANT').at(-1), added);
+  assert.doesNotThrow(() => ledger.assertNoUnauthorizedMutations(rows, 'D5', before, schemaCtx.primaryKey));
+
+  const bare = builder.addTenant('spare');
+  assert.equal(bare.REL_TENANT_ID, 'V_TENANT-D5-SPARE');
+  assert.equal(bare.TENANT_NAME, 'D5-spare');
+  assert.equal(bare.MAIN_TENANT_ID, 'V_TENANT-D5-SPARE');
+  assert.equal(seen[1].index, 2);
+});
+
 test('ScenarioBuilder.addAlarm enforces relative negative offsets', () => {
   const ledger = new OwnershipLedger();
   const schemaCtx = makeMockSchemaCtx();
