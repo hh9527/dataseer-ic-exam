@@ -1,9 +1,6 @@
+import { NET, SRV, STO, PON, six, snTables } from '../engine/device-domains.mjs';
 const day = 86400000;
 const d2 = n => `D2-${String(n).padStart(3, '0')}`;
-
-const NET = 'EntNetworkElementView';
-const SRV = 'PhysicalServerView';
-const PON = 'EntPonElement';
 
 export default {
   id: 'D2',
@@ -35,7 +32,7 @@ export default {
     builder.addComponent('PhysicalServerDisk', srvBadDisk, 'bad-disk-01', { name: 'D2-异常盘-01', unifiedHealthStatus: 2, capacity: 960 });
 
     // 3b. 高内存存储 + 风扇（D2-001 双域声明的存储源保障）
-    const stoHot = builder.addDevice('HuaweiStorageDevice', 'hot-mem-store-01', { ...place, name: 'D2-高内存存储-01', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0' });
+    const stoHot = builder.addDevice(STO, 'hot-mem-store-01', { ...place, name: 'D2-高内存存储-01', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0' });
     builder.overrideMetric(stoHot, 'StorageDeviceKPI', 'memoryusage', () => 85);
     builder.addComponent('SYS_Fan', stoHot, 'store-fan-01', { name: 'D2-存储风扇-01', unifiedHealthStatus: 1 });
 
@@ -80,8 +77,6 @@ export default {
     const yesterdayMorning = yesterdayStart + 6.5 * 3600000;
     const yesterdayAfternoon = yesterdayStart + 14.5 * 3600000;
     const coreId = `(SELECT id FROM ${NET} WHERE name='Core-SW-01')`;
-    const six = [NET, SRV, 'HuaweiStorageDevice', PON, 'FCSwitchDevice', 'EntCollaborationElement'];
-    const snTables = [NET, SRV, 'HuaweiStorageDevice'];
     const alarmDevUnion = where => six.map(t =>
       `SELECT d.projectId FROM T_CURRENT_ALARM a JOIN ${t} d ON (a.MEDN=d.id${snTables.includes(t) ? ' OR a.MEDN=d.sn' : ''}) WHERE ${where}`
     ).join(' UNION ALL ');
@@ -89,8 +84,8 @@ export default {
     // A 条件下钻（001–008）
     w.add(d2(1), `SELECT c.id FROM PhysicalServerFan c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.name='D2-高内存服务器-01'`, 2);
     w.extra(d2(1), metric('ServerDeviceKPI', SRV, "d.name='D2-高内存服务器-01' AND k.memUsage>80", lastDay));
-    w.extra(d2(1), `SELECT c.id FROM SYS_Fan c JOIN HuaweiStorageDevice d ON c.parentResId=d.id WHERE d.name='D2-高内存存储-01'`);
-    w.extra(d2(1), metric('StorageDeviceKPI', 'HuaweiStorageDevice', "d.name='D2-高内存存储-01' AND k.memoryusage>80", lastDay));
+    w.extra(d2(1), `SELECT c.id FROM SYS_Fan c JOIN ${STO} d ON c.parentResId=d.id WHERE d.name='D2-高内存存储-01'`);
+    w.extra(d2(1), metric('StorageDeviceKPI', STO, "d.name='D2-高内存存储-01' AND k.memoryusage>80", lastDay));
     w.add(d2(2), `SELECT p.id FROM PhysicalServerPSU p JOIN ${SRV} d ON p.parentResId=d.oriResId WHERE d.name LIKE '%江州计算%' AND p.ratedPower>300`);
     w.add(d2(3), `SELECT d.id FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id WHERE ${hq} AND s.unifiedHealthStatus=1`);
     w.add(d2(4), `SELECT k.ts FROM NetworkDeviceBoardKPI k JOIN EnterpriseSlot s ON k.resId=s.slotNativeId AND k.parentId=s.refParentNE JOIN ${NET} d ON s.refParentNE=d.id WHERE ${hq} AND ${lastDay}`, 3);
@@ -107,7 +102,7 @@ export default {
     w.add(d2(12), `SELECT d.id FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id WHERE p.operState='inactive' AND ${sw}`);
     w.add(d2(13), `SELECT k.cpuUsage FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id JOIN EnterpriseFrame f ON f.refParentNE=d.id WHERE f.name='EnterpriseFrame-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`);
     w.add(d2(14), `SELECT d.ipAddress FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND c.capacity<1024`);
-    w.extra(d2(14), `SELECT d.ipAddress FROM SYS_StorageDisk c JOIN HuaweiStorageDevice d ON c.parentResId=d.id WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND CAST(c.totalCapacity AS INTEGER)<1024`);
+    w.extra(d2(14), `SELECT d.ipAddress FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND CAST(c.totalCapacity AS INTEGER)<1024`);
 
     // C 关系与组织跳（015–021）
     w.add(d2(15), `SELECT u.id FROM ${PON} u JOIN ${PON} o ON u.refParentSubnet=o.refParentSubnet WHERE o.name='10.88.0.91' AND u.classification='ne.category.pon.onu'`, 2, '名称=IP 解析：参照设备名称为 IP 形字符串且与 ipAddress 不同值，按 name 还是 ipAddress 匹配须澄清或声明');

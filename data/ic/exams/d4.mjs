@@ -1,15 +1,7 @@
+import { NET, SRV, STO, six, snTables } from '../engine/device-domains.mjs';
 const day = 86400000;
 const hour = 3600000;
 const d4 = n => `D4-${String(n).padStart(3, '0')}`;
-
-const NET = 'EntNetworkElementView';
-const SRV = 'PhysicalServerView';
-const STO = 'HuaweiStorageDevice';
-const PON = 'EntPonElement';
-const FC = 'FCSwitchDevice';
-const COL = 'EntCollaborationElement';
-const six = [NET, SRV, STO, PON, FC, COL];
-const snTables = [NET, SRV, STO];
 
 export default {
   id: 'D4',
@@ -217,13 +209,13 @@ export default {
 
   counterexamples: [
     { questionId: d4(9), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET ALARMNAME='设备重启' WHERE ALARMNAME='配置变更未保存'", sharedFixture: false },
-    { questionId: d4(12), checkIndex: 1, sql: "UPDATE DeviceOnlineKPI SET onlineRate=100 WHERE resId IN (SELECT id FROM EntNetworkElementView WHERE ipAddress LIKE '10.99.%')", sharedFixture: false },
-    { questionId: d4(13), checkIndex: 0, sql: "DELETE FROM DeviceOnlineKPI WHERE resId IN (SELECT id FROM EntNetworkElementView WHERE ipAddress LIKE '10.99.%')", sharedFixture: false },
-    { questionId: d4(14), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET productName='华为-园区交换机-系列B' WHERE name LIKE 'D4-在线率交换机-%' AND productName='华为-园区交换机-系列A'", sharedFixture: false },
-    { questionId: d4(18), checkIndex: 0, sql: `UPDATE PhysicalServerView SET createTime=createTime-3*${day} WHERE name LIKE 'D4-添加服务器-%'`, sharedFixture: false },
+    { questionId: d4(12), checkIndex: 1, sql: `UPDATE DeviceOnlineKPI SET onlineRate=100 WHERE resId IN (SELECT id FROM ${NET} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
+    { questionId: d4(13), checkIndex: 0, sql: `DELETE FROM DeviceOnlineKPI WHERE resId IN (SELECT id FROM ${NET} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
+    { questionId: d4(14), checkIndex: 0, sql: `UPDATE ${NET} SET productName='华为-园区交换机-系列B' WHERE name LIKE 'D4-在线率交换机-%' AND productName='华为-园区交换机-系列A'`, sharedFixture: false },
+    { questionId: d4(18), checkIndex: 0, sql: `UPDATE ${SRV} SET createTime=createTime-3*${day} WHERE name LIKE 'D4-添加服务器-%'`, sharedFixture: false },
     { questionId: d4(21), checkIndex: 1, sql: anchor => {
       const end = Date.parse(anchor);
-      return `DELETE FROM DeviceOnlineKPI WHERE resId IN (SELECT id FROM EntNetworkElementView WHERE ipAddress LIKE '10.99.%') AND ts >= '${new Date(end - hour).toISOString()}'`;
+      return `DELETE FROM DeviceOnlineKPI WHERE resId IN (SELECT id FROM ${NET} WHERE ipAddress LIKE '10.99.%') AND ts >= '${new Date(end - hour).toISOString()}'`;
     }, sharedFixture: false },
   ],
 };

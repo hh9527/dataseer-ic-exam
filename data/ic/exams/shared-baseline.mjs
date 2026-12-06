@@ -1,5 +1,6 @@
 import { hash32 } from '../engine/schema.mjs';
 import { networkDevicePresentation } from '../icloud-category-profiles.mjs';
+import { NET, SRV, STO, PON, FC, COL } from '../engine/device-domains.mjs';
 
 const day = 86400000;
 
@@ -9,7 +10,7 @@ export default {
 
   build(ctx) {
     const { builder, rows, anchorMs, namedSiteRefs, schemaCtx } = ctx;
-    const networkClasses = schemaCtx.enumDefinitions.get('EntNetworkElementView.classification');
+    const networkClasses = schemaCtx.enumDefinitions.get(`${NET}.classification`);
 
     // 1. 认领并锁定公司租户与参考非公司租户、四个具名业务站点
     const company = builder.claim('V_TENANT', namedSiteRefs.company, 'shared company tenant');
@@ -19,14 +20,14 @@ export default {
     const manufacturingEast = builder.claim('V_SITE', namedSiteRefs.manufacturingEast, 'shared manufacturing east site');
     const hightech = builder.claim('V_SITE', namedSiteRefs.hightech, 'shared hightech park site');
 
-    const network = rows.get('EntNetworkElementView');
+    const network = rows.get(NET);
     const reservedParkIds = new Set([manufacturing.SITE_ID, manufacturingEast.SITE_ID]);
     const allReservedIds = new Set([hq.SITE_ID, manufacturing.SITE_ID, manufacturingEast.SITE_ID, hightech.SITE_ID]);
 
     // 2. 认领并规范园区站点设备（智造园区/东区不含思科、覆盖华为与新华三且保持在线）
     const parkDevices = network.filter(r => reservedParkIds.has(r.projectId));
     parkDevices.forEach((row, index) => {
-      builder.claim('EntNetworkElementView', row, 'shared manufacturing park device');
+      builder.claim(NET, row, 'shared manufacturing park device');
       const mfg = index === 1 ? '新华三' : '华为';
       const idx = network.indexOf(row);
       const pres = networkDevicePresentation(row.classification, networkClasses, mfg, idx, row.productName);
@@ -41,7 +42,7 @@ export default {
     // 认领高新园区保留设备（保障 B2-003 10 网段在线率场景）
     const hightechDevices = network.filter(r => r.projectId === hightech.SITE_ID);
     for (const row of hightechDevices) {
-      builder.claim('EntNetworkElementView', row, 'shared hightech park device');
+      builder.claim(NET, row, 'shared hightech park device');
     }
 
     // 3. 认领总部具名网络设备（5 台交换机 + AC + AP），直接归属江州总部，不挪动其他背景行
@@ -60,7 +61,7 @@ export default {
     const switches = [];
     for (let i = 0; i < 5; i++) {
       const sw = builder.claim(
-        'EntNetworkElementView',
+        NET,
         r => isSwitch(r) && !allReservedIds.has(r.projectId),
         `shared headquarters switch #${i + 1}`,
       );
@@ -108,7 +109,7 @@ export default {
     for (const sw of switches) builder.pinStatus(sw);
 
     const controller = builder.claim(
-      'EntNetworkElementView',
+      NET,
       r => isAc(r) && !allReservedIds.has(r.projectId),
       'shared headquarters AC',
     );
@@ -123,7 +124,7 @@ export default {
     builder.pinStatus(controller);
 
     const ap = builder.claim(
-      'EntNetworkElementView',
+      NET,
       r => isAp(r) && !allReservedIds.has(r.projectId),
       'shared headquarters AP',
     );
@@ -140,7 +141,7 @@ export default {
     // 认领 3 台非公司租户在线背景网络设备，保证告警/未注册/未知状态五档齐全
     for (const status of ['2', '4', null]) {
       const bg = builder.claim(
-        'EntNetworkElementView',
+        NET,
         r => r.tenantId !== company.REL_TENANT_ID && !allReservedIds.has(r.projectId) && r.unifiedStatus === '0',
         `shared status=${String(status)} witness`,
       );
@@ -152,7 +153,7 @@ export default {
     const offlineSites = new Set([hq.SITE_ID]);
     for (let i = 0; i < 3; i++) {
       const offDev = builder.claim(
-        'EntNetworkElementView',
+        NET,
         r => r.tenantId !== company.REL_TENANT_ID
           && !allReservedIds.has(r.projectId)
           && !offlineSites.has(r.projectId)
@@ -168,7 +169,7 @@ export default {
     // 4. 认领并配置服务器见证
     const servers = [];
     for (let i = 0; i < 4; i++) {
-      const srv = builder.claim('PhysicalServerView', rows.get('PhysicalServerView')[i], `shared server #${i + 1}`);
+      const srv = builder.claim(SRV, rows.get(SRV)[i], `shared server #${i + 1}`);
       placeInHq(srv);
       srv.productName = srv.productName.replace(srv.manufacturer, '华为');
       srv.manufacturer = '华为';
@@ -185,18 +186,18 @@ export default {
 
     // 保障至少 1 台非总部服务器处于未注册状态 ('4') 以支撑 C5-023
     const serverStatus4 = builder.claim(
-      'PhysicalServerView',
+      SRV,
       r => r.projectId !== hq.SITE_ID,
       'shared server status=4 witness',
     );
     serverStatus4.unifiedStatus = '4';
 
     // 5. 认领并配置存储与 FC 交换机见证
-    const storageRows = rows.get('HuaweiStorageDevice');
+    const storageRows = rows.get(STO);
     const flash = [];
     for (let i = 0; i < 4; i++) {
       const candidate = builder.claim(
-        'HuaweiStorageDevice',
+        STO,
         r => r.subClassName === 'EnterpriseStorage',
         `shared flash storage #${i + 1}`,
       );
@@ -209,7 +210,7 @@ export default {
     flash[2].version = 'OceanStor 1.1.0.SPH7';
 
     const distributed = [
-      builder.claim('HuaweiStorageDevice', r => r.subClassName === 'FusionStorageDevice', 'shared distributed storage'),
+      builder.claim(STO, r => r.subClassName === 'FusionStorageDevice', 'shared distributed storage'),
     ];
     placeInHq(distributed[0]);
     distributed[0].version = 'OceanStor 1.1.0.SPH8';
@@ -219,11 +220,11 @@ export default {
       usedCapacityRate: 0,
     });
 
-    const fc0 = builder.claim('FCSwitchDevice', rows.get('FCSwitchDevice')[0], 'shared FC switch without IP');
+    const fc0 = builder.claim(FC, rows.get(FC)[0], 'shared FC switch without IP');
     fc0.ipAddress = '';
 
     // 6. 认领并配置 PON 见证（保留前 12 台 OLT 与前 24 台 ONU 的共享语义，避免后续卷修改）
-    const pon = rows.get('EntPonElement');
+    const pon = rows.get(PON);
     const olts = pon.filter(r => r.classification === 'ne.category.olt');
     const onus = pon.filter(r => r.classification === 'ne.category.pon.onu');
     if (olts.length < 12 || onus.length < 24) {
@@ -231,7 +232,7 @@ export default {
     }
 
     olts.slice(0, 12).forEach((r, i) => {
-      builder.claim('EntPonElement', r, `shared OLT #${i}`);
+      builder.claim(PON, r, `shared OLT #${i}`);
       Object.assign(r, {
         manufacturer: '华为',
         productName: 'MA5800',
@@ -247,18 +248,18 @@ export default {
     placeInHq(olts[0]);
     for (const r of pon) {
       if (r.parentOltResId === olts[0].id) {
-        builder.claim('EntPonElement', r, 'shared child of 光接入设备-01');
+        builder.claim(PON, r, 'shared child of 光接入设备-01');
         placeInHq(r);
       }
     }
     // C5-001/C1-036 依赖同一 IP 跨四个设备域命中；唯一 IP 池下 index0 不再天然同址，显式钉死。
-    const collab0 = builder.claim('EntCollaborationElement', rows.get('EntCollaborationElement')[0], 'shared cross-domain same-IP witness');
+    const collab0 = builder.claim(COL, rows.get(COL)[0], 'shared cross-domain same-IP witness');
     for (const device of [servers[0], storageRows[0], olts[0], collab0]) {
       device.ipAddress = '192.0.2.1';
     }
     onus.slice(0, 24).forEach((r, i) => {
-      if (!ctx.ledger.getEntry('EntPonElement', r.id)) {
-        builder.claim('EntPonElement', r, `shared ONU #${i}`);
+      if (!ctx.ledger.getEntry(PON, r.id)) {
+        builder.claim(PON, r, `shared ONU #${i}`);
       }
       Object.assign(r, {
         manufacturer: '华为',
@@ -490,7 +491,7 @@ export default {
     const startMs = anchorMs - ctx.options.days * day;
     // 同比基线偏移只随设备身份变化：Tier-0 服务器沿用 Tier-0 内序号，各卷新增的服务器按 id 哈希；
     // 不取行位置，否则启用的卷不同时新增服务器的位置会变
-    const tier0ServerSeq = new Map(rows.get('PhysicalServerView').map((server, index) => [server.id, index]));
+    const tier0ServerSeq = new Map(rows.get(SRV).map((server, index) => [server.id, index]));
     const yoyOffset = ownerId => tier0ServerSeq.get(ownerId) ?? (hash32(ownerId) % 10);
     builder.addCustomMetric((table, column, ownerId, time, value) => {
       if (table === 'ServerDeviceKPI' && time < startMs) {

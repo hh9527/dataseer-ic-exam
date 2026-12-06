@@ -1,13 +1,7 @@
+import { NET, SRV, STO, PON, FC, COL, six } from '../engine/device-domains.mjs';
 const day = 86400000;
 const d1 = n => `D1-${String(n).padStart(3, '0')}`;
 
-const NET = 'EntNetworkElementView';
-const SRV = 'PhysicalServerView';
-const STO = 'HuaweiStorageDevice';
-const PON = 'EntPonElement';
-const FC = 'FCSwitchDevice';
-const COL = 'EntCollaborationElement';
-const six = [NET, SRV, STO, PON, FC, COL];
 const unionIds = (tables, where = '1') =>
   tables.map(t => `SELECT d.id AS id FROM ${t} d WHERE ${where}`).join(' UNION ALL ');
 
@@ -169,7 +163,7 @@ export default {
 
   counterexamples: [
     { questionId: d1(2), checkIndex: 0, sql: "UPDATE EnterpriseSlot SET unifiedHealthStatus=2 WHERE name='D1-电源插槽-01'", sharedFixture: false },
-    { questionId: d1(9), checkIndex: 0, sql: "UPDATE PhysicalServerView SET unifiedStatus='0' WHERE name='D1-异常服务器-01'", sharedFixture: false },
+    { questionId: d1(9), checkIndex: 0, sql: `UPDATE ${SRV} SET unifiedStatus='0' WHERE name='D1-异常服务器-01'`, sharedFixture: false },
     { questionId: d1(15), checkIndex: 0, sql: "UPDATE SYS_PowerSupply SET runningStatus='2' WHERE name='D1-离线电源-01'", sharedFixture: false },
     { questionId: d1(22), checkIndex: 0, sql: "UPDATE PhysicalServerDisk SET mediaType='SSD' WHERE name='D1-机械盘-01'", sharedFixture: false },
     { questionId: d1(23), checkIndex: 0, sql: "UPDATE PhysicalServerDisk SET interfaceType='SAS' WHERE name='D1-PCIe盘-01'", sharedFixture: false },

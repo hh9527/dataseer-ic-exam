@@ -1,7 +1,6 @@
+import { NET } from '../engine/device-domains.mjs';
 const day = 86400000;
 const d6 = n => `D6-${String(n).padStart(3, '0')}`;
-
-const NET = 'EntNetworkElementView';
 
 // 在线率仅覆盖网络域 EntNetworkElementView（DeviceOnlineKPI owner），OLT/PON 无在线率。
 // 用 overrideMetric 直接钉死 DeviceOnlineKPI.onlineRate 的逐采样取值，保障均值/峰值、
@@ -173,7 +172,7 @@ export default {
   },
 
   counterexamples: [
-    { questionId: d6(4), checkIndex: 0, sql: "UPDATE EntNetworkElementView SET productName='华为-园区交换机-系列B' WHERE name='D6-型号-04'", sharedFixture: false },
+    { questionId: d6(4), checkIndex: 0, sql: `UPDATE ${NET} SET productName='华为-园区交换机-系列B' WHERE name='D6-型号-04'`, sharedFixture: false },
     { questionId: d6(5), checkIndex: 0, sql: anchor => {
       const start = new Date(Date.parse(anchor) - 30 * day).toISOString();
       return `DELETE FROM DeviceOnlineKPI WHERE ts >= '${start}' AND resId IN (SELECT id FROM ${NET} WHERE name IN ('D6-离线-01','D6-离线-02'))`;

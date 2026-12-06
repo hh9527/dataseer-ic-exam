@@ -1,16 +1,7 @@
+import { NET, SRV, STO, PON, FC, COL, six, fiveVendor } from '../engine/device-domains.mjs';
 const day = 86400000;
 const hour = 3600000;
 const d5 = n => `D5-${String(n).padStart(3, '0')}`;
-
-const NET = 'EntNetworkElementView';
-const SRV = 'PhysicalServerView';
-const STO = 'HuaweiStorageDevice';
-const PON = 'EntPonElement';
-const FC = 'FCSwitchDevice';
-const COL = 'EntCollaborationElement';
-const six = [NET, SRV, STO, PON, FC, COL];
-// 厂商去重五域：协作域无 manufacturer 列，不参与厂商基数
-const fiveVendor = [NET, SRV, STO, PON, FC];
 
 export default {
   id: 'D5',
