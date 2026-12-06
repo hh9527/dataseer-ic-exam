@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
-import {homedir} from 'node:os';
+import {writeFileSync,rmSync} from 'node:fs';
+import { makeTempDir } from './support/temp-dir.mjs';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {loadModel} from '../data/ic/generate.mjs';
 const contract=process.env.IC_GENERATION_CONTRACT,catalog=process.env.IC_SOURCE_CATALOG;
 assert(contract&&catalog,'Provide IC_GENERATION_CONTRACT and IC_SOURCE_CATALOG');
-const temporary=mkdtempSync(join(process.env.TMPDIR||join(homedir(),'.cache/tmp'),'exam-contract-'));
+const temporary=makeTempDir('exam-contract-');
 try {
  const {datasets} = loadModel(contract,catalog);
  assert.equal(datasets.length,46);

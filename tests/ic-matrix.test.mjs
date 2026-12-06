@@ -1,51 +1,94 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import test from 'node:test';
 import { generate, loadModel, validate } from '../data/ic/generate.mjs';
 import { hasValidationFailures } from '../data/ic/validate.mjs';
+import { assertCounterexamples, assertExamReport } from './support/exam-checks.mjs';
+import { makeTempDir } from './support/temp-dir.mjs';
 
 const questionsDir = fileURLToPath(new URL('../questions/', import.meta.url));
 const model = loadModel();
-const rootTmp = mkdtempSync(join(process.env.TMPDIR || join(homedir(), '.cache/tmp'), 'ic-matrix-'));
+const base = {
+  seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60,
+  anchor: '2026-11-25T02:44:00Z', examProfile: true, examQuestions: questionsDir,
+};
 
-try {
-  // 1. 参数健壮性矩阵：--resources 120、3 组不同 --seed、2 组不同 --anchor-utc
-  const matrixCases = [
-    { name: 'min-resources-120', seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-11-25T02:44:00Z' },
-    { name: 'seed-20261111', seed: 20261111, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-11-25T02:44:00Z' },
-    { name: 'anchor-2026-10-15', seed: 424242, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-10-15T06:30:00Z' },
-  ];
-  for (const cfg of matrixCases) {
-    const outDir = join(rootTmp, cfg.name);
-    const manifest = generate({ ...cfg, examProfile: true, examQuestions: questionsDir, output: outDir }, model);
-    assert.equal(hasValidationFailures(manifest.checks), false, `${cfg.name}: validation failed: ${JSON.stringify(manifest.checks)}`);
-    assert.equal(manifest.examCoverage.questions, 509, `${cfg.name}: expected 509 questions`);
-    assert.equal(manifest.examCoverage.passed, true, `${cfg.name}: exam coverage failed`);
-  }
+function fixture(t, name, overrides = {}) {
+  const output = makeTempDir('ic-matrix-' + name + '-');
+  t.after(() => rmSync(output, { recursive: true, force: true }));
+  const directory = join(output, 'data');
+  const manifest = generate({ ...base, ...overrides, output: directory }, model);
+  assert.equal(hasValidationFailures(manifest.checks), false, name + ': manifest validation');
+  const volumes = assertExamReport(manifest.examCoverage, overrides.volumes);
+  return { path: join(directory, manifest.database.file), manifest, volumes };
+}
 
-  // 2. 确定性与跨卷无扰动验收：--volumes C6 两次生成一致，且与 --volumes C6,C8,D1,D2,D3,D4,D5,D6 对比 Tier-0/共享基座零扰动
-  const baseOpts = { seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60, anchor: '2026-11-25T02:44:00Z', examProfile: true, examQuestions: questionsDir };
-  const c6aDir = join(rootTmp, 'vol-c6-a');
-  const c6bDir = join(rootTmp, 'vol-c6-b');
-  const c6c8d1Dir = join(rootTmp, 'vol-c6c8d1d2d3');
-
-  const c6a = generate({ ...baseOpts, volumes: ['C6'], output: c6aDir }, model);
-  const c6b = generate({ ...baseOpts, volumes: ['C6'], output: c6bDir }, model);
-  const c6c8d1 = generate({ ...baseOpts, volumes: ['C6', 'C8', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'], output: c6c8d1Dir }, model);
-
-  assert.equal(c6a.database.sha256, c6b.database.sha256, 'Identical inputs must produce identical database hash');
-  assert.deepEqual(readFileSync(join(c6aDir, 'icloud.sqlite')), readFileSync(join(c6bDir, 'icloud.sqlite')));
-  assert.equal(c6a.examCoverage.questions, 44);
-  assert.equal(c6c8d1.examCoverage.questions, 248);
-
-  const dbA = new DatabaseSync(join(c6aDir, 'icloud.sqlite'), { readOnly: true });
-  const dbB = new DatabaseSync(join(c6c8d1Dir, 'icloud.sqlite'), { readOnly: true });
+function assertConsistencyGuards(db, manifest) {
+  db.exec('SAVEPOINT inconsistent_rows');
   try {
-    // Tier-0 与 shared-baseline 设备的 KPI 采样逐行完全一致
+    // 记录被破坏的行，使一轮校验能逐项核对五种守卫。
+    const link = db.prepare("UPDATE EnterprisePhysicalLink SET aNeName='WRONG_NAME' WHERE rowid=1 RETURNING id").get();
+    const port = db.prepare("UPDATE EnterpriseNetworkLTP SET tenantId='wrong-tenant' WHERE rowid=1 RETURNING id").get();
+    const device = db.prepare("UPDATE EntNetworkElementView SET tenantId='wrong-tenant' WHERE name='Core-SW-01' RETURNING id").get();
+    const alarm = db.prepare(`UPDATE T_CURRENT_ALARM SET CLEARTIME=CLEARUTC+1
+      WHERE rowid=(SELECT rowid FROM T_CURRENT_ALARM WHERE CLEARED=1 LIMIT 1) RETURNING CSN`).get();
+    const ups = db.prepare("SELECT id FROM EntNetworkElementView WHERE classification='ne.category.ups' LIMIT 1").get();
+    assert.ok(ups, 'Expected UPS device in exam DB');
+    db.prepare('UPDATE EnterpriseNetworkLTP SET refParentNE=? WHERE rowid=2').run(ups.id);
+
+    const checks = validate(db, model, manifest.tables, {
+      anchor: manifest.window.endExclusive,
+      start: manifest.window.start,
+      examProfile: true,
+      anomalies: [{ code: 'tenant-site-mismatch', table: 'EntNetworkElementView', rowKey: 'EntNetworkElementView-C7-conflict-01' }],
+    });
+    assert.ok(checks.invalidLinkRedundancy.includes(link.id), 'Link endpoint name');
+    assert.ok(checks.invalidChildOwnership.some(x => x.table === 'EnterpriseNetworkLTP'
+      && x.id === port.id && x.reason === 'child-parent-mismatch'), 'Port tenant');
+    assert.ok(checks.invalidChildOwnership.some(x => x.table === 'EntNetworkElementView'
+      && x.id === device.id && x.reason === 'tenant-site-mismatch'), 'Device site tenant');
+    assert.ok(!checks.invalidChildOwnership.some(x => x.id === 'EntNetworkElementView-C7-conflict-01'
+      && x.reason === 'tenant-site-mismatch'), 'Registered C7 anomaly');
+    assert.ok(checks.invalidAlarmClearTimes.includes(alarm.CSN), 'Alarm clear time');
+    assert.ok(checks.invalidNonEthernetPorts.some(x => x.id === ups.id), 'UPS Ethernet port');
+  } finally {
+    db.exec('ROLLBACK TO inconsistent_rows; RELEASE inconsistent_rows');
+  }
+}
+
+test('十月全卷基准库的跨表守卫和逐题反例', t => {
+  const { path, manifest, volumes } = fixture(t, 'full', { seed: 424242, anchor: '2026-10-15T06:30:00Z' });
+  const db = new DatabaseSync(path);
+  try {
+    assertConsistencyGuards(db, manifest);
+    assertCounterexamples(db, questionsDir, manifest.options.anchor, volumes);
+  } finally {
+    db.close();
+  }
+});
+
+for (const [name, seed, anchor] of [
+  ['UTC 零点', 20260926, '2026-11-25T00:00:00Z'],
+  ['UTC 零点后', 20261111, '2026-11-25T00:30:00Z'],
+]) {
+  test(`全卷参数覆盖 · ${name}`, t => fixture(t, String(seed), { seed, anchor }));
+}
+
+test('C6 重放与跨卷零扰动', async t => {
+  const baselineVolumes = ['C6'];
+  const addedVolumes = ['C8', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'];
+  const baseline = fixture(t, 'c6', { volumes: baselineVolumes });
+  await t.test('相同输入的 SQLite 文件摘要一致', t => {
+    const replay = fixture(t, 'replay', { volumes: baselineVolumes });
+    assert.equal(replay.manifest.database.sha256, baseline.manifest.database.sha256);
+  });
+  const expanded = fixture(t, 'expanded', { volumes: [...baselineVolumes, ...addedVolumes] });
+  const dbA = new DatabaseSync(baseline.path, { readOnly: true });
+  const dbB = new DatabaseSync(expanded.path, { readOnly: true });
+  try {
     const sharedDevices = [
       ['NetworkDeviceKPI', "SELECT id FROM EntNetworkElementView WHERE name IN ('Core-SW-01','Acc-SW-01') OR id='EntNetworkElementView-0001'"],
       ['ServerDeviceKPI', "SELECT id FROM PhysicalServerView WHERE name='江州计算-01' OR id='PhysicalServerView-0001'"],
@@ -59,85 +102,20 @@ try {
       for (const id of ids) {
         const rowsA = dbA.prepare(`SELECT * FROM ${kpiTable} WHERE resId=? ORDER BY ts`).all(id);
         const rowsB = dbB.prepare(`SELECT * FROM ${kpiTable} WHERE resId=? ORDER BY ts`).all(id);
-        assert.deepEqual(rowsA, rowsB, `${kpiTable} for ${id} drifted when adding C8/D1/D2/D3/D4/D5/D6`);
+        assert.ok(rowsA.length, `Missing baseline ${kpiTable} samples for ${id}`);
+        assert.deepEqual(rowsA, rowsB, `${kpiTable} for ${id} drifted when adding ${addedVolumes.join(',')}`);
       }
     }
 
-    // Tier-0 与 shared-baseline 告警在增删 C8/D1/D2/D3/D4/D5/D6 后保持完全一致（排除 C8/D1/D2/D3/D4/D5/D6 自身设备告警）
-    const alarmSql = "SELECT OCCURUTC, MEDN, ALARMNAME, SEVERITY, ACKED, CLEARED, CLEARUTC, CLEARTIME FROM T_CURRENT_ALARM WHERE MENAME NOT LIKE 'C8-%' AND MENAME NOT LIKE 'D1-%' AND MENAME NOT LIKE 'D2-%' AND MENAME NOT LIKE 'D3-%' AND MENAME NOT LIKE 'D4-%' AND MENAME NOT LIKE 'D5-%' AND MENAME NOT LIKE 'D6-%' ORDER BY OCCURUTC, MEDN, ALARMNAME";
-    assert.deepEqual(dbA.prepare(alarmSql).all(), dbB.prepare(alarmSql).all(), 'Baseline/Tier-0 alarms drifted when adding C8/D1/D2/D3/D4/D5/D6');
+    const columns = 'OCCURUTC, MEDN, MENAME, ALARMNAME, SEVERITY, ACKED, CLEARED, CLEARUTC, CLEARTIME';
+    const alarms = `SELECT ${columns} FROM T_CURRENT_ALARM`;
+    const order = `ORDER BY ${columns}`;
+    const filter = addedVolumes.map(() => 'MENAME NOT GLOB ?').join(' AND ');
+    const expected = dbA.prepare(`${alarms} ${order}`).all();
+    assert.ok(expected.length, 'Baseline must contain alarms');
+    assert.deepEqual(dbB.prepare(`${alarms} WHERE MENAME IS NULL OR (${filter}) ${order}`).all(...addedVolumes.map(id => id + '-*')), expected);
   } finally {
-    dbA.close();
     dbB.close();
+    dbA.close();
   }
-
-  // 3. 跨表一致性校验负向验证（在 min-resources-120 库副本 SAVEPOINT 内测试）
-  const checkDb = new DatabaseSync(join(rootTmp, 'min-resources-120', 'icloud.sqlite'));
-  const minManifest = JSON.parse(readFileSync(join(rootTmp, 'min-resources-120', 'manifest.json'), 'utf8'));
-  const baseValidateOpts = {
-    anchor: '2026-11-25T02:44:00Z',
-    start: minManifest.window.start,
-    examProfile: true,
-    anomalies: [{ code: 'tenant-site-mismatch', table: 'EntNetworkElementView', rowKey: 'EntNetworkElementView-C7-conflict-01' }],
-  };
-  try {
-    assert.equal(hasValidationFailures(validate(checkDb, model, minManifest.tables, baseValidateOpts)), false);
-
-    // 3a. 破坏链路冗余字段
-    checkDb.exec('SAVEPOINT neg_check');
-    checkDb.exec("UPDATE EnterprisePhysicalLink SET aNeName='WRONG_NAME' WHERE rowid=1");
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidLinkRedundancy.length > 0);
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 3b. 破坏子部件租户一致
-    checkDb.exec('SAVEPOINT neg_check');
-    checkDb.exec("UPDATE EnterpriseNetworkLTP SET tenantId='wrong-tenant' WHERE rowid=1");
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidChildOwnership.some(x => x.reason === 'child-parent-mismatch'));
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 3c. 未登记白名单的设备-站点租户冲突应被拦截
-    checkDb.exec('SAVEPOINT neg_check');
-    checkDb.exec("UPDATE EntNetworkElementView SET tenantId='wrong-tenant' WHERE name='Core-SW-01'");
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidChildOwnership.some(x => x.reason === 'tenant-site-mismatch'));
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 3d. 破坏已清除告警 CLEARTIME != CLEARUTC
-    checkDb.exec('SAVEPOINT neg_check');
-    checkDb.exec('UPDATE T_CURRENT_ALARM SET CLEARTIME=CLEARUTC+1 WHERE CLEARED=1');
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidAlarmClearTimes.length > 0);
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 3e. 给 UPS 设备挂载多余以太网口应被拦截
-    checkDb.exec('SAVEPOINT neg_check');
-    const ups = checkDb.prepare("SELECT id FROM EntNetworkElementView WHERE classification='ne.category.ups' LIMIT 1").get();
-    assert(ups, 'Expected UPS device in exam DB');
-    checkDb.prepare('UPDATE EnterpriseNetworkLTP SET refParentNE=? WHERE rowid=1').run(ups.id);
-    assert.ok(validate(checkDb, model, minManifest.tables, baseValidateOpts).invalidNonEthernetPorts.some(x => x.id === ups.id));
-    checkDb.exec('ROLLBACK TO neg_check; RELEASE neg_check');
-
-    // 4. 全卷结构化反例验收（无 --volumes 过滤，核对全部 21 卷 509 题及共享/卷专属反例零跨卷泄漏）
-    const examTestPath = fileURLToPath(new URL('./icloud-exam.test.mjs', import.meta.url));
-    const examTestRes = spawnSync(
-      process.execPath,
-      [examTestPath, join(rootTmp, 'min-resources-120', 'icloud.sqlite'), questionsDir, '2026-11-25T02:44:00Z'],
-      { encoding: 'utf8' },
-    );
-    assert.equal(examTestRes.status, 0, `Full-volume icloud-exam.test.mjs failed:\n${examTestRes.stderr}\n${examTestRes.stdout}`);
-    assert.match(examTestRes.stdout, /Passed: 509 question contracts across 21 volumes/);
-
-    // UTC 零点和刚过零点均能生成并覆盖完整题库。
-    for (const anchor of ['2026-11-25T00:00:00Z', '2026-11-25T00:30:00Z']) {
-      const output = join(rootTmp, 'early-window');
-      const result = generate({ ...baseOpts, anchor, output }, model);
-      assert.equal(result.examCoverage.questions, 509);
-      assert.equal(result.examCoverage.passed, true);
-      rmSync(output, { recursive: true });
-    }
-  } finally {
-    checkDb.close();
-  }
-
-  console.log('Passed: parameter robustness matrix (resources=120, multiple seeds/anchors), determinism, zero cross-volume perturbation, negative consistency checks, full-volume counterexamples, and early UTC windows');
-} finally {
-  rmSync(rootTmp, { recursive: true, force: true });
-}
+});

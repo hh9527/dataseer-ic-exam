@@ -122,10 +122,10 @@ export default {
     const onlineLow = builder.addDevice(NET, 'online-low', { ...swBase, name: 'D5-在线率低-01', ipAddress: '10.136.253.22' });
     builder.overrideMetric(onlineLow, 'DeviceOnlineKPI', 'onlineRate', (_id, t) => 70 + 15 * Math.sin(t / day));
 
-    // 10. 激活 OLT CPU 尖峰（025）：昨天 09:00~10:00 尖峰 95，窗口 MAX≠最新值；对照恒 55
+    // 10. 激活 OLT CPU 尖峰（025）：基座保证锚点前 45 分钟和 15 分钟各有采样，分别见证峰值 95 和回落值 40；对照恒 55
     const oltSpike = builder.addDevice(PON, 'active-olt-spike', { ...place, name: 'D5-激活OLT-01', classification: 'ne.category.olt', adminState: 'active', manufacturer: '华为', unifiedStatus: '0' });
     builder.overrideMetric(oltSpike, 'PonDeviceKPI', 'cpuUsage', (_id, t) => (
-      t >= yesterdayStart + 9 * hour && t < yesterdayStart + 10 * hour ? 95 : 40
+      t >= anchorMs - 50 * 60000 && t < anchorMs - 30 * 60000 ? 95 : 40
     ));
     const oltCalm = builder.addDevice(PON, 'active-olt-calm', { ...place, name: 'D5-激活OLT-02', classification: 'ne.category.olt', adminState: 'active', manufacturer: '华为', unifiedStatus: '0' });
     builder.overrideMetric(oltCalm, 'PonDeviceKPI', 'cpuUsage', () => 55);

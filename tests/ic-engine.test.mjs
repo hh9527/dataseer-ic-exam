@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { makeTempDir } from './support/temp-dir.mjs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
@@ -120,7 +120,7 @@ test('registry validates dependencies, cycles, duplicates and topological resolu
 });
 
 test('coverage.mjs enforces three-way inventory guard, prefix isolation and structured errors', () => {
-  const tmpDir = mkdtempSync(join(process.env.TMPDIR || join(homedir(), '.cache/tmp'), 'ic-cov-unit-'));
+  const tmpDir = makeTempDir('ic-cov-unit-');
   const db = new DatabaseSync(':memory:');
   try {
     db.exec('CREATE TABLE items (id TEXT PRIMARY KEY)');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { checkExamCoverage, ExamCoverageError } from '../data/ic/coverage.mjs';
-import { volumes as registeredVolumes } from '../data/ic/exams/registry.mjs';
+import { checkExamCoverage } from '../data/ic/coverage.mjs';
+import { assertExamReport, assertCounterexamples } from './support/exam-checks.mjs';
 
 const args = process.argv.slice(2);
 let requestedVolumes;
@@ -19,64 +19,12 @@ for (let i = 0; i < args.length; i++) {
 const [database, questions, anchor] = positional;
 assert(database && questions && anchor, 'Usage: node tests/icloud-exam.test.mjs <database> <questions> <anchor> [--volumes C6,C7]');
 
-const activeVolumes = requestedVolumes?.length
-  ? requestedVolumes.map(id => {
-    const vol = registeredVolumes.find(v => v.id === id);
-    assert(vol, `Unknown exam volume: ${id}`);
-    return vol;
-  })
-  : [...registeredVolumes];
-
 const db = new DatabaseSync(database);
-const expected = activeVolumes.reduce((sum, v) => sum + v.questionCount, 0);
-
 try {
   const report = checkExamCoverage(db, questions, { anchor, volumes: requestedVolumes });
-  assert.equal(report.questions, expected);
-  assert.equal(report.passed, true);
-
-  if (activeVolumes.some(v => v.id === 'A2')) {
-    const a2004 = report.results.find(q => q.id === 'A2-004');
-    assert.equal(a2004.status, 'requires-interpretation');
-    assert.match(a2004.task, /30MB/);
-  }
-  if (activeVolumes.some(v => v.id === 'C4')) {
-    assert.equal(report.results.find(q => q.id === 'C4-028').status, 'requires-interpretation');
-  }
-
-  let totalCounterexamples = 0;
-  for (const volume of activeVolumes) {
-    for (const ce of volume.counterexamples ?? []) {
-      totalCounterexamples++;
-      const sql = typeof ce.sql === 'function' ? ce.sql(anchor) : ce.sql;
-      db.exec('SAVEPOINT coverage_counterexample');
-      try {
-        db.exec(sql);
-        assert.throws(
-          () => checkExamCoverage(db, questions, { anchor, volumes: requestedVolumes }),
-          err => {
-            assert(err instanceof ExamCoverageError, `${ce.questionId}: expected ExamCoverageError`);
-            assert(
-              err.failures.some(f => f.id === ce.questionId && f.checkIndex === ce.checkIndex),
-              `${ce.questionId}: expected failure at checkIndex=${ce.checkIndex}, got ${JSON.stringify(err.failures)}`,
-            );
-            if (!ce.sharedFixture) {
-              assert(
-                err.failures.every(f => f.volume === volume.id),
-                `${ce.questionId}: volume-exclusive counterexample leaked into other volumes: ${JSON.stringify(err.failures)}`,
-              );
-            }
-            return true;
-          },
-          ce.questionId,
-        );
-      } finally {
-        db.exec('ROLLBACK TO coverage_counterexample; RELEASE coverage_counterexample');
-      }
-    }
-  }
-
-  console.log(`Passed: ${expected} question contracts across ${activeVolumes.length} volumes, ${totalCounterexamples} structured counterexamples`);
+  const activeVolumes = assertExamReport(report, requestedVolumes);
+  const count = assertCounterexamples(db, questions, anchor, activeVolumes, requestedVolumes);
+  console.log(`Passed: ${report.questions} question contracts across ${activeVolumes.length} volumes, ${count} structured counterexamples`);
 } finally {
   db.close();
 }

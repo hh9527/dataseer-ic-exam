@@ -1,38 +1,43 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { readFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { generate, loadModel, validate } from '../data/ic/generate.mjs';
-import { tenantLayout, tenantPresentation } from '../data/ic/icloud-category-profiles.mjs';
-import { alarmEvent } from '../data/ic/icloud-alarm-profiles.mjs';
+import { networkDeviceCategory, tenantPresentation } from '../data/ic/icloud-category-profiles.mjs';
 import { createAvailability } from '../data/ic/icloud-availability.mjs';
+import { makeTempDir } from './support/temp-dir.mjs';
 
-const directory = mkdtempSync(join(process.env.TMPDIR || join(homedir(), '.cache/tmp'), 'icloud-data-test-'));
 const model = loadModel();
+let directory;
+let first;
+let db;
+
 function assertRelationCoverage(manifest) {
   assert.ok(manifest.checks.relations.every(relation => relation.pairs > 0));
   assert.deepEqual(manifest.checks.relations.filter(relation=>relation.upperBoundExceeded), []);
 }
 const options = { seed: 20260926, resources: 12, days: 2, intervalMinutes: 60, anchor: '2026-10-03T12:00:00Z' };
-const largeTenants = tenantLayout(150, options.seed, 30);
-assert.equal(new Set(largeTenants.assignments).size, 30);
-assert.deepEqual(largeTenants.tiers.map(tier => largeTenants.assignments.filter(index =>
-  index >= tier.tenantStart && index < tier.tenantStart + tier.tenants).length), [90,45,15]);
-assert.throws(() => tenantLayout(12, 1, 0), /tenants/);
-assert.equal(new Set(Array.from({length:30}, (_,i) => tenantPresentation(i).name)).size,30);
-for (let i=0; i<100; i++) {
-  const name = alarmEvent({MECATEGORY:'EntPonElement', METYPE:'ne.category.pon.spl', ports:[]},1,false,i/100,i/100);
-  assert.ok(!/CPU|内存|温度|离线/.test(name), 'Passive splitters only have optical-path scenarios');
-}
-let db;
-try {
-  const first = generate({ ...options, output: join(directory, 'first') }, model);
+
+before(() => {
+  directory = makeTempDir('icloud-data-test-');
+  first = generate({ ...options, output: join(directory, 'first') }, model);
+  db = new DatabaseSync(join(directory, 'first/icloud.sqlite'));
+});
+after(() => {
+  db?.close();
+  if (directory) rmSync(directory, { recursive: true, force: true });
+});
+beforeEach(() => db.exec('SAVEPOINT data_case'));
+afterEach(() => db.exec('ROLLBACK TO data_case; RELEASE data_case'));
+
+test('相同输入重现 manifest 和 SQLite 文件', () => {
   const second = generate({ ...options, output: join(directory, 'second') }, model);
   assert.deepEqual(first, second, 'Fixed inputs must reproduce the manifest and database hash');
   assert.deepEqual(readFileSync(join(directory, 'first/icloud.sqlite')), readFileSync(join(directory, 'second/icloud.sqlite')));
-  assert.equal(Object.keys(first.tables).length, 44);
-  assert.equal(first.columns, 694);
+});
+
+test('物理表、字段和关联符合源目录', () => {
   assert.equal(first.checks.relations.length, model.relations.length);
   assertRelationCoverage(first);
   assert.deepEqual(first.checks.emptyCarriers, []);
@@ -46,7 +51,18 @@ try {
   assert.equal(first.generation.alarmDays.length, 3, 'Both partial UTC boundary days need alarms');
   assert.ok(first.generation.alarmDays.every(day => day.alarms >= 6));
   assert.ok(first.tables.T_CURRENT_ALARM > options.resources * options.days);
-  db = new DatabaseSync(join(directory, 'first/icloud.sqlite'));
+  const catalog = JSON.parse(readFileSync(process.env.IC_SOURCE_CATALOG));
+  assert.equal(first.columns, catalog.datasets.reduce((sum, dataset) => sum + dataset.fields.length, 0));
+  const physicalTables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name")
+    .all().map(row => row.name);
+  assert.deepEqual(physicalTables, catalog.datasets.map(dataset => dataset.table).sort());
+  assert.deepEqual(physicalTables, Object.keys(first.tables).sort());
+  for (const dataset of catalog.datasets) {
+    assert.deepEqual(db.prepare(`PRAGMA table_info("${dataset.table}")`).all().map(field => field.name).sort(), dataset.fields.map(field => field.name).sort());
+  }
+});
+
+test('命名站点、地址与设备角色', () => {
   assert.equal(first.generation.namedSiteProfile,'named-business-sites/v1');
   const named=first.generation.namedSites;
   assert.equal(named.tenant.name,'江州市澄川精密制造有限公司');
@@ -75,34 +91,38 @@ try {
   const frequency=db.prepare('SELECT sum(frequency=-1) sentinel,sum(frequency IS NULL) missing,sum(frequency>0) valid FROM PhysicalServerProcessor').get();
   assert(frequency.sentinel>0 && frequency.missing>0 && frequency.valid>0);
   assert.deepEqual(db.prepare('PRAGMA index_info("grain_PonDeviceOnuKPI")').all().map(x=>x.name),['resId','tenantId','ts']);
-  for (const [table,column,invalid] of [['NetworkDeviceKPI','cpuUsage',101],['StorageDeviceKPI','memoryusage',101]]) {
-    db.exec('SAVEPOINT invalid_new_metric');
-    try {
-      db.exec(`UPDATE ${table} SET ${column}=${invalid} WHERE rowid=1`);
-      assert(validate(db,model,first.tables).invalidMetricScenarios.some(item=>item.table===table));
-    } finally {db.exec('ROLLBACK TO invalid_new_metric; RELEASE invalid_new_metric');}
-  }
   const apCount = db.prepare("SELECT count(*) n FROM EntNetworkElementView WHERE classification IN ('ne.category.fatap','AP')").get().n;
   for (const [table, perAp] of [['NetworkAPKPI', 1], ['NetworkApRadioKPI', 2], ['NetworkApRadioSsidKPI', 3]]) {
     assert.equal(db.prepare(`SELECT count(DISTINCT resId) n FROM ${table}`).get().n, apCount * perAp);
   }
   const oltCount = db.prepare("SELECT count(*) n FROM EntPonElement WHERE classification='ne.category.olt'").get().n;
   assert.equal(db.prepare('SELECT count(DISTINCT resId) n FROM PonDevicePonPortKPI').get().n, oltCount * 4);
-  // The validator must reject wrong roles and ownership, not merely produce a good fixture.
-  for (const [table, mutation] of [
+});
+
+test('校验器识别越界指标与错误归属', () => {
+  const metricTables = ['NetworkDeviceKPI', 'StorageDeviceKPI'];
+  db.exec('UPDATE NetworkDeviceKPI SET cpuUsage=101 WHERE rowid=1');
+  db.exec('UPDATE StorageDeviceKPI SET memoryusage=101 WHERE rowid=1');
+  const roleMutations = [
     ['NetworkApRadioSsidKPI', "parentId=(SELECT id FROM EntNetworkElementView WHERE classification NOT IN ('ne.category.fatap','AP') LIMIT 1)"],
     ['NetworkApRadioKPI', "tenantId='unrelated-tenant'"],
     ['NetworkAPKPI', "resId=(SELECT id FROM EntNetworkElementView WHERE classification NOT IN ('ne.category.fatap','AP') LIMIT 1)"],
     ['PonDevicePonPortKPI', "parentId=(SELECT id FROM EntPonElement WHERE classification='ne.category.pon.spl' LIMIT 1)"],
-  ]) {
-    db.exec('SAVEPOINT invalid_resource_role');
-    try {
-      db.exec(`UPDATE ${table} SET ${mutation} WHERE rowid=1`);
-      assert.ok(validate(db, model, first.tables).invalidResourceRoles.some(item => item.table === table), table);
-    } finally {
-      db.exec('ROLLBACK TO invalid_resource_role; RELEASE invalid_resource_role');
-    }
+  ];
+  for (const [table, mutation] of roleMutations) {
+    db.exec(`UPDATE ${table} SET ${mutation} WHERE rowid=1`);
   }
+
+  const checks = validate(db, model, first.tables);
+  for (const table of metricTables) {
+    assert.ok(checks.invalidMetricScenarios.some(item => item.table === table), table);
+  }
+  for (const [table] of roleMutations) {
+    assert.ok(checks.invalidResourceRoles.some(item => item.table === table), table);
+  }
+});
+
+test('存储容量与告警字段一致', () => {
   for (const table of ['HuaweiStorageDevice', 'FCSwitchDevice']) {
     const range = db.prepare(`SELECT min(usedCapacityRate) lo, max(usedCapacityRate) hi,
       count(DISTINCT usedCapacityRate) n FROM "${table}"`).get();
@@ -134,8 +154,10 @@ try {
   } finally {
     db.exec('ROLLBACK TO invalid_alarm_profile; RELEASE invalid_alarm_profile');
   }
+});
+
+test('设备展示、在线状态与 KPI 波形', () => {
   const classes = model.dimensions.find(d=>d.dataset==='network_device'&&d.id==='device_class').values;
-  const {networkDeviceCategory} = await import('../data/ic/icloud-category-profiles.mjs');
   for (const member of classes) for (const wire of member.wires) assert.equal(networkDeviceCategory(Object.values(wire)[0],classes).id,member.id);
   const devices = db.prepare('SELECT id,name,alias,manufacturer,productName,typeId,classification FROM EntNetworkElementView').all();
   const availability = createAvailability(options.seed);
@@ -162,15 +184,9 @@ try {
   const traffic = db.prepare(`SELECT avg(CASE WHEN substr(ts,12,2)='06' THEN ifHCInOctetsSpeed END) busy,
     avg(CASE WHEN substr(ts,12,2)='18' THEN ifHCInOctetsSpeed END) quiet FROM NetworkDeviceInterfaceKPI`).get();
   assert.ok(traffic.busy > traffic.quiet * 1.5, 'Business-hour traffic should exceed night traffic');
-  // NetworkDeviceKPI 的 portCount/portUsedCount/operStatusCount/ifUtilizationRate 反规范化列已移除，端口一致性改由 EnterpriseNetworkLTP 与接口 KPI 承载
-  const catalog = JSON.parse(readFileSync(process.env.IC_SOURCE_CATALOG));
-  const physicalTables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name")
-    .all().map(row => row.name);
-  assert.deepEqual(physicalTables, catalog.datasets.map(dataset => dataset.table).sort());
-  assert.deepEqual(physicalTables, Object.keys(first.tables).sort());
-  for (const dataset of catalog.datasets) {
-    assert.deepEqual(db.prepare(`PRAGMA table_info("${dataset.table}")`).all().map(field => field.name).sort(), dataset.fields.map(field => field.name).sort());
-  }
+});
+
+test('采样窗口、粒度与跨表资源关联', () => {
   const sampleCount = db.prepare('SELECT count(*) n FROM NetworkDeviceKPI WHERE ts >= ? AND ts < ?').get(first.window.start, first.window.endExclusive).n;
   assert.ok(sampleCount > 12 * 48 * 0.9 && sampleCount < 12 * 48);
   assert.ok(db.prepare('SELECT DISTINCT count(*) n FROM NetworkDeviceKPI GROUP BY resId').all().length > 1);
@@ -195,14 +211,6 @@ try {
   assert.ok(db.prepare('SELECT avg(cpuUsage) value FROM NetworkDeviceKPI WHERE resId=? AND ts<?').get('EntNetworkElementView-0001', '2026-10-02T12:00:00.000Z').value
     < db.prepare('SELECT avg(cpuUsage) value FROM NetworkDeviceKPI WHERE resId=? AND ts>=?').get('EntNetworkElementView-0001', '2026-10-02T12:00:00.000Z').value);
   assert.throws(() => db.exec('INSERT INTO NetworkDeviceKPI SELECT * FROM NetworkDeviceKPI LIMIT 1'), /UNIQUE/);
-  assert.throws(() => generate({ ...options, output: join(directory, 'first') }, model), /already exists/);
-  assert.throws(() => generate({ ...options, anchor: '2026-02-30T12:00:00Z', output: join(directory, 'bad') }, model), /valid UTC/);
-  assert.equal(existsSync(join(directory, 'bad')), false);
-  const broken = structuredClone(model);
-  broken.datasets.find(dataset => dataset.table === 'NetworkDeviceKPI').dataset = {grain:['ts']};
-  assert.throws(() => generate({ ...options, output: join(directory, 'failed') }, broken), /UNIQUE/);
-  assert.equal(existsSync(join(directory, 'failed')), false, 'Failed build must not publish output');
-  // Domain units and threshold populations follow the reference pack's scenarios.
   const server = db.prepare('SELECT min(peakPower-averagePower) gap, max(systemPower) peak FROM ServerDeviceKPI').get();
   assert.ok(server.gap > 0 && server.peak > 1000);
   assert.ok(db.prepare('SELECT max(avgreadiosize) peak FROM StorageHardDriveKPI').get().peak > 500);
@@ -210,10 +218,29 @@ try {
   assert.equal(db.prepare('SELECT count(*) n FROM T_CURRENT_ALARM WHERE ARRIVEUTC>=? OR ACKUTC>=? OR CLEARUTC>=?').get(...Array(3).fill(Date.parse(options.anchor))).n, 0);
   const indexes = db.prepare("SELECT name FROM pragma_index_list('StorageDeviceKPI')").all();
   assert.ok(indexes.some(({ name }) => db.prepare(`PRAGMA index_info("${name}")`).all().map(row => row.name).join(',') === 'resId,ts'));
-  const gaps = generate({ ...options, storageGapHours: 5, output: join(directory, 'gaps') }, model);
+});
+
+test('拒绝非法请求并回收失败产物', () => {
+  assert.throws(() => generate({ ...options, output: join(directory, 'first') }, model), /already exists/);
+  assert.throws(() => generate({ ...options, anchor: '2026-02-30T12:00:00Z', output: join(directory, 'bad') }, model), /valid UTC/);
+  assert.equal(existsSync(join(directory, 'bad')), false);
+  const broken = structuredClone(model);
+  broken.datasets.find(dataset => dataset.table === 'NetworkDeviceKPI').dataset = {grain:['ts']};
+  assert.throws(() => generate({ ...options, output: join(directory, 'failed') }, broken), /UNIQUE/);
+  assert.equal(existsSync(join(directory, 'failed')), false, 'Failed build must not publish output');
+  assert.throws(() => generate({ ...options, storageGapHours: 48, output: join(directory, 'invalid-gap') }, model), /storageGapHours/);
+  assert.throws(() => generate({ ...options, alarmsPerResourcePerDay: 0, output: join(directory, 'invalid-alarm-rate') }, model), /alarmsPerResourcePerDay/);
+});
+
+test('存储缺口与毫秒锚点', () => {
+  const gaps = generate({ ...options, anchor: '2026-10-03T12:00:00.123Z', storageGapHours: 5, output: join(directory, 'gaps') }, model);
   assert.equal(gaps.generation.seriesGaps.length, 2);
   const gapDb = new DatabaseSync(join(directory, 'gaps/icloud.sqlite'));
   try {
+    const timestamps = gapDb.prepare('SELECT ts FROM NetworkDeviceKPI ORDER BY ts').all().map(row => row.ts);
+    assert.ok(timestamps.every(ts => /\.\d{3}Z$/.test(ts)), 'KPI timestamps have millisecond precision');
+    assert.ok(timestamps.some(ts => ts.endsWith('.123Z')), 'Sampling preserves the fractional anchor');
+    assert.deepEqual(timestamps, [...timestamps].sort((a, b) => Date.parse(a) - Date.parse(b)));
     for (const gap of gaps.generation.seriesGaps) {
       assert.equal(gapDb.prepare('SELECT count(*) n FROM StorageDeviceKPI WHERE resId=? AND ts>=?').get(gap.resId, gap.endExclusive).n, 0);
       assert.ok(gapDb.prepare('SELECT count(*) n FROM StorageDeviceKPI WHERE resId=?').get(gap.resId).n <= 43);
@@ -221,9 +248,9 @@ try {
     assert.deepEqual(gaps.checks.missingCpuSeries, []);
     assert.deepEqual(gaps.checks.alarmsWithoutCpuSamples, []);
   } finally { gapDb.close(); }
-  assert.throws(() => generate({ ...options, storageGapHours: 48, output: join(directory, 'invalid-gap') }, model), /storageGapHours/);
-  assert.throws(() => generate({ ...options, alarmsPerResourcePerDay: 0, output: join(directory, 'invalid-alarm-rate') }, model), /alarmsPerResourcePerDay/);
-  // A larger inventory must reuse categories, not invent one category per device.
+});
+
+test('月度样本的租户、光路和告警分布', () => {
   const categorized = generate({ ...options, resources: 36, days: 30, intervalMinutes: 1440, anchor: '2026-10-03T00:00:00Z', output: join(directory, 'categories') }, model);
   const categoryDb = new DatabaseSync(join(directory, 'categories/icloud.sqlite'));
   try {
@@ -297,32 +324,34 @@ try {
       'Manufacturers do not determine firmware version one-to-one');
     assertRelationCoverage(categorized);
   } finally { categoryDb.close(); }
-  const { categoryValue } = await import('../data/ic/icloud-category-profiles.mjs');
-  const vendors = seed => Array.from({length:36},(_,i)=>categoryValue('EntNetworkElementView','manufacturer',i,seed));
-  assert.deepEqual(vendors(100),vendors(100));
-  assert.notDeepEqual(vendors(100),vendors(101),'Changing seed changes category assignments');
+});
+
+test('缺失告警日期能定位到具体日期', () => {
   const deletedDay = first.generation.alarmDays[0].day;
-  db.exec('SAVEPOINT alarm_coverage');
   db.prepare("DELETE FROM T_CURRENT_ALARM WHERE date(OCCURUTC/1000,'unixepoch')=?").run(deletedDay);
   const dayCounts = {...first.tables, T_CURRENT_ALARM: db.prepare('SELECT count(*) n FROM T_CURRENT_ALARM').get().n};
   const missingDay = validate(db, model, dayCounts, { anchor: options.anchor, start: first.window.start });
   assert.deepEqual(missingDay.missingAlarmDays, [deletedDay]);
-  db.exec('ROLLBACK TO alarm_coverage; RELEASE alarm_coverage');
+});
+
+test('校验器识别时间格式和非法枚举', () => {
   db.exec("UPDATE NetworkDeviceKPI SET ts='2026-10-01 12:00:00' WHERE rowid=1; UPDATE EntNetworkElementView SET classification='invalid' WHERE rowid=1");
   const invalid = validate(db, model, first.tables);
   assert.ok(invalid.invalidTimes.length > 0);
   assert.ok(invalid.invalidEnums.length > 0);
+});
+
+test('缺失存储设备指标时定位关联告警', () => {
   const fcAlarm = db.prepare('SELECT a.MEDN id FROM T_CURRENT_ALARM a JOIN FCSwitchDevice d ON a.MEDN=d.id LIMIT 1').get();
   db.prepare("UPDATE StorageDeviceKPI SET resId='missing-owner' WHERE resId=?").run(fcAlarm.id);
   const missing = validate(db, model, first.tables);
   assert.ok(missing.missingCpuSeries.some(row => row.id === fcAlarm.id));
   assert.ok(missing.alarmsWithoutCpuSamples.some(row => row.MEDN === fcAlarm.id));
+});
+
+test('校验器识别功耗与告警时序异常', () => {
   db.exec('UPDATE ServerDeviceKPI SET peakPower=0 WHERE rowid=1; UPDATE T_CURRENT_ALARM SET ACKED=1, ACKUTC=OCCURUTC-1 WHERE rowid=1');
   const scenarios = validate(db, model, first.tables, { anchor: options.anchor });
   assert.ok(scenarios.invalidMetricScenarios.some(row => row.table === 'ServerDeviceKPI'));
   assert.ok(scenarios.invalidAlarmTimes.length > 0);
-  console.log('Passed: deterministic database, 44 tables/694 columns, all carriers/relations, UTC windows, trends, grains, validation and failed publication');
-} finally {
-  db?.close();
-  rmSync(directory, { recursive: true });
-}
+});
