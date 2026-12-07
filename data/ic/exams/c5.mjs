@@ -53,8 +53,8 @@ export default {
     w.add('C5-028', resources('EntTerminalElement', 'd.blockStatus=1'), 5);
     w.extra('C5-028', resources('EntTerminalElement', 'd.blockStatus=2'), 5);
     w.boundary('C5-029', '整机统一状态无法区分通信异常和独立的硬件健康故障');
-    w.add('C5-030', resources(PON, "d.classification='ne.category.olt' AND d.unifiedStatus='0'"), 10, 'OLT 全部在线，离线零命中为预期场景');
-    w.extra('C5-030', `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${PON} WHERE classification='ne.category.olt' AND unifiedStatus IS NOT '0')`);
+    w.add('C5-030', resources(PON, "d.classification='ne.category.olt' AND d.unifiedStatus IN ('1','3')"), 2, '共享基座提供两台当前离线 OLT；按 Offline 状态码完整输出');
+    w.extra('C5-030', resources(PON, "d.classification='ne.category.olt' AND d.unifiedStatus='0'"), 10);
     // 031–032 由 C1 退役重生：分类枚举输出形态（站点网络设备 / 租户网络设备）
     w.add('C5-031', `SELECT d.classification FROM ${network} d WHERE ${hq} AND d.unifiedStatus='0' GROUP BY d.classification`, 2);
     w.add('C5-032', `SELECT d.classification FROM ${network} d WHERE ${company} AND d.unifiedStatus='0' GROUP BY d.classification`, 3);
@@ -64,6 +64,6 @@ export default {
     { questionId: 'C5-001', checkIndex: 0, sql: `UPDATE ${STO} SET ipAddress='10.0.0.1' WHERE ipAddress='192.0.2.1'; UPDATE ${PON} SET ipAddress='10.0.0.1' WHERE ipAddress='192.0.2.1'`, sharedFixture: true },
     { questionId: 'C5-013', checkIndex: 0, sql: `UPDATE ${NET} SET ipAddress='192.0.2.200' WHERE ipAddress LIKE '10.%'`, sharedFixture: true },
     { questionId: 'C5-028', checkIndex: 0, sql: 'UPDATE EntTerminalElement SET blockStatus=0 WHERE blockStatus=1', sharedFixture: true },
-    { questionId: 'C5-030', checkIndex: 1, sql: `UPDATE ${PON} SET unifiedStatus='1' WHERE id=(SELECT id FROM ${PON} WHERE classification='ne.category.olt' LIMIT 1)`, sharedFixture: true },
+    { questionId: 'C5-030', checkIndex: 0, sql: `UPDATE ${PON} SET unifiedStatus='0' WHERE name IN ('Shared-离线OLT-01','Shared-离线OLT-02')`, sharedFixture: true },
   ],
 };

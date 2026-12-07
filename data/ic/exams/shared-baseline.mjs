@@ -245,6 +245,14 @@ export default {
       r.productName = 'MA5600';
       r.unifiedStatus = '0';
     }
+    // 两台当前离线 OLT（状态码 1/3）：支撑 C5-030 的离线清单与 D6-005 的「当前状态 vs 历史采样」分离，
+    // 并保留历史不可达比率实际采样。认领已在上方循环完成，这里只改写身份、状态与指标。
+    const offlineOlts = [[olts[10], '1', 'Shared-离线OLT-01', (_id, t) => 8 + 3 * Math.sin(t / day)],
+      [olts[11], '3', 'Shared-离线OLT-02', (_id, t) => 8 + 4 * Math.cos(t / day)]];
+    for (const [r, status, name, rate] of offlineOlts) {
+      Object.assign(r, { name, alias: name, unifiedStatus: status });
+      builder.overrideMetric(r, 'PonDeviceKPI', 'neContrlableRate', rate);
+    }
     placeInHq(olts[0]);
     for (const r of pon) {
       if (r.parentOltResId === olts[0].id) {
