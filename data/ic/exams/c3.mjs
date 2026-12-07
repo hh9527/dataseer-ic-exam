@@ -56,7 +56,7 @@ export default {
     // 跨源/多步（4）
     w.add(c3(27), `SELECT c.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE c.capacity IN (SELECT capacity FROM PhysicalServerDisk WHERE parentResId=(SELECT oriResId FROM ${SRV} WHERE name='江州计算-01')) AND d.name!='江州计算-01'`);
     w.extra(c3(27), `SELECT c.id FROM SYS_StorageDisk c WHERE CAST(c.totalCapacity AS INTEGER) IN (SELECT capacity FROM PhysicalServerDisk WHERE parentResId=(SELECT oriResId FROM ${SRV} WHERE name='江州计算-01'))`);
-    w.add(c3(28), component('PhysicalServerDisk', SRV, 'oriResId', `${hq} AND c.capacity>1024`), 1, '保留容量量纲瑕疵：按 GB 解释 1T=1024GB 命中，按 MB 解释零命中；允许澄清或明确口径');
+    w.add(c3(28), component('PhysicalServerDisk', SRV, 'oriResId', `${hq} AND c.capacity > 1000000`), 1, '按 MB 比较，1 TB 等于 1000000 MB');
     const healthCounts = (table, owner, key) =>
       `SELECT '${table}' AS source, unifiedHealthStatus, COUNT(*) AS componentCount
        FROM (${component(table, owner, key, company)})

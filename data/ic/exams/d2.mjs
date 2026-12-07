@@ -29,7 +29,7 @@ export default {
 
     // 3. 异常硬盘服务器（部件健康上卷反例靶）
     const srvBadDisk = builder.addDevice(SRV, 'bad-disk-01', { ...place, name: 'D2-异常盘服务器-01', classification: 'ne.category.server.rack', manufacturer: '华为', unifiedStatus: '0' });
-    builder.addComponent('PhysicalServerDisk', srvBadDisk, 'bad-disk-01', { name: 'D2-异常盘-01', unifiedHealthStatus: 2, capacity: 960 });
+    builder.addComponent('PhysicalServerDisk', srvBadDisk, 'bad-disk-01', { name: 'D2-异常盘-01', unifiedHealthStatus: 2, capacity: 960000 });
 
     // 3b. 高内存存储 + 风扇（D2-001 双域声明的存储源保障）
     const stoHot = builder.addDevice(STO, 'hot-mem-store-01', { ...place, name: 'D2-高内存存储-01', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0' });
@@ -101,8 +101,8 @@ export default {
     w.add(d2(11), `SELECT d.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE c.unifiedHealthStatus=2 AND d.name='D2-异常盘服务器-01'`);
     w.add(d2(12), `SELECT d.id FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id WHERE p.operState='inactive' AND ${sw}`);
     w.add(d2(13), `SELECT k.cpuUsage FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id JOIN EnterpriseFrame f ON f.refParentNE=d.id WHERE f.name='EnterpriseFrame-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`);
-    w.add(d2(14), `SELECT d.ipAddress FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND c.capacity<1024`);
-    w.extra(d2(14), `SELECT d.ipAddress FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND CAST(c.totalCapacity AS INTEGER)<1024`);
+    w.add(d2(14), `SELECT d.ipAddress FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND c.capacity >= 0 AND c.capacity < 1000000`);
+    w.extra(d2(14), `SELECT d.ipAddress FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND CAST(c.totalCapacity AS INTEGER) BETWEEN 0 AND 999999`);
 
     // C 关系与组织跳（015–021）
     w.add(d2(15), `SELECT u.id FROM ${PON} u JOIN ${PON} o ON u.refParentSubnet=o.refParentSubnet WHERE o.name='10.88.0.91' AND u.classification='ne.category.pon.onu'`, 2, '名称=IP 解析：参照设备名称为 IP 形字符串且与 ipAddress 不同值，按 name 还是 ipAddress 匹配须澄清或声明');

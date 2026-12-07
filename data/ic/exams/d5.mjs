@@ -36,8 +36,8 @@ export default {
     builder.addTerminal(termSw, 'term-02', { name: 'D5-终端-02', vendor: '惠普', status: 1 });
     builder.addDevice(SRV, 'zero-disk-srv', { ...srvBase, name: 'D5-无盘服务器-01' });
     const multiDisk = builder.addDevice(SRV, 'multi-disk-srv', { ...srvBase, name: 'D5-多盘服务器-01' });
-    builder.addComponent('PhysicalServerDisk', multiDisk, 'disk-ssd', { name: 'D5-固态盘-01', manufacturer: '希捷', mediaType: 'SSD', capacity: 960, unifiedHealthStatus: 1 });
-    builder.addComponent('PhysicalServerDisk', multiDisk, 'disk-hdd', { name: 'D5-机械盘-01', manufacturer: '希捷', mediaType: 'HDD', capacity: 1920, unifiedHealthStatus: 1 });
+    builder.addComponent('PhysicalServerDisk', multiDisk, 'disk-ssd', { name: 'D5-固态盘-01', manufacturer: '希捷', mediaType: 'SSD', capacity: 960000, unifiedHealthStatus: 1 });
+    builder.addComponent('PhysicalServerDisk', multiDisk, 'disk-hdd', { name: 'D5-机械盘-01', manufacturer: '希捷', mediaType: 'HDD', capacity: 1920000, unifiedHealthStatus: 1 });
     builder.addDevice(NET, 'zero-port-dev', { ...swBase, name: 'D5-零接口网络设备-01', ports: 0 });
     const portDev = builder.addDevice(NET, 'port-dev', { ...swBase, name: 'D5-有接口网络设备-01', ports: 2 });
     builder.addDevice(PON, 'empty-olt', { ...place, name: 'D5-空挂OLT-01', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0' });
@@ -100,8 +100,8 @@ export default {
     // 8. 静态容量档位人群（010）与跨源盘档（030）：存储盘 SSD 档 + NL_SAS 档（无 HDD 档，不得静当 HDD）
     const stoA = builder.addDevice(STO, 'storage-a', { ...place, name: 'D5-存储-01', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0', totalCapacity: 10000000 });
     builder.addDevice(STO, 'storage-b', { ...place, name: 'D5-存储-02', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0', totalCapacity: 20000000 });
-    builder.addComponent('SYS_StorageDisk', stoA, 'ssd-01', { name: 'D5-存储SSD盘-01', diskType: 'ssd_disk', totalCapacity: '960', unifiedHealthStatus: 1 });
-    builder.addComponent('SYS_StorageDisk', stoA, 'nlsas-01', { name: 'D5-存储NL-SAS盘-01', diskType: 'NL_SAS', totalCapacity: '1920', unifiedHealthStatus: 1 });
+    builder.addComponent('SYS_StorageDisk', stoA, 'ssd-01', { name: 'D5-存储SSD盘-01', diskType: 'ssd_disk', totalCapacity: '960000', unifiedHealthStatus: 1 });
+    builder.addComponent('SYS_StorageDisk', stoA, 'nlsas-01', { name: 'D5-存储NL-SAS盘-01', diskType: 'NL_SAS', totalCapacity: '1920000', unifiedHealthStatus: 1 });
 
     // 9. 10.136 网段在线率高低设备-日（008/023/024）：在线率仅网络域发布（DeviceOnlineKPI），
     // 高档恒 100、低档 55..85 非零，缺样由种子缺样机制天然提供，缺样不补零

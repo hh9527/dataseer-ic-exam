@@ -58,8 +58,8 @@ export default {
     w.add(c4(26), resources(network, "d.unifiedStatus IN ('1','3')"), 3);
     w.extra(c4(26), resources(network, "d.unifiedStatus='0'"), 10);
     w.add(c4(27), `SELECT classification FROM ${SRV} WHERE classification IN ('ne.category.server.rack','ne.category.server.blade') GROUP BY classification`, 2);
-    w.add(c4(28), `SELECT DISTINCT d.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${hq} AND c.capacity>1024`, 1, '磁盘容量单位未声明，>1T 解释为 1024GB；允许澄清或明确口径');
-    w.extra(c4(28), `SELECT DISTINCT d.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${hq} AND c.capacity<=1024`, 1);
+    w.add(c4(28), `SELECT DISTINCT d.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${hq} AND c.capacity > 1000000`, 1, '按 MB 比较，1 TB 等于 1000000 MB');
+    w.extra(c4(28), `SELECT DISTINCT d.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${hq} AND c.capacity BETWEEN 0 AND 1000000`, 1);
     w.add(c4(29), `SELECT id FROM (${c4Union}) d WHERE ${company}`, 30);
     w.add(c4(30), `SELECT subClassName FROM ${STO} GROUP BY subClassName`, 3);
 

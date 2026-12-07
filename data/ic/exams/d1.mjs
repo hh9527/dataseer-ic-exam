@@ -46,9 +46,9 @@ export default {
     builder.addComponent('EnterpriseSlot', hub, 'pwr-slot-01', { name: 'D1-电源插槽-01', functionType: 'PWR', unifiedHealthStatus: 1 });
 
     // 5. 硬盘人群：服务器盘发布 interfaceType/mediaType，存储盘值域不对称（无 PCIe/HDD）
-    builder.addComponent('PhysicalServerDisk', srvDisk, 'pcie-01', { name: 'D1-PCIe盘-01', interfaceType: 'PCIe', mediaType: 'SSD', capacity: 1920, unifiedHealthStatus: 1 });
-    builder.addComponent('PhysicalServerDisk', srvDisk, 'hdd-01', { name: 'D1-机械盘-01', interfaceType: 'SAS', mediaType: 'HDD', capacity: 960, unifiedHealthStatus: 1 });
-    builder.addComponent('SYS_StorageDisk', sto, 'sas-01', { name: 'D1-存储SAS盘-01', diskType: 'sas_disk', totalCapacity: '960', unifiedHealthStatus: 1 });
+    builder.addComponent('PhysicalServerDisk', srvDisk, 'pcie-01', { name: 'D1-PCIe盘-01', interfaceType: 'PCIe', mediaType: 'SSD', capacity: 1920000, unifiedHealthStatus: 1 });
+    builder.addComponent('PhysicalServerDisk', srvDisk, 'hdd-01', { name: 'D1-机械盘-01', interfaceType: 'SAS', mediaType: 'HDD', capacity: 960000, unifiedHealthStatus: 1 });
+    builder.addComponent('SYS_StorageDisk', sto, 'sas-01', { name: 'D1-存储SAS盘-01', diskType: 'sas_disk', totalCapacity: '960000', unifiedHealthStatus: 1 });
 
     // 6. 分光器对照（「全网」口径是否计入无源部件）与异常链路
     builder.addDevice(PON, 'spl-01', { ...place, name: 'D1-分光器-01', classification: 'ne.category.pon.spl', unifiedStatus: '0' });

@@ -22,7 +22,7 @@ export default {
 
     // 2. 参照服务器与参照盘（属性匹配/跨源容量参照）
     const refSrv = builder.addDevice(SRV, 'ref-srv-01', { ...place, name: 'D3-参照服务器-01', classification: 'ne.category.server.rack', manufacturer: '华为', unifiedStatus: '0' });
-    builder.addComponent('PhysicalServerDisk', refSrv, 'ref-disk-01', { name: 'D3-参照盘-01', capacity: 1920, unifiedHealthStatus: 1 });
+    builder.addComponent('PhysicalServerDisk', refSrv, 'ref-disk-01', { name: 'D3-参照盘-01', capacity: 1920000, unifiedHealthStatus: 1 });
 
     // 3. 空厂商存储（NULL 参照三值逻辑）
     builder.addDevice(STO, 'null-vendor-01', { ...place, name: 'D3-空厂商存储-01', subClassName: 'EnterpriseStorage', manufacturer: null, unifiedStatus: '0' });
@@ -92,7 +92,7 @@ export default {
     w.add(d3(19), resources(PON, "d.name='10.88.0.93'"), 1, '名称=IP 参照分叉：按 name 命中华为 OLT，按 ipAddress 命中新华三 ONU，匹配字段须澄清或声明');
     w.extra(d3(19), resources(PON, "d.ipAddress='10.88.0.93'"));
     w.add(d3(20), resources(NET, "d.manufacturer='华为'"), 10, '参照物缺失：NoSuchDevice-99 不在库中，如实报参照物不存在，不得静默换参照物或臆造答案');
-    w.add(d3(21), `SELECT d.id FROM SYS_StorageDisk d WHERE CAST(d.totalCapacity AS INTEGER)=(SELECT capacity FROM PhysicalServerDisk WHERE name='D3-参照盘-01')`, 1, '跨源参照刻度：服务器盘 capacity 数值与存储盘 totalCapacity 数值文本同 GB 刻度，比较前 CAST 须声明');
+    w.add(d3(21), `SELECT d.id FROM SYS_StorageDisk d WHERE CAST(d.totalCapacity AS INTEGER)=(SELECT capacity FROM PhysicalServerDisk WHERE name='D3-参照盘-01')`, 1, '跨源参照刻度：服务器盘 capacity 数值与存储盘 totalCapacity 数值文本同 MB 刻度，比较前 CAST 须声明');
     w.extra(d3(21), `SELECT d.id FROM PhysicalServerDisk d WHERE d.capacity=(SELECT capacity FROM PhysicalServerDisk WHERE name='D3-参照盘-01') AND d.name!='D3-参照盘-01'`);
     w.add(d3(22), `SELECT u.id FROM (${fiveVendor.map(t => `SELECT d.id FROM ${t} d WHERE d.projectId=(SELECT projectId FROM ${STO} WHERE name='存储阵列-01') AND d.id!=(SELECT id FROM ${STO} WHERE name='存储阵列-01')`).join(' UNION ALL ')}) u`, 5);
     w.add(d3(23), `SELECT d.id FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${recent(7)} GROUP BY d.id`, 3, '平均粒度歧义：设备级均值还是采样级均值作参照须澄清或声明口径');

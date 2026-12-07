@@ -43,11 +43,11 @@ const categories = {
 };
 const tableCategories = {
   PhysicalServerMemory: {type: ['DDR4', 'DDR5'], capacity: [32768, 65536, 16384], frequency: [3200, 4800, 2666], bitWidth: [64, 72]},
-  PhysicalServerDisk: {capacity: [960, 1920, 3840]},
+  PhysicalServerDisk: {capacity: [960000, 1920000, 3840000]},
   SYS_Fan: {type: ['调速风扇', '定速风扇']},
   SYS_Controller: {cpuCount: [2, 4], memorySize: [64, 128, 256]},
   // 存储盘标称容量数值化（MB 文本），与服务器盘 capacity 同量纲，支撑跨源容量等值匹配（C3-027）
-  SYS_StorageDisk: {totalCapacity: [960, 1920, 3840]},
+  SYS_StorageDisk: {totalCapacity: [960000, 1920000, 3840000]},
 };
 
 // Organizations use a mix of city, province and unprefixed names.
