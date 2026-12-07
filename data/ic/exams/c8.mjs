@@ -214,9 +214,9 @@ export default {
     w.extra(c8(20), resources(STO, 'd.totalCapacity<=62914560'), 5);
     w.add(c8(21), metric('PonDeviceOnuKPI', PON, "d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower>-20", lastDay), 3);
     w.extra(c8(21), metric('PonDeviceOnuKPI', PON, "d.classification='ne.category.pon.onu' AND k.onuHwOpticsRxPower<=-20", lastDay), 3);
-    w.add(c8(22), resources('PhysicalServerProcessor', 'd.frequency>=2800'), 5);
-    w.extra(c8(22), resources('PhysicalServerProcessor', 'd.frequency=2800'), 5);
-    w.extra(c8(22), resources('PhysicalServerProcessor', 'd.frequency>2800'), 5);
+    w.add(c8(22), resources('PhysicalServerProcessor', 'd.frequency >= 2800000000'), 5);
+    w.extra(c8(22), resources('PhysicalServerProcessor', 'd.frequency = 2800000000'), 5);
+    w.extra(c8(22), resources('PhysicalServerProcessor', 'd.frequency > 2800000000'), 5);
     w.add(c8(23), metric('DeviceOnlineKPI', network, 'k.onlineRate<90', lastDay), 2, '在线率量纲瑕疵：onlineRate 为百分数 0..100，题面 0.9 按分数口径对应 90；允许澄清或明确口径');
     w.extra(c8(23), metric('DeviceOnlineKPI', network, 'k.onlineRate>=90', lastDay), 2);
     w.add(c8(24), `SELECT DISTINCT k.resId FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id WHERE p.bandwidth=1000000000 AND k.ifHCInOctetsSpeed>104857.6 AND ${lastDay}`, 3);

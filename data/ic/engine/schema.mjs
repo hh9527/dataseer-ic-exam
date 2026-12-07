@@ -186,7 +186,7 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
     const category = categoryValue(dataset.table, column, index, seed);
     if (category !== undefined) return field.scalar === 'String' ? String(category) : category;
     if (dataset.table === 'PhysicalServerProcessor' && column === 'frequency') {
-      return [2400, 2800, 3200, -1, null][index % 5];
+      return [2_400_000_000, 2_800_000_000, 3_200_000_000, -1, null][index % 5];
     }
     if (field.scalar === 'Int') return index + 1;
     if (field.scalar === 'Float') {
