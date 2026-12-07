@@ -13,6 +13,8 @@ try {
  assert.equal(datasets.length,46);
  const tables = new Set(datasets.map(dataset => dataset.table));
  for (const table of ['DeviceOnlineKPI','PonDeviceKPI','EntTerminalElement']) assert(tables.has(table), table);
+ const ponDeviceKpi=datasets.find(dataset=>dataset.table==='PonDeviceKPI');
+ assert.ok(ponDeviceKpi.fields.some(field=>field.column==='neContrlableRate'),'PonDeviceKPI.neContrlableRate');
  for (const table of ['LinkOnlineKPI','TBL_TERMINAL_INFO']) assert(!tables.has(table), table);
  assert.throws(()=>loadModel('',''),/Provide --contract and --catalog/);
  const invalid=join(temporary,'catalog.json');writeFileSync(invalid,'{}\n');

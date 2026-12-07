@@ -1,4 +1,4 @@
-import { NET, SRV, STO, six } from '../engine/device-domains.mjs';
+import { NET, SRV, STO, PON, six } from '../engine/device-domains.mjs';
 const day = 86400000;
 const hour = 3600000;
 const d4 = n => `D4-${String(n).padStart(3, '0')}`;
@@ -12,7 +12,7 @@ export default {
     const { builder, shared, anchorMs } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
 
-    // 1. 非公司租户下增量新增 D4 专属站点，承载日粒度在线率人群与卷专属告警/反例
+    // 1. 非公司租户下增量新增 D4 专属站点，承载 OLT 不可达比率人群与卷专属告警/反例
     const site = builder.addSite('window', {
       TENANT_ID: otherTenantId,
       NAME: 'D4-窗口测试站点',
@@ -20,43 +20,35 @@ export default {
     });
     const place = { tenantId: otherTenantId, projectId: site.SITE_ID };
 
-    // 2. 日粒度在线率人群：6 台网络设备 IP 10.99.0.1–10.99.0.6，系列A（4 台）/系列B（2 台）。
-    // 在线率保留 availability.rate 从停机事件区间并集算出的小时原始样本；全部 6 台统一按纯 UTC 绝对日块基准
-    // baseDayStart 布置 ((k+i)%4)*stepHours 小时停机（系列A stepHours=3，系列B stepHours=5），
-    // 并仅对 devices[0] 在近 3 天内布置一段 50 小时健康窗口屏蔽随机停机，确保任意种子与任意时区在近 3/7/30 天窗内
-    // 至少有 1 个完整当地日达到 100，其余日期仍保留停机波动；见证侧先按设备与当地日聚合原始样本，再按题意计算日值统计。
-    const baseDayStart = Math.floor(anchorMs / day) * day;
-    const devices = [];
+    // 2. 当日不可达比率人群：6 台 OLT，10.99 网段，MA5800（4 台）/MA5600（2 台）。
+    // 直接覆写 PonDeviceKPI.ne_unreachable_rate 的实际采样，使最大值、平均值、最小值和趋势均有区分度。
     for (let i = 0; i < 6; i++) {
-      const series = i < 4 ? 'A' : 'B';
-      const dev = builder.addDevice(NET, `online-0${i + 1}`, {
+      const dev = builder.addDevice(PON, `unreachable-0${i + 1}`, {
         ...place,
-        name: `D4-在线率交换机-0${i + 1}`,
-        classification: 'LSW',
-        typeId: 'Lsw',
+        name: `D4-不可达率OLT-0${i + 1}`,
+        classification: 'ne.category.olt',
         manufacturer: '华为',
-        productName: `华为-园区交换机-系列${series}`,
+        productName: i < 4 ? 'MA5800' : 'MA5600',
         ipAddress: `10.99.0.${i + 1}`,
         unifiedStatus: '0',
       });
-      devices.push(dev);
-      const stepHours = series === 'A' ? 3 : 5;
-      for (let k = 0; k <= 31; k++) {
-        const durHours = ((k + i) % 4) * stepHours;
-        if (durHours === 0) continue;
-        const dayStart = baseDayStart - k * day;
-        builder.scheduleOutage(dev, dayStart, dayStart + durHours * hour);
-      }
-      if (i === 0) {
-        const healthyStart = anchorMs - 56 * hour;
-        const healthyEnd = anchorMs - 6 * hour;
-        builder.overrideMetric(dev, 'DeviceOnlineKPI', 'onlineRate', (_id, t, val) => (
-          t >= healthyStart && t < healthyEnd ? 100 : val
-        ));
-      }
+      builder.overrideMetric(dev, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => (
+        2 + i * 3 + (1 + i) * (1 + Math.sin(t / day))
+      ));
     }
 
-    // 3. 窗口存在与告警人群（全部挂在 D4 专属设备上，MENAME 以 D4- 开头，跨卷零扰动）。
+    // 3. 窗口存在与告警人群（全部挂在 D4 专属网络设备上，MENAME 以 D4- 开头，跨卷零扰动）。
+    const devices = [];
+    for (let i = 0; i < 6; i++) {
+      devices.push(builder.addDevice(NET, `alarm-0${i + 1}`, {
+        ...place,
+        name: `D4-告警交换机-0${i + 1}`,
+        classification: 'LSW',
+        typeId: 'Lsw',
+        manufacturer: '华为',
+        unifiedStatus: '0',
+      }));
+    }
     // 配置变更未保存：最近 24 小时内已清除/未清除各有（D4-009），全历史另有更早已清除（D4-010）。
     builder.addAlarm(devices[0], { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -2 * hour });
     builder.addAlarm(devices[1], { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -5 * hour });
@@ -122,19 +114,20 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { hq, company, flash, window, lastDay, alarmFrom, alarmWindow, end, day: dayMs, sqlTime, calendar, todayWindow, dailyOnlineSql } = sql;
+    const { hq, company, flash, window, recent, lastDay, alarmFrom, alarmWindow, end, day: dayMs, sqlTime, calendar, todayWindow } = sql;
     const { todayStart, yesterdayStart } = calendar;
     const today = todayWindow;
     const devUnion = where => six.map(t =>
       `SELECT d.id ${alarmFrom(t)} WHERE ${where}`
     ).join(' UNION ALL ');
-    // 在线率先按设备与客户端当地日聚合小时原始样本，再按设备取窗口日值统计，或按日等权聚合设备日值。
-    const onlineBuckets = (where, startMs, endMs, perDevice = false) => {
-      const daily = dailyOnlineSql(startMs, endMs, { where });
-      return perDevice
-        ? `SELECT deviceId AS id, AVG(onlineRate) AS av, MAX(onlineRate) AS mx, MIN(onlineRate) AS mn FROM (${daily}) GROUP BY deviceId`
-        : `SELECT localDate AS ud, AVG(onlineRate) AS av, MAX(onlineRate) AS mx, MIN(onlineRate) AS mn FROM (${daily}) GROUP BY localDate`;
-    };
+    // 当日不可达比率直接取 PonDeviceKPI 实际采样，不从在线率换算。
+    const unreachableRates = (where, time) =>
+      `SELECT d.id, MIN(k.neContrlableRate) AS mn, AVG(k.neContrlableRate) AS av, MAX(k.neContrlableRate) AS mx
+       FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${where} AND ${time}
+       GROUP BY d.id`;
+    const unreachableSamples = (where, time) =>
+      `SELECT d.id, k.ts, k.neContrlableRate AS rate
+       FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${where} AND ${time}`;
     const ip99 = "d.ipAddress LIKE '%10.99.%'";
     const cfgName = "a.ALARMNAME='配置变更未保存'";
     const cfgDev = where => `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${cfgName} AND ${where}`;
@@ -163,22 +156,20 @@ export default {
     if (end === todayStart) w.boundary(d4(11), '客户端当地零点的当天窗口为空');
     else w.add(d4(11), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=4 AND a.OCCURUTC >= ${todayStart} AND a.OCCURUTC < ${end}`, end - todayStart < hour ? 0 : 2);
 
-    // D 日粒度指标口径（012–014）
-    const b7 = onlineBuckets(ip99, end - 7 * dayMs, end, true);
+    // D 当日不可达比率窗口聚合（012–014）
+    const b7 = unreachableRates(ip99, recent(7));
     w.add(d4(12), `SELECT u.id FROM (${b7}) u`, 6);
-    w.extra(d4(12), `SELECT u.id FROM (${b7}) u WHERE u.av<100`, 1);
-    w.extra(d4(12), `SELECT u.id FROM (${b7}) u WHERE u.mx=100`, 1);
-    const b30 = onlineBuckets(ip99, end - 30 * dayMs, end);
-    w.add(d4(13), `SELECT u.ud FROM (${b30}) u`, 28);
-    w.extra(d4(13), `SELECT u.ud FROM (${b30}) u WHERE u.av<100`, 5);
-    w.extra(d4(13), `SELECT u.ud FROM (${b30}) u WHERE u.mx=100`, 1);
-    // 型号人群见证限定 D4 专属站点：背景华为交换机同用 {厂商}-{类别}-系列{字母} 型号模式，
-    // 站点限定保障受控日值人群存在且卷专属反例可精确翻转，不波及背景与 D6 同型号 cohort。
+    w.extra(d4(12), `SELECT u.id FROM (${b7}) u WHERE u.mx>0`, 6);
+    w.extra(d4(12), `SELECT u.id FROM (${b7}) u WHERE u.mx>u.mn`, 6);
+    const b30 = unreachableRates(ip99, recent(30));
+    w.add(d4(13), `SELECT u.id FROM (${b30}) u`, 6);
+    w.extra(d4(13), `SELECT u.id FROM (${b30}) u WHERE u.av>0`, 6);
+    w.extra(d4(13), `SELECT u.id FROM (${b30}) u WHERE u.mx>u.mn`, 6);
+    // 型号人群限定 D4 专属 OLT，避免与背景 MA5800/MA5600 混合。
     const d4Site = "d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='D4-窗口测试站点')";
-    const bA7 = onlineBuckets(`${d4Site} AND d.productName='华为-园区交换机-系列A'`, end - 7 * dayMs, end, true);
-    w.add(d4(14), `SELECT u.id FROM (${bA7}) u WHERE u.mn<100`, 3);
-    w.extra(d4(14), `SELECT u.id FROM (${bA7}) u WHERE u.mn>0`, 1);
-    w.extra(d4(14), `SELECT u.id FROM (${onlineBuckets(`${d4Site} AND d.productName='华为-园区交换机-系列B'`, end - 7 * dayMs, end, true)}) u`, 2);
+    const bA7 = unreachableRates(`${d4Site} AND d.productName='MA5800'`, recent(7));
+    w.add(d4(14), `SELECT u.id FROM (${bA7}) u WHERE u.mn>0`, 4);
+    w.extra(d4(14), `SELECT u.id FROM (${unreachableRates(`${d4Site} AND d.productName='MA5600'`, recent(7))}) u`, 2);
 
     // E 开放端点与日内部分窗（015–017）
     const noonStart = calendar.atDayOffset(0, 12);
@@ -206,22 +197,20 @@ export default {
     w.add(d4(20), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND a.ACKED=1 AND a.ACKUTC>0`, 3, '已确认告警明细按 ACKUTC 降序；全量明细超 500 行查询上界，须库内排序后取前 500 或分页并声明截断，不得拉明细冒充全量');
     w.extra(d4(20), `SELECT DISTINCT a.ACKUTC FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND a.ACKED=1 AND a.ACKUTC>0`, 2);
 
-    // G 混合窗口粒度冲突（021–022）
-    w.add(d4(21), `SELECT k.resId FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${window(end - hour, end)}`, 3, '混合窗口粒度冲突：一小时滚动窗对小时CPU可出序列，对日粒度在线率只输出窗口实际覆盖的0–2个当地日值，须声明粒度不匹配并双指标拆分，不得插值伪造小时在线率');
-    const onlineLastHour = onlineBuckets(ip99, end - hour, end);
-    w.extra(d4(21), `SELECT u.ud FROM (${onlineLastHour}) u`, 1);
-    const onlineLastDay = onlineBuckets(hq, end - dayMs, end);
-    w.add(d4(22), `SELECT u.ud FROM (${onlineLastDay}) u`, 1, '近1天滚动半开窗按客户端当地日输出实际有值的0–2个日值，缺日不补，不输出小时采样序列');
-    w.extra(d4(22), `SELECT u.ud, u.av FROM (${onlineLastDay}) u`, 1);
+    // G 双指标分源与滚动窗趋势（021–022）
+    w.add(d4(21), `SELECT k.resId FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${window(end - hour, end)}`, 3, '最近一小时滚动窗内分别查询网络设备 CPU 与 OLT 当日不可达比率，保留各自实际采样序列，不按指标补数或强行对齐');
+    w.extra(d4(21), `SELECT k.resId FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${ip99} AND ${window(end - hour, end)}`, 1);
+    w.add(d4(22), `SELECT DISTINCT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`, 1);
+    w.extra(d4(22), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`, 10);
 
     // H 趋势序列 vs 单值（023–026）
     w.add(d4(23), `SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND ${lastDay}`, 2, '趋势=时间序列形态非单值；以设备维度统计=按设备分组各出序列；隐含窗口与发送速率聚合口径须澄清或声明');
     w.extra(d4(23), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCOutOctetsSpeed>0 AND ${lastDay}`, 5);
     w.add(d4(24), `SELECT DISTINCT d.id FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`, 3, '裸指标配窗口无聚合形态词，意图不唯一须澄清或声明口径（本题声明按设备窗口均值），不得静默选单值或序列');
-    const b3 = onlineBuckets(ip99, end - 3 * dayMs, end);
-    w.add(d4(25), `SELECT u.ud FROM (${b3}) u`, 2);
-    w.extra(d4(25), `SELECT u.ud FROM (${b3}) u WHERE u.av<100`, 1);
-    w.extra(d4(25), `SELECT u.ud FROM (${b3}) u WHERE u.mx=100`, 1);
+    const b3 = unreachableSamples(ip99, recent(3));
+    w.add(d4(25), `SELECT u.ts FROM (${b3}) u`, 2);
+    w.extra(d4(25), `SELECT u.ts FROM (${b3}) u WHERE u.rate>0`, 1);
+    w.extra(d4(25), `SELECT u.id FROM (${b3}) u GROUP BY u.id HAVING COUNT(DISTINCT u.rate)>1`, 6);
     w.add(d4(26), `SELECT k.resId FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${window(end - hour, end)}`, 3);
 
     // I 窗口告警 vs 当前告警（027–029）
@@ -237,13 +226,13 @@ export default {
 
   counterexamples: [
     { questionId: d4(9), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET ALARMNAME='设备重启' WHERE ALARMNAME='配置变更未保存'", sharedFixture: false },
-    { questionId: d4(12), checkIndex: 1, sql: `UPDATE DeviceOnlineKPI SET onlineRate=100 WHERE resId IN (SELECT id FROM ${NET} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
-    { questionId: d4(13), checkIndex: 0, sql: `DELETE FROM DeviceOnlineKPI WHERE resId IN (SELECT id FROM ${NET} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
-    { questionId: d4(14), checkIndex: 0, sql: `UPDATE ${NET} SET productName='华为-园区交换机-系列B' WHERE name LIKE 'D4-在线率交换机-%' AND productName='华为-园区交换机-系列A'`, sharedFixture: false },
+    { questionId: d4(12), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
+    { questionId: d4(13), checkIndex: 0, sql: `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
+    { questionId: d4(14), checkIndex: 0, sql: `UPDATE ${PON} SET productName='MA5600' WHERE name LIKE 'D4-不可达率OLT-%' AND productName='MA5800'`, sharedFixture: false },
     { questionId: d4(18), checkIndex: 0, sql: `UPDATE ${SRV} SET createTime=createTime-3*${day} WHERE name LIKE 'D4-添加服务器-%'`, sharedFixture: false },
     { questionId: d4(21), checkIndex: 1, sql: anchor => {
       const end = Date.parse(anchor);
-      return `DELETE FROM DeviceOnlineKPI WHERE resId IN (SELECT id FROM ${NET} WHERE ipAddress LIKE '10.99.%') AND ts >= '${new Date(end - hour).toISOString()}'`;
+      return `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%') AND ts >= '${new Date(end - hour).toISOString()}'`;
     }, sharedFixture: false },
   ],
 };
