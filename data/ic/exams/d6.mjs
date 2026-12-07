@@ -115,7 +115,7 @@ export default {
     const d6site = `d.projectId IN ${site('D6-选取测试站点')}`;
     const online = `FROM DeviceOnlineKPI k JOIN ${network} d ON k.resId=d.id`;
     const dailyOnline = (days, where = '1') => dailyOnlineSql(end - days * sql.day, end, { where });
-    const yesterdayOnline = (where = '1') => dailyOnlineSql(calendar.yesterdayStart, calendar.todayStart, { where });
+    const fixedWindowOnline = (where = '1') => dailyOnlineSql(yesterdayMorning, yesterdayAfternoon, { where });
 
     // A 隐式 TOP 依据（001–003）
     const companyOnline7 = dailyOnline(7, company);
@@ -163,10 +163,10 @@ export default {
     w.add(d6(9), `SELECT d.id FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${sw} AND ${lastDay} GROUP BY d.id`, 5,
       'BottomN 隐式统计量：「最低」只给升序方向不给统计量，最新值/窗口均值/窗口最小值口径须还原，参考口径为设备最新采样值升序取前 5；零 CPU 设备升序自然置顶须声明是否纳入，并列按设备 ID 升序次键');
     w.extra(d6(9), `SELECT d.id FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${sw} AND d.name='D6-零CPU-01' AND ${lastDay} GROUP BY d.id HAVING MIN(k.cpuUsage)=0`, 1);
-    const yesterdayAllOnline = yesterdayOnline();
-    w.add(d6(10), `SELECT u.deviceId FROM (${yesterdayAllOnline}) u ORDER BY u.onlineRate ASC, u.deviceId ASC LIMIT 1`, 1,
-      'BottomN 单选还原：固定时段与日粒度指标冲突须澄清；采用当地昨天整日口径时，小时有效样本先按设备+当地日 AVG，再按设备-日值升序取第 1，不做 06:30~14:30 均值');
-    w.extra(d6(10), `SELECT u.deviceId FROM (${yesterdayOnline(d6site)}) u WHERE u.onlineRate<60`, 1);
+    const fixedWindowAllOnline = fixedWindowOnline();
+    w.add(d6(10), `SELECT u.deviceId FROM (${fixedWindowAllOnline}) u ORDER BY u.onlineRate ASC, u.deviceId ASC LIMIT 1`, 1,
+      '在客户端当地昨天 06:30 至 14:30 半开窗内，按设备计算非空在线率观测的等权均值，升序取第 1，并列按设备 ID 排序');
+    w.extra(d6(10), `SELECT u.deviceId FROM (${fixedWindowOnline(d6site)}) u WHERE u.onlineRate<60`, 1);
     w.add(d6(11), `SELECT k.resId ${ifJoin} WHERE ${ifDev} AND ${window(yesterdayMorning, yesterdayAfternoon)} AND k.ifHCInOctetsSpeed=0 GROUP BY k.resId`, 2,
       '接口级 BottomN 隐式均值 + 父设备投影：「最小的前 10 个接口」还原为接口级窗口均值升序截取（按接口实体去重，非采样行），接口经 refParentNE 上卷投影宿主设备名 + 接口名；零速率接口升序置顶须声明，并列按接口 ID 升序次键');
 

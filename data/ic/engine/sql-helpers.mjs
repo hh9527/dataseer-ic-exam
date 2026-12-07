@@ -60,7 +60,7 @@ export function createSqlHelpers(anchor, timeZone = 'UTC') {
     const date = localDay('k.ts', startMs, endMs);
     return `SELECT d.id AS deviceId${extraSelect ? `, ${extraSelect}` : ''}, ${date} AS localDate, AVG(k.onlineRate) AS onlineRate `
       + `FROM DeviceOnlineKPI k JOIN ${network} d ON k.resId=d.id `
-      + `WHERE (${where}) AND ${window(startMs, endMs)} `
+      + `WHERE (${where}) AND ${window(startMs, endMs)} AND k.onlineRate IS NOT NULL `
       + `GROUP BY d.id${extraGroup ? `, ${extraGroup}` : ''}, ${date}`;
   };
   const lastDay = recent(1);
