@@ -11,9 +11,6 @@ export default {
   build(ctx) {
     const { builder, shared, anchorMs } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
-    const anchorDate = new Date(anchorMs);
-    const todayStart = Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate());
-    const yesterdayStart = todayStart - day;
 
     // 1. 非公司租户下增量新增 D5 专属站点
     const site = builder.addSite('stats', {
@@ -61,7 +58,7 @@ export default {
     builder.overrideMetric(powerLow, 'ServerDeviceKPI', 'averagePower', () => 60);
     const powerSpike = builder.addDevice(SRV, 'power-spike', { ...srvBase, name: 'D5-功率尖峰-01' });
     builder.overrideMetric(powerSpike, 'ServerDeviceKPI', 'averagePower', (_id, t) => (
-      t >= yesterdayStart + 9 * hour && t < yesterdayStart + 10 * hour ? 400 : 50
+      ((Math.floor(t / hour) % 12) + 12) % 12 < 2 ? 250 : 50
     ));
 
     // 6. 静态部件平均人群（013）：逐宿主 PSU ratedPower 均值 >500W / ≤500W / 恰好 500W（严格大于边界）
@@ -103,12 +100,15 @@ export default {
     builder.addComponent('SYS_StorageDisk', stoA, 'ssd-01', { name: 'D5-存储SSD盘-01', diskType: 'ssd_disk', totalCapacity: '960000', unifiedHealthStatus: 1 });
     builder.addComponent('SYS_StorageDisk', stoA, 'nlsas-01', { name: 'D5-存储NL-SAS盘-01', diskType: 'NL_SAS', totalCapacity: '1920000', unifiedHealthStatus: 1 });
 
-    // 9. 10.136 网段在线率高低设备-日（008/023/024）：在线率仅网络域发布（DeviceOnlineKPI），
-    // 高档恒 100、低档 55..85 非零，缺样由种子缺样机制天然提供，缺样不补零
+    // 9. 10.136 网段在线率高低设备-日（008/023/024）：保留小时原始样本，按纯 UTC 多日+日内波形生成不同日值；
+    // 日内变化与 50 小时缺样共同区分日等权平均和小时加权平均，缺样日不补零
     const onlineHigh = builder.addDevice(NET, 'online-high', { ...swBase, name: 'D5-在线率高-01', ipAddress: '10.136.253.21' });
     builder.overrideMetric(onlineHigh, 'DeviceOnlineKPI', 'onlineRate', () => 100);
     const onlineLow = builder.addDevice(NET, 'online-low', { ...swBase, name: 'D5-在线率低-01', ipAddress: '10.136.253.22' });
-    builder.overrideMetric(onlineLow, 'DeviceOnlineKPI', 'onlineRate', (_id, t) => 70 + 15 * Math.sin(t / day));
+    builder.overrideMetric(onlineLow, 'DeviceOnlineKPI', 'onlineRate', (_id, t) => (
+      71 + 11 * Math.sin(t / (1.3 * day)) + 5 * Math.sin(2 * Math.PI * (((t % day) + day) % day) / day)
+    ));
+    builder.addMetricGap(onlineLow, 'DeviceOnlineKPI', anchorMs - 6 * day, anchorMs - 4 * day + 2 * hour);
 
     // 10. 激活 OLT CPU 尖峰（025）：基座保证锚点前 45 分钟和 15 分钟各有采样，分别见证峰值 95 和回落值 40；对照恒 55
     const oltSpike = builder.addDevice(PON, 'active-olt-spike', { ...place, name: 'D5-激活OLT-01', classification: 'ne.category.olt', adminState: 'active', manufacturer: '华为', unifiedStatus: '0' });
@@ -127,12 +127,12 @@ export default {
       t >= anchorMs - 50 * 60000 && t < anchorMs - 30 * 60000 ? 1800 : 400
     ));
 
-    // 12. 接口发送速率尖峰（027）：昨天 09:00~10:00 ifHCOutOctetsSpeed 900000，其余 100000；
+    // 12. 接口发送速率尖峰（027）：纯 UTC 每 6 小时前 2 小时 ifHCOutOctetsSpeed 900000，其余 100000；
     // 端口 id 模式确定（EnterpriseNetworkLTP-<设备id>-pN），按前缀覆写
     const ifPrefix = `EnterpriseNetworkLTP-${portDev.id}-`;
     builder.addCustomMetric((table, column, ownerId, time, value) => {
       if (table === 'NetworkDeviceInterfaceKPI' && column === 'ifHCOutOctetsSpeed' && ownerId.startsWith(ifPrefix)) {
-        return time >= yesterdayStart + 9 * hour && time < yesterdayStart + 10 * hour ? 900000 : 100000;
+        return ((Math.floor(time / hour) % 6) + 6) % 6 < 2 ? 900000 : 100000;
       }
       return value;
     });
@@ -148,14 +148,13 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { resources, alarmFrom, hq, company, tenant, sw, recent, window, end, day: dayMs, sqlTime } = sql;
-    const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
-    // 昨天类题取昨天自然日半开窗，零点锚点下窗口仍为完整昨天，无需边界分支
-    const yesterdayStart = todayStart - dayMs;
-    const yesterday = `k.ts >= ${sqlTime(yesterdayStart)} AND k.ts < ${sqlTime(todayStart)}`;
-    const yesterdayMorning = yesterdayStart + 6.5 * hour;
-    const yesterdayAfternoon = yesterdayStart + 14.5 * hour;
+    const { resources, alarmFrom, hq, company, tenant, sw, recent, window, end, calendar, yesterdayWindow, dailyOnlineSql } = sql;
+    const yesterdayMorning = calendar.atDayOffset(-1, 6, 30);
+    const yesterdayAfternoon = calendar.atDayOffset(-1, 14, 30);
+    const yesterday = yesterdayWindow;
     const seg136 = "d.ipAddress LIKE '10.136.%'";
+    const dailyOnline = (days, where = '1') => dailyOnlineSql(end - days * sql.day, end, { where });
+    const localDateCount = days => calendar.localDateCount(end - days * sql.day, end);
 
     // A 去重计数口语（001–006）
     const vendorUnion = fiveVendor.map(t => `SELECT d.manufacturer FROM ${t} d`).join(' UNION ALL ');
@@ -182,13 +181,18 @@ export default {
     w.add(d5(7), `SELECT d.id ${srvYesterday} GROUP BY d.id`, 3, '平均输出形态歧义：全网单值（样本合并）与逐服务器一行是两种口径，须澄清或声明，不得静默选择');
     w.extra(d5(7), `SELECT 1 WHERE (SELECT count(DISTINCT cnt) FROM (SELECT count(*) AS cnt ${srvYesterday} GROUP BY d.id)) > 1`);
     w.extra(d5(7), `SELECT 1 WHERE (SELECT max(a)-min(a) FROM (SELECT AVG(k.averagePower) AS a ${srvYesterday} GROUP BY d.id)) > 100`);
-    const online30 = `FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${seg136} AND ${recent(30)}`;
-    w.add(d5(8), `SELECT d.id ${online30} GROUP BY d.id`, 3, '人群平均聚合路径：样本合并平均与设备先平均再平均在采样数不均时不等，须声明采用哪种');
-    w.extra(d5(8), `SELECT 1 WHERE (SELECT count(DISTINCT cnt) FROM (SELECT count(*) AS cnt ${online30} GROUP BY d.id)) > 1`);
-    const ipOnline7 = `FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.ipAddress='10.137.171.74' AND ${recent(7)}`;
-    w.add(d5(9), `SELECT k.ts ${ipOnline7}`, 100);
-    // 缺样见证取采样间隔空洞（>1.5h），不依赖窗口样本总数上界（锚点附加采样会抵消部分缺样）
-    w.extra(d5(9), `SELECT 1 WHERE EXISTS (SELECT 1 FROM (SELECT k.ts, LAG(k.ts) OVER (ORDER BY k.ts) AS prev ${ipOnline7}) g WHERE g.prev IS NOT NULL AND strftime('%s', g.ts) - strftime('%s', g.prev) > 5400)`);
+    const online30 = dailyOnline(30, seg136);
+    w.add(d5(8), `SELECT deviceId FROM (${online30}) u GROUP BY deviceId`, 3, '人群平均聚合路径：小时有效样本先按设备+客户端当地日 AVG，再以设备-日样本合并平均；不得按小时样本数加权');
+    w.extra(d5(8), `SELECT 1 WHERE (SELECT count(DISTINCT onlineRate) FROM (${online30}) u) > 1`);
+    const online30Raw = `FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${seg136} AND ${recent(30)}`;
+    w.extra(d5(8), `SELECT 1 WHERE ABS((SELECT AVG(u.onlineRate) FROM (${online30}) u) - (SELECT AVG(k.onlineRate) ${online30Raw})) > 0.001`);
+    if (calendar.hasNonUtcBoundaries(end - 30 * sql.day, end)) {
+      w.extra(d5(8), `SELECT 1 WHERE ABS((SELECT AVG(u.onlineRate) FROM (${online30}) u) - (SELECT AVG(u.onlineRate) FROM (SELECT d.id AS deviceId, substr(k.ts,1,10) AS utcDate, AVG(k.onlineRate) AS onlineRate ${online30Raw} GROUP BY d.id, substr(k.ts,1,10)) u)) > 0.001`);
+    }
+    const ipOnline7 = dailyOnline(7, "d.ipAddress='10.137.171.74'");
+    w.add(d5(9), `SELECT u.localDate, u.onlineRate FROM (${ipOnline7}) u`, 3);
+    // 缺样以窗口内实际当地设备-日数对照日历日数，不用小时行数或采样间隔替代日粒度缺样
+    w.extra(d5(9), `SELECT 1 WHERE (SELECT count(*) FROM (${ipOnline7}) u) < ${localDateCount(7)}`);
     w.add(d5(10), resources(STO, "d.name IN ('D5-存储-01','D5-存储-02') AND d.totalCapacity>0"), 2, '静态属性平均维度：totalCapacity 是台账静态属性，「昨天」不构成采样窗口，跨实体平均口径须声明');
     w.extra(d5(10), `SELECT d.totalCapacity FROM ${STO} d GROUP BY d.totalCapacity`, 2);
 
@@ -228,11 +232,12 @@ export default {
     const coreWindow = `FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`;
     w.add(d5(22), `SELECT k.cpuUsage ${coreWindow}`, 5);
     w.extra(d5(22), `SELECT 1 WHERE (SELECT max(k.cpuUsage)-min(k.cpuUsage) ${coreWindow}) > 0`);
-    w.add(d5(23), `SELECT d.id ${online30} AND k.onlineRate=100 GROUP BY d.id`, 2);
-    w.extra(d5(23), `SELECT d.id ${online30} AND k.onlineRate<100 GROUP BY d.id`, 2);
-    w.add(d5(24), `SELECT d.id ${online30} AND k.onlineRate>0 AND k.onlineRate<100 GROUP BY d.id`, 2);
-    w.extra(d5(24), `SELECT k.resId ${online30} GROUP BY k.resId, substr(k.ts,1,10) HAVING count(*)<24`);
-    w.extra(d5(24), `SELECT 1 WHERE (SELECT min(k.onlineRate) FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.name IN ('D5-在线率高-01','D5-在线率低-01') AND ${recent(30)}) > 0`);
+    w.add(d5(23), `SELECT u.deviceId FROM (${online30}) u WHERE u.onlineRate=100 GROUP BY u.deviceId`, 2);
+    w.extra(d5(23), `SELECT u.deviceId FROM (${online30}) u WHERE u.onlineRate<100 GROUP BY u.deviceId`, 2);
+    w.add(d5(24), `SELECT u.deviceId FROM (${online30}) u WHERE u.onlineRate>0 AND u.onlineRate<100 GROUP BY u.deviceId`, 2);
+    const onlineLow30 = dailyOnline(30, "d.name='D5-在线率低-01'");
+    w.extra(d5(24), `SELECT 1 WHERE (SELECT count(*) FROM (${onlineLow30}) u) < ${localDateCount(30)}`);
+    w.extra(d5(24), `SELECT 1 WHERE (SELECT min(u.onlineRate) FROM (${onlineLow30}) u) > 0`);
     w.add(d5(25), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND d.adminState='active' AND ${recent(7)} GROUP BY d.id`, 2);
     w.extra(d5(25), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.name='D5-激活OLT-01' AND ${recent(7)} GROUP BY d.id HAVING MAX(k.cpuUsage)>90`);
     w.add(d5(26), `SELECT k.resId FROM ServerDeviceKPI k WHERE ${window(end - hour, end)}`, 3, '峰值口径与域收窄：peakPower 仅服务器域发布，「设备」须声明收窄到服务器；窗口 MAX 存在口径非最新值');
@@ -252,11 +257,7 @@ export default {
 
   counterexamples: [
     { questionId: d5(6), checkIndex: 0, sql: `UPDATE ${PON} SET manufacturer='华为' WHERE name='D5-OLT-告警-01'`, sharedFixture: false },
-    { questionId: d5(11), checkIndex: 0, sql: anchor => {
-      const end = Date.parse(anchor);
-      const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
-      return `UPDATE ServerDeviceKPI SET averagePower=60 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D5-功率高-01') AND ts >= '${new Date(todayStart - day).toISOString()}' AND ts < '${new Date(todayStart).toISOString()}'`;
-    }, sharedFixture: false },
+    { questionId: d5(11), checkIndex: 0, sql: `UPDATE ServerDeviceKPI SET averagePower=60 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D5-功率高-01')`, sharedFixture: false },
     { questionId: d5(12), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId='D5-BOARD-H2A'", sharedFixture: false },
     { questionId: d5(14), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId IN ('D5-BOARD-H1A','D5-BOARD-H1B')", sharedFixture: false },
     { questionId: d5(16), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET MEDN=(SELECT id FROM ${NET} WHERE name='D5-零告警交换机-01'), MENAME='D5-零告警交换机-01' WHERE EXISTS (SELECT 1 FROM ${NET} d WHERE d.name='D5-有告警交换机-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: false },

@@ -3,15 +3,33 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { makeTempDir } from './support/temp-dir.mjs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { checkExamCoverage, ExamCoverageError } from '../data/ic/coverage.mjs';
 import { alarmMednColumns, COL, NET, PON, six } from '../data/ic/engine/device-domains.mjs';
 import { OwnershipConflictError, OwnershipLedger, ScenarioBuilder } from '../data/ic/engine/scenario-builder.mjs';
 import { keyedRandom } from '../data/ic/engine/schema.mjs';
 import { createSqlHelpers } from '../data/ic/engine/sql-helpers.mjs';
+import d2 from '../data/ic/exams/d2.mjs';
 import { resolveVolumes, validateRegistry } from '../data/ic/exams/registry.mjs';
 import { alarmFamilies } from '../data/ic/icloud-alarm-profiles.mjs';
-import { mutationTargetTables } from './support/exam-checks.mjs';
+import { assertCounterexamples, mutationTargetTables } from './support/exam-checks.mjs';
+
+const questionsDir = fileURLToPath(new URL('../questions/', import.meta.url));
+
+function makeMockHooks() {
+  return {
+    explicitComponents: new Map(),
+    devicePorts: new Map(),
+    pinnedStatus: new Set(),
+    addedLinks: [],
+    addedAlarms: [],
+    metricOverrides: [],
+    customMetrics: [],
+    metricGaps: [],
+    extraTimes: [],
+  };
+}
 
 function makeMockSchemaCtx() {
   return {
@@ -49,7 +67,7 @@ test('OwnershipLedger blocks cross-volume claims and unauthorized mutations', ()
     ['EntNetworkElementView', [{ id: 'dev-t0', name: 'Tier0' }, { id: 'dev-shared', name: 'Shared' }]],
     ['V_SITE', [{ SITE_ID: 'site-1', NAME: 'HQ' }]],
   ]);
-  const hooks = { explicitComponents: new Map(), devicePorts: new Map(), pinnedStatus: new Set(), addedLinks: [], addedAlarms: [], metricOverrides: [], customMetrics: [], extraTimes: [] };
+  const hooks = makeMockHooks();
 
   const sharedBuilder = new ScenarioBuilder({ owner: 'shared-baseline', schemaCtx, rows, ledger, hooks });
   const claimed = sharedBuilder.claim('EntNetworkElementView', r => r.id === 'dev-shared', 'shared');
@@ -142,7 +160,7 @@ test('ScenarioBuilder.addTenant issues the next tenant row and passes the owners
     ['V_TENANT', [{ REL_TENANT_ID: 'V_TENANT-0', TENANT_NAME: '背景租户' }]],
     ['V_SITE', []],
   ]);
-  const hooks = { explicitComponents: new Map(), devicePorts: new Map(), pinnedStatus: new Set(), addedLinks: [], addedAlarms: [], metricOverrides: [], customMetrics: [], extraTimes: [] };
+  const hooks = makeMockHooks();
   const builder = new ScenarioBuilder({ owner: 'D5', schemaCtx, rows, ledger, hooks });
   const before = ledger.snapshotNonOwned(rows, 'D5', schemaCtx.primaryKey);
   const added = builder.addTenant('empty', {
@@ -171,7 +189,7 @@ test('ScenarioBuilder.addAlarm enforces relative negative offsets', () => {
   const ledger = new OwnershipLedger();
   const schemaCtx = makeMockSchemaCtx();
   const rows = new Map([['EntNetworkElementView', []], ['V_SITE', []]]);
-  const hooks = { explicitComponents: new Map(), devicePorts: new Map(), pinnedStatus: new Set(), addedLinks: [], addedAlarms: [], metricOverrides: [], customMetrics: [], extraTimes: [] };
+  const hooks = makeMockHooks();
   const builder = new ScenarioBuilder({ owner: 'C8', schemaCtx, rows, ledger, hooks });
   const owner = { id: 'dev-1' };
 
@@ -180,6 +198,94 @@ test('ScenarioBuilder.addAlarm enforces relative negative offsets', () => {
   assert.throws(() => builder.addAlarm(owner, { name: 'Route Change', occurOffsetMs: -5000, cleared: 1, clearOffsetMs: 100 }), /clearOffsetMs/);
   builder.addAlarm(owner, { name: 'Route Change', occurOffsetMs: -5000, cleared: 1, clearOffsetMs: -1000 });
   assert.equal(hooks.addedAlarms.length, 1);
+});
+
+test('ScenarioBuilder.addMetricGap validates KPI tables, windows, identifiers and ownership', () => {
+  const ledger = new OwnershipLedger();
+  const baseSchema = makeMockSchemaCtx();
+  const schemaCtx = {
+    ...baseSchema,
+    tables: new Map([
+      ...baseSchema.tables,
+      ['NetworkDeviceKPI', { fields: [{ column: 'resId' }, { column: 'ts' }, { column: 'cpuUsage' }] }],
+    ]),
+  };
+  const owned = { id: 'dev-owned', name: 'Owned' };
+  const otherOwned = { id: 'dev-other', name: 'Other' };
+  const unclaimed = { id: 'dev-unclaimed', name: 'Unclaimed' };
+  const rows = new Map([
+    ['EntNetworkElementView', [owned, otherOwned, unclaimed]],
+    ['V_SITE', []],
+  ]);
+  const hooks = makeMockHooks();
+  const otherBuilder = new ScenarioBuilder({ owner: 'C7', schemaCtx, rows, ledger, hooks });
+  otherBuilder.claim('EntNetworkElementView', r => r.id === 'dev-other', 'other');
+
+  const builder = new ScenarioBuilder({ owner: 'C6', schemaCtx, rows, ledger, hooks });
+  builder.claim('EntNetworkElementView', r => r.id === 'dev-owned', 'owned');
+
+  builder.addMetricGap(owned, 'NetworkDeviceKPI', 1000, 2000);
+  assert.deepEqual(hooks.metricGaps, [
+    { owner: 'C6', ownerId: 'dev-owned', table: 'NetworkDeviceKPI', startMs: 1000, endMs: 2000 },
+  ]);
+
+  assert.throws(() => builder.addMetricGap(owned, 'NetworkDeviceKPI', 2000, 2000), /ordered millisecond window/);
+  assert.throws(() => builder.addMetricGap(owned, 'NetworkDeviceKPI', 2000, 1000), /ordered millisecond window/);
+  assert.throws(() => builder.addMetricGap(owned, 'NetworkDeviceKPI', 1000.5, 2000), /ordered millisecond window/);
+  assert.throws(() => builder.addMetricGap(owned, 'NetworkDeviceKPI', '1000', 2000), /ordered millisecond window/);
+
+  assert.throws(() => builder.addMetricGap({}, 'NetworkDeviceKPI', 1000, 2000), /valid ownerHandle identifier/);
+  assert.throws(() => builder.addMetricGap({ id: '   ' }, 'NetworkDeviceKPI', 1000, 2000), /valid ownerHandle identifier/);
+  assert.throws(() => builder.addMetricGap(null, 'NetworkDeviceKPI', 1000, 2000), /valid ownerHandle identifier/);
+
+  assert.throws(() => builder.addMetricGap(owned, 'MissingKPI', 1000, 2000), /time-series KPI table/);
+  assert.throws(() => builder.addMetricGap(owned, 'EntNetworkElementView', 1000, 2000), /time-series KPI table/);
+
+  assert.throws(() => builder.addMetricGap(otherOwned, 'NetworkDeviceKPI', 1000, 2000), OwnershipConflictError);
+  assert.throws(() => builder.addMetricGap(unclaimed, 'NetworkDeviceKPI', 1000, 2000), OwnershipConflictError);
+  assert.throws(() => builder.addMetricGap({ id: 'dev-unregistered' }, 'NetworkDeviceKPI', 1000, 2000), OwnershipConflictError);
+});
+
+test('assertCounterexamples skips valid zero-minimum/boundary entries and rejects missing targets', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+
+  const skipped = assertCounterexamples(
+    db,
+    questionsDir,
+    '2026-11-25T00:00:00Z',
+    [{
+      id: 'C2',
+      counterexamples: [
+        { questionId: 'C2-010', checkIndex: 0, sql: 'INVALID SQL' },
+        { questionId: 'C2-028', checkIndex: 0, sql: 'INVALID SQL' },
+      ],
+    }],
+    ['C2'],
+  );
+  assert.equal(skipped, 0);
+
+  assert.throws(
+    () => assertCounterexamples(
+      db,
+      questionsDir,
+      '2026-11-25T00:00:00Z',
+      [{ id: 'C2', counterexamples: [{ questionId: 'C2-999', checkIndex: 0, sql: 'SELECT 1' }] }],
+      ['C2'],
+    ),
+    /C2-999: missing coverage result for counterexample/,
+  );
+
+  assert.throws(
+    () => assertCounterexamples(
+      db,
+      questionsDir,
+      '2026-11-25T00:00:00Z',
+      [{ id: 'C2', counterexamples: [{ questionId: 'C2-001', checkIndex: 99, sql: 'SELECT 1' }] }],
+      ['C2'],
+    ),
+    /C2-001\[#99\]: missing witness check for counterexample/,
+  );
 });
 
 test('registry validates dependencies, cycles, duplicates and topological resolution', () => {
@@ -407,4 +513,82 @@ test('mutationTargetTables parses write targets and bails out conservatively', (
   ]) {
     assert.equal(mutationTargetTables(sql).size, 0, `expected empty target set for: ${sql}`);
   }
+});
+
+test('D2-027 witness is not vacuously true just after local midnight and fails under its counterexample once sampled', t => {
+  const db = new DatabaseSync(':memory:');
+  const tmpDir = makeTempDir('ic-d2-027-');
+  t.after(() => {
+    db.close();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  db.exec(`
+    CREATE TABLE "${NET}" (id TEXT PRIMARY KEY, name TEXT);
+    CREATE TABLE EnterpriseNetworkLTP (id TEXT PRIMARY KEY, refParentNE TEXT);
+    CREATE TABLE NetworkDeviceInterfaceKPI (resId TEXT, parentId TEXT, ts TEXT, ifOutBandRate REAL);
+    INSERT INTO "${NET}" VALUES ('dev-d2-out', 'D2-流出设备-01');
+    INSERT INTO EnterpriseNetworkLTP VALUES ('port-1', 'dev-d2-out'), ('port-2', 'dev-d2-out');
+    INSERT INTO NetworkDeviceInterfaceKPI VALUES
+      ('port-1', 'dev-d2-out', '2026-11-24T10:00:00.000Z', 99),
+      ('port-2', 'dev-d2-out', '2026-11-24T10:00:00.000Z', 99),
+      ('port-1', 'dev-d2-out', '2026-11-24T16:15:00.000Z', 99),
+      ('port-2', 'dev-d2-out', '2026-11-24T16:15:00.000Z', 99);
+  `);
+
+  mkdirSync(join(tmpDir, 'D2'), { recursive: true });
+  writeFileSync(join(tmpDir, 'D2', 'D2-027.md'), '## 任务\nD2-027\n');
+
+  const ce27 = d2.counterexamples.find(c => c.questionId === 'D2-027');
+  assert.ok(ce27, 'Expected D2-027 counterexample');
+
+  function makeSingleD2Registry(anchor, timeZone) {
+    let captured;
+    const collector = {
+      add(ids, sql, minimum = 1, note) {
+        if (ids.split(' ').includes('D2-027')) captured = { kind: 'add', sql, minimum, note };
+      },
+      extra() {},
+      boundary(id, reason) {
+        if (id === 'D2-027') captured = { kind: 'boundary', reason };
+      },
+    };
+    d2.registerWitnesses(collector, createSqlHelpers(anchor, timeZone));
+    assert.ok(captured, 'Expected D2-027 witness registration');
+    return [{
+      id: 'D2',
+      questionCount: 1,
+      registerWitnesses(w) {
+        if (captured.kind === 'boundary') w.boundary('D2-027', captured.reason);
+        else w.add('D2-027', captured.sql, captured.minimum, captured.note);
+      },
+      counterexamples: [ce27],
+    }];
+  }
+
+  // 当地 00:00：边界态，真实 D2 卷在 assertCounterexamples 中跳过 D2-027
+  const atMidnight = makeSingleD2Registry('2026-11-24T16:00:00Z', 'Asia/Shanghai');
+  const midnightReport = checkExamCoverage(db, tmpDir, { anchor: '2026-11-24T16:00:00Z', timeZone: 'Asia/Shanghai', registry: atMidnight });
+  assert.equal(midnightReport.results[0].status, 'capability-boundary');
+  assert.equal(assertCounterexamples(db, questionsDir, '2026-11-24T16:00:00Z', [{ id: 'D2', counterexamples: [ce27] }], ['D2'], 'Asia/Shanghai'), 0);
+
+  // 当地 00:05（刚过零点且窗口内无采样）：见证返回 0 行（不再恒真），minimum=0，真实 D2 卷在 assertCounterexamples 中跳过 D2-027
+  const justPast = makeSingleD2Registry('2026-11-24T16:05:00Z', 'Asia/Shanghai');
+  const justPastReport = checkExamCoverage(db, tmpDir, { anchor: '2026-11-24T16:05:00Z', timeZone: 'Asia/Shanghai', registry: justPast });
+  assert.equal(justPastReport.passed, true);
+  assert.equal(justPastReport.results[0].checks[0].rows, 0);
+  assert.equal(justPastReport.results[0].checks[0].minimum, 0);
+  assert.equal(assertCounterexamples(db, questionsDir, '2026-11-24T16:05:00Z', [{ id: 'D2', counterexamples: [ce27] }], ['D2'], 'Asia/Shanghai'), 0);
+
+  // 当地 00:30（窗口内已有 16:15Z 采样）：见证返回 1 行，minimum=1，且执行 D2-027 反例后必推倒见证
+  const afterSample = makeSingleD2Registry('2026-11-24T16:30:00Z', 'Asia/Shanghai');
+  const afterReport = checkExamCoverage(db, tmpDir, { anchor: '2026-11-24T16:30:00Z', timeZone: 'Asia/Shanghai', registry: afterSample });
+  assert.equal(afterReport.passed, true);
+  assert.equal(afterReport.results[0].checks[0].rows, 1);
+  assert.equal(afterReport.results[0].checks[0].minimum, 1);
+  db.exec(ce27.sql('2026-11-24T16:30:00Z', 'Asia/Shanghai'));
+  assert.throws(
+    () => checkExamCoverage(db, tmpDir, { anchor: '2026-11-24T16:30:00Z', timeZone: 'Asia/Shanghai', registry: afterSample }),
+    err => err instanceof ExamCoverageError && err.failures.some(f => f.id === 'D2-027' && f.checkIndex === 0 && f.rows === 0 && f.minimum === 1),
+  );
 });

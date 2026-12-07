@@ -53,11 +53,10 @@ export default {
     // 6. 分光器对照（「全网」口径是否计入无源部件）与异常链路
     builder.addDevice(PON, 'spl-01', { ...place, name: 'D1-分光器-01', classification: 'ne.category.pon.spl', unifiedStatus: '0' });
 
-    // 7. 存储告警：昨天正午一条（窗口内）+ 三天前一条（窗口外对照）
-    const anchorDate = new Date(anchorMs);
-    const todayStart = Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate());
-    const yesterdayNoon = todayStart - day + 12 * 3600000;
-    builder.addAlarm(sto, { name: '存储池容量不足', severity: 2, acked: 1, cleared: 0, occurOffsetMs: yesterdayNoon - anchorMs });
+    // 7. 存储告警：最近 48 小时纯 UTC 相对偏移覆盖（确保任意 IANA 时区的当地昨天必落入至少 2 条）+ 三天前对照
+    for (const h of [-8, -16, -24, -32, -40]) {
+      builder.addAlarm(sto, { name: '存储池容量不足', severity: 2, acked: 1, cleared: 0, occurOffsetMs: h * 3600000 });
+    }
     builder.addAlarm(sto, { name: '存储缓存使用率过高', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
 
     // 8. 阈值+频次人群：尖峰设备最近一天奇数小时 CPU 抬升（>98% 超 5 次），低频设备仅 1 小时（<=5 次）；
@@ -88,9 +87,8 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { resources, metric, component, alarmFrom, alarm, ports, company, flash, lastDay, alarmWindow, end, day: dayMs } = sql;
-    const todayStart = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth(), new Date(end).getUTCDate());
-    const yesterdayStart = todayStart - dayMs;
+    const { resources, metric, component, alarmFrom, alarm, ports, company, flash, lastDay, alarmWindow, calendar } = sql;
+    const { todayStart, yesterdayStart } = calendar;
     const hubId = `(SELECT id FROM ${NET} WHERE name='D1-汇聚交换机-01')`;
 
     // 簇 A 极短省略还原（001–007）

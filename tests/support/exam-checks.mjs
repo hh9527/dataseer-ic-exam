@@ -111,14 +111,28 @@ export function assertExamReport(report, requestedVolumes) {
   return activeVolumes;
 }
 
-export function assertCounterexamples(db, questions, anchor, activeVolumes, requestedVolumes) {
+export function assertCounterexamples(db, questions, anchor, activeVolumes, requestedVolumes, timeZone = 'UTC') {
+  // 只登记覆盖关系、不执行见证查询，用于识别空窗和允许零命中的题目；这些题没有可被反例打破的正向下限。
+  const baseline = checkExamCoverage(db, questions, {
+    anchor,
+    timeZone,
+    volumes: activeVolumes.map(volume => volume.id),
+    tables: ['__counterexample_pruning_noop__'],
+  });
+  const targets = new Map(baseline.results.map(result => [result.id, result]));
   let totalCounterexamples = 0;
   for (const volume of activeVolumes) {
     for (const ce of volume.counterexamples ?? []) {
+      const target = targets.get(ce.questionId);
+      assert(target, `${ce.questionId}: missing coverage result for counterexample`);
+      if (target.status === 'capability-boundary' && target.checks.length === 0) continue;
+      const targetCheck = target.checks[ce.checkIndex];
+      assert(targetCheck, `${ce.questionId}[#${ce.checkIndex}]: missing witness check for counterexample`);
+      if (targetCheck.minimum === 0) continue;
       totalCounterexamples++;
       // 共享反例只约定目标题失效，专属反例还须验证其他启用卷未受影响。
       const volumesToCheck = ce.sharedFixture ? [volume.id] : requestedVolumes;
-      const sql = typeof ce.sql === 'function' ? ce.sql(anchor) : ce.sql;
+      const sql = typeof ce.sql === 'function' ? ce.sql(anchor, timeZone) : ce.sql;
       // 反例裁剪的前提：调用方此前已在同一个库上跑过一轮全量检查并通过（generate()
       // 内部那次，或 tests/icloud-exam.test.mjs 开头那次），且数据库无视图、触发器、
       // 自定义函数，见证结果只取决于其 SQL 文本引用到的表。因此变异只改显式解析出的
@@ -129,7 +143,7 @@ export function assertCounterexamples(db, questions, anchor, activeVolumes, requ
       try {
         db.exec(sql);
         assert.throws(
-          () => checkExamCoverage(db, questions, { anchor, volumes: volumesToCheck, ...(tables.length ? { tables } : {}) }),
+          () => checkExamCoverage(db, questions, { anchor, timeZone, volumes: volumesToCheck, ...(tables.length ? { tables } : {}) }),
           err => {
             assert(err instanceof ExamCoverageError, `${ce.questionId}: expected ExamCoverageError`);
             assert(

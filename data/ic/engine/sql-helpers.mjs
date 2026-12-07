@@ -1,5 +1,6 @@
 import { alarmFamilies } from '../icloud-alarm-profiles.mjs';
 import { NET, alarmMednColumns } from './device-domains.mjs';
+import { createZonedCalendar } from './time-zone.mjs';
 
 export function alarmDeviceMatch(owner, device = 'd', alarm = 'a') {
   const [primary, fallback] = alarmMednColumns[owner];
@@ -12,10 +13,31 @@ export function alarmDeviceMatch(owner, device = 'd', alarm = 'a') {
   )))`;
 }
 
+function stripSelectAliases(columns) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < columns.length; i++) {
+    const ch = columns[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      parts.push(columns.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(columns.slice(start));
+  return parts
+    .map(part => part.trim().replace(/\s+AS\s+(?:"[^"]*"|'[^']*'|`[^`]*`|\[[^\]]*\]|\S+)\s*$/i, '').trim())
+    .filter(Boolean)
+    .join(', ');
+}
+
 /** 共享见证 SQL 构造助手与考卷通用场景常量。 */
-export function createSqlHelpers(anchor) {
+export function createSqlHelpers(anchor, timeZone = 'UTC') {
   const end = Date.parse(anchor);
   if (!Number.isFinite(end)) throw Error('Exam coverage requires an explicit anchor');
+  const calendar = createZonedCalendar(end, timeZone);
   const iso = n => new Date(n).toISOString();
   const day = 86400000;
   const sqlTime = n => `'${iso(n)}'`;
@@ -29,6 +51,18 @@ export function createSqlHelpers(anchor) {
   const site = name => `(SELECT SITE_ID FROM V_SITE WHERE NAME='${name}')`;
   const window = (start, stop, alias = 'k') => `${alias}.ts >= ${sqlTime(start)} AND ${alias}.ts < ${sqlTime(stop)}`;
   const recent = (days, alias = 'k') => window(end - days * day, end, alias);
+  const todayWindow = window(calendar.todayStart, end);
+  const yesterdayWindow = window(calendar.yesterdayStart, calendar.todayStart);
+  const localDay = (column, start, stop) => calendar.localDateSql(column, start, stop);
+  const dailyOnlineSql = (startMs, endMs, { where = '1', extraColumns = '' } = {}) => {
+    const extraSelect = extraColumns.trim();
+    const extraGroup = extraSelect ? stripSelectAliases(extraSelect) : '';
+    const date = localDay('k.ts', startMs, endMs);
+    return `SELECT d.id AS deviceId${extraSelect ? `, ${extraSelect}` : ''}, ${date} AS localDate, AVG(k.onlineRate) AS onlineRate `
+      + `FROM DeviceOnlineKPI k JOIN ${network} d ON k.resId=d.id `
+      + `WHERE (${where}) AND ${window(startMs, endMs)} AND k.onlineRate IS NOT NULL `
+      + `GROUP BY d.id${extraGroup ? `, ${extraGroup}` : ''}, ${date}`;
+  };
   const lastDay = recent(1);
   const alarmWindow = `a.OCCURUTC >= ${end - day} AND a.OCCURUTC < ${end}`;
   const resources = (table, where = '1') => `SELECT d.* FROM ${table} d WHERE ${where}`;
@@ -47,6 +81,8 @@ export function createSqlHelpers(anchor) {
   return {
     end,
     day,
+    calendar,
+    timeZone: calendar.timeZone,
     iso,
     sqlTime,
     network,
@@ -59,6 +95,10 @@ export function createSqlHelpers(anchor) {
     site,
     window,
     recent,
+    todayWindow,
+    yesterdayWindow,
+    localDay,
+    dailyOnlineSql,
     lastDay,
     alarmWindow,
     resources,

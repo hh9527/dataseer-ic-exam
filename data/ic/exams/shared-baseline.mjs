@@ -510,6 +510,8 @@ export default {
     builder.overrideMetric(core, 'NetworkDeviceKPI', 'memUsage', (_id, t) => 86 + 4 * Math.cos(t / day));
     builder.overrideMetric(ipSwitch, 'NetworkDeviceKPI', 'cpuUsage', (_id, t) => 82 + 3 * Math.sin(t / day));
     builder.overrideMetric(ipSwitch, 'NetworkDeviceKPI', 'memUsage', (_id, t) => 80 + 4 * Math.cos(t / day));
+    // 50 小时纯 UTC 绝对缺口：在任意 IANA 时区（含 DST 25h 日）均完整覆盖至少 1 个当地日以支撑按设备-日统计的考卷，且严格早于近 3 天、不干扰其他卷场景。
+    builder.addMetricGap(ipSwitch, 'DeviceOnlineKPI', anchorMs - 6 * day, anchorMs - 4 * day + 2 * 3600000);
     builder.overrideMetric(flash[0], 'StorageDeviceKPI', 'memoryusage', (_id, t) => 65 + 8 * Math.sin(t / day));
     builder.overrideMetric(olts[0], 'PonDeviceKPI', 'memUsage', (_id, t) => 70 + 6 * Math.cos(t / day));
     builder.overrideMetric(ap, 'NetworkAPKPI', 'hwAPUpPortPER', (_id, t, val) => (

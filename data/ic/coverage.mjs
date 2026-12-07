@@ -26,12 +26,13 @@ function listQuestionFiles(dir) {
 // are minimum scenario coverage; ranking and presentation remain exam work.
 export function checkExamCoverage(db, directory, {
   anchor,
+  timeZone = 'UTC',
   volumes: requestedVolumes,
   registry = defaultVolumes,
   throwOnFailure = true,
   tables: mutatedTables,
 } = {}) {
-  const sql = createSqlHelpers(anchor);
+  const sql = createSqlHelpers(anchor, timeZone);
 
   const activeVolumes = requestedVolumes?.length
     ? requestedVolumes.map(id => {
@@ -183,6 +184,7 @@ export function checkExamCoverage(db, directory, {
   const report = {
     format: 'ic-exam-coverage/v1',
     anchor: sql.iso(sql.end),
+    timeZone: sql.calendar.timeZone,
     questions: results.length,
     volumes: activeVolumes.map(v => v.id),
     passed: failures.length === 0,
@@ -203,20 +205,33 @@ export function checkExamCoverage(db, directory, {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   let volumes;
+  let timeZone = 'UTC';
   const positional = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--volumes' && i + 1 < args.length) {
-      volumes = args[++i].split(',').map(s => s.trim()).filter(Boolean);
-    } else if (args[i].startsWith('--volumes=')) {
-      volumes = args[i].slice('--volumes='.length).split(',').map(s => s.trim()).filter(Boolean);
+    const arg = args[i];
+    if (arg === '--volumes' || arg.startsWith('--volumes=')) {
+      const raw = arg === '--volumes' ? args[++i] : arg.slice('--volumes='.length);
+      if (raw === undefined || raw.startsWith('--')) {
+        throw new Error('Missing value for --volumes');
+      }
+      volumes = raw.split(',').map(s => s.trim()).filter(Boolean);
+      if (!volumes.length) {
+        throw new Error('--volumes must specify at least one volume');
+      }
+    } else if (arg === '--time-zone' || arg.startsWith('--time-zone=')) {
+      const raw = arg === '--time-zone' ? args[++i] : arg.slice('--time-zone='.length);
+      if (raw === undefined || !raw.trim() || raw.startsWith('--')) {
+        throw new Error('Missing or empty value for --time-zone');
+      }
+      timeZone = raw;
     } else {
-      positional.push(args[i]);
+      positional.push(arg);
     }
   }
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(positional[0], { readOnly: true });
   try {
-    console.log(JSON.stringify(checkExamCoverage(db, positional[1], { anchor: positional[2], volumes }), null, 2));
+    console.log(JSON.stringify(checkExamCoverage(db, positional[1], { anchor: positional[2], timeZone, volumes }), null, 2));
   } finally {
     db.close();
   }

@@ -226,6 +226,8 @@ test('拒绝非法请求并回收失败产物', () => {
   assert.throws(() => generate({ ...options, output: join(directory, 'first') }, model), /already exists/);
   assert.throws(() => generate({ ...options, anchor: '2026-02-30T12:00:00Z', output: join(directory, 'bad') }, model), /valid UTC/);
   assert.equal(existsSync(join(directory, 'bad')), false);
+  assert.throws(() => generate({ ...options, timeZone: 'Not/A_Time_Zone', output: join(directory, 'bad-tz') }, model), /Invalid IANA time zone/);
+  assert.equal(existsSync(join(directory, 'bad-tz')), false);
   const broken = structuredClone(model);
   broken.datasets.find(dataset => dataset.table === 'NetworkDeviceKPI').dataset = {grain:['ts']};
   assert.throws(() => generate({ ...options, output: join(directory, 'failed') }, broken), /UNIQUE/);

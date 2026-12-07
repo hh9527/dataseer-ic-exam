@@ -4,6 +4,7 @@ import { NET, SRV, STO, PON, FC, COL } from './device-domains.mjs';
 import { categoryValue, enumCategoryValue, networkDeviceClass, tenantLayout } from '../icloud-category-profiles.mjs';
 import { alarmFamilies } from '../icloud-alarm-profiles.mjs';
 import { normalizeUtcMillis } from '../utc-milliseconds.mjs';
+import { createZonedCalendar } from './time-zone.mjs';
 
 export const ipv4Fields = new Set(['ip', 'IP', 'ipAddress', 'IP_ADDRESS', 'mgmtIp', 'ipv4Gateway', 'aNeIp', 'zNeIp', 'aPortIp', 'zPortIp']);
 export const ipv6Fields = new Set(['ipv6', 'mgmtIpv6', 'ipv6Gateway']);
@@ -82,9 +83,10 @@ export function loadCatalog(catalogPath = process.env.IC_SOURCE_CATALOG) {
 }
 
 export function validateOptions(options) {
-  const { output, seed, resources, days, intervalMinutes, anchor: inputAnchor, storageGapHours = 0, alarmsPerResourcePerDay = 2 } = options;
+  const { output, seed, resources, days, intervalMinutes, anchor: inputAnchor, timeZone = 'UTC', storageGapHours = 0, alarmsPerResourcePerDay = 2 } = options;
   const anchor = normalizeUtcMillis(inputAnchor);
   const anchorMs = Date.parse(anchor);
+  const calendar = createZonedCalendar(anchorMs, timeZone);
   for (const [name, value] of Object.entries({ seed, resources, days, intervalMinutes, alarmsPerResourcePerDay })) {
     if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive safe integer`);
   }
@@ -100,7 +102,7 @@ export function validateOptions(options) {
   if (samples * resources * 18 > 10000000) throw new Error('Requested data exceeds 10 million KPI rows');
   if ((days + 1) * resources * alarmsPerResourcePerDay * 1.6 > 1000000) throw new Error('Requested data exceeds 1 million alarm rows');
   if (existsSync(output)) throw new Error(`Output already exists: ${output}`);
-  return { anchor, anchorMs, interval, samples, startMs: anchorMs - days * 86400000 };
+  return { anchor, anchorMs, interval, samples, startMs: anchorMs - days * 86400000, timeZone: calendar.timeZone };
 }
 
 export function grain(dataset) {

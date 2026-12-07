@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
+import { checkExamCoverage } from '../data/ic/coverage.mjs';
 import { generate, loadModel, validate } from '../data/ic/generate.mjs';
 import { hasValidationFailures } from '../data/ic/validate.mjs';
 import { assertCounterexamples, assertExamReport } from './support/exam-checks.mjs';
@@ -17,6 +18,7 @@ const base = {
   integrity: 'quick',
 };
 const midnight = { seed: 20260926, anchor: '2026-11-25T00:00:00Z' };
+const shanghaiMidnight = { seed: 20261201, anchor: '2026-11-24T16:00:00Z', timeZone: 'Asia/Shanghai' };
 
 // 跨用例复用的夹具按参数只生成一次，进程结束时释放
 const sharedFixtures = new Map();
@@ -75,29 +77,51 @@ function assertConsistencyGuards(db, manifest) {
 }
 
 test('十月全卷基准库的跨表守卫和逐题反例', t => {
-  const { path, manifest, volumes } = fixture(t, 'full', { seed: 424242, anchor: '2026-10-15T06:30:00Z' });
+  const { path, manifest } = fixture(t, 'full', { seed: 424242, anchor: '2026-10-15T06:30:00Z' });
   const db = new DatabaseSync(path);
   try {
     assertConsistencyGuards(db, manifest);
-    assertCounterexamples(db, questionsDir, manifest.options.anchor, volumes);
+    for (const timeZone of ['UTC', 'Asia/Shanghai', 'America/New_York', 'Europe/London', 'America/Havana']) {
+      const report = checkExamCoverage(db, questionsDir, { anchor: manifest.options.anchor, timeZone });
+      const activeVolumes = assertExamReport(report);
+      assertCounterexamples(db, questionsDir, manifest.options.anchor, activeVolumes, undefined, timeZone);
+    }
   } finally {
     db.close();
   }
 });
 
-for (const [name, sample, reuse] of [
-  ['UTC 零点', midnight, true],
-  ['UTC 零点后', { seed: 20261111, anchor: '2026-11-25T00:30:00Z' }, false],
+for (const [name, sample, checkZones, reuse] of [
+  ['UTC 零点与冬令时 Europe/London', midnight, ['UTC', 'Europe/London'], true],
+  ['UTC 零点后', { seed: 20261111, anchor: '2026-11-25T00:30:00Z' }, ['UTC', 'Europe/London'], false],
+  ['客户端当地零点', shanghaiMidnight, ['Asia/Shanghai'], false],
+  ['客户端当地刚过零点', { ...shanghaiMidnight, anchor: '2026-11-24T16:05:00Z' }, ['Asia/Shanghai'], false],
+  ['客户端当地零点后', { ...shanghaiMidnight, anchor: '2026-11-24T16:30:00Z' }, ['Asia/Shanghai'], false],
 ]) {
-  test(`全卷参数覆盖 · ${name}`, t => fixture(t, String(sample.seed), sample, { reuse }));
+  test(`全卷参数覆盖 · ${name}`, t => {
+    const current = fixture(t, String(sample.seed), sample, { reuse });
+    const db = new DatabaseSync(current.path);
+    try {
+      for (const timeZone of checkZones) {
+        const report = checkExamCoverage(db, questionsDir, { anchor: current.manifest.options.anchor, timeZone });
+        const activeVolumes = assertExamReport(report);
+        assertCounterexamples(db, questionsDir, current.manifest.options.anchor, activeVolumes, undefined, timeZone);
+      }
+    } finally {
+      db.close();
+    }
+  });
 }
 
 test('C6 重放与跨卷零扰动', async t => {
   const subset = { ...midnight, volumes: ['C6'] };
   const baseline = fixture(t, 'c6', subset);
-  await t.test('相同输入的 SQLite 文件摘要一致', t => {
-    const replay = fixture(t, 'replay', subset);
-    assert.equal(replay.manifest.database.sha256, baseline.manifest.database.sha256);
+  await t.test('未传时区、显式 UTC 与显式 Asia/Shanghai 的 SQLite 文件摘要完全一致', t => {
+    for (const timeZone of ['UTC', 'Asia/Shanghai']) {
+      const replay = fixture(t, `replay-${timeZone.replaceAll('/', '-')}`, { ...subset, timeZone });
+      assert.equal(replay.manifest.database.sha256, baseline.manifest.database.sha256);
+      assert.equal(replay.manifest.options.timeZone, timeZone);
+    }
   });
   // 全卷零点参数样本与 C6 子集库同种子同锚点，直接充当对照库
   const full = fixture(t, 'full-midnight', midnight, { reuse: true });
