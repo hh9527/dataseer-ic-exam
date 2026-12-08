@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, existsSync } from 'node:fs';
+import { readFileSync, rmSync, existsSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
@@ -425,4 +425,71 @@ test('校验器识别功耗与告警时序异常', () => {
   const scenarios = validate(db, model, first.tables, { anchor: options.anchor });
   assert.ok(scenarios.invalidMetricScenarios.some(row => row.table === 'ServerDeviceKPI'));
   assert.ok(scenarios.invalidAlarmTimes.length > 0);
+});
+
+test('基座缓存复用固定输入并隔离缺口与告警率', () => {
+  const baseSnapshot = join(directory, 'snapshots');
+  function build(name, changes = {}) {
+    return generate({ ...options, ...changes, baseSnapshot, output: join(directory, name) }, model);
+  }
+  const initial = build('cache-miss');
+  const warm = build('cache-hit');
+  assert.equal(initial.baseSnapshot.hit, false);
+  assert.deepEqual(warm.baseSnapshot, { ...initial.baseSnapshot, hit: true });
+  assert.deepEqual(warm.tables, first.tables);
+  assert.deepEqual(warm.checks, first.checks);
+  assert.equal(warm.database.sha256, initial.database.sha256);
+
+  const comparison = new DatabaseSync(join(directory, 'cache-hit', 'icloud.sqlite'), { readOnly: true });
+  try {
+    comparison.prepare('ATTACH DATABASE ? AS cold').run(join(directory, 'first', 'icloud.sqlite'));
+    for (const table of Object.keys(first.tables)) {
+      const name = '"' + table.replaceAll('"', '""') + '"';
+      const difference = comparison.prepare(`SELECT * FROM main.${name} EXCEPT SELECT * FROM cold.${name} LIMIT 1`).get();
+      assert.equal(difference, undefined, table);
+    }
+  } finally {
+    comparison.close();
+  }
+  for (const changes of [{ storageGapHours: 1 }, { alarmsPerResourcePerDay: 3 }]) {
+    const changed = build('miss-' + Object.keys(changes)[0], changes);
+    assert.equal(changed.baseSnapshot.hit, false);
+    assert.notEqual(changed.baseSnapshot.key, initial.baseSnapshot.key);
+    assert.notEqual(changed.baseSnapshot.sha256, initial.baseSnapshot.sha256);
+  }
+
+  const baseDatabase = join(baseSnapshot, initial.baseSnapshot.key, 'icloud.sqlite');
+  appendFileSync(baseDatabase, 'corrupt');
+  assert.throws(() => build('damaged-base'), /Base snapshot checksum mismatch/);
+  assert.equal(existsSync(join(directory, 'damaged-base')), false);
+});
+
+test('平移时间保留指标值、毫秒精度和未清除告警标记', async () => {
+  const { shiftTime } = await import('../data/ic/shift-time.mjs');
+  const source = join(directory, 'shift-source');
+  generate({ ...options, output: source }, model);
+  const output = join(directory, 'shifted');
+  const anchor = '2026-10-02T11:59:59.937Z';
+  const delta = Date.parse(anchor) - Date.parse(options.anchor);
+  const shifted = shiftTime({ source, output, anchor });
+  assert.equal(shifted.timeShift.deltaMs, delta);
+  assert.deepEqual(shifted.tables, first.tables);
+  assert.equal(shifted.window.endExclusive, anchor);
+  const copy = new DatabaseSync(join(output, 'icloud.sqlite'), { readOnly: true });
+  try {
+    const sample = 'SELECT resId, cpuUsage, ts FROM ServerDeviceKPI ORDER BY rowid';
+    const original = db.prepare(sample).all();
+    assert.deepEqual(copy.prepare(sample).all(), original.map(row => Object.assign(row, {
+      ts: new Date(Date.parse(row.ts) + delta).toISOString(),
+    })));
+    const alarm = 'SELECT OCCURUTC, CLEARUTC, ACKUTC FROM T_CURRENT_ALARM ORDER BY CSN';
+    const expected = db.prepare(alarm).all().map(row => {
+      for (const key of Object.keys(row)) if (row[key] !== 0) row[key] += delta;
+      return row;
+    });
+    assert.deepEqual(copy.prepare(alarm).all(), expected);
+    assert.throws(() => shiftTime({ source, output, anchor }), /already exists/);
+  } finally {
+    copy.close();
+  }
 });

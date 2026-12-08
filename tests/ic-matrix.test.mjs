@@ -13,7 +13,7 @@ import { makeTempDir } from './support/temp-dir.mjs';
 const questionsDir = fileURLToPath(new URL('../questions/', import.meta.url));
 const model = loadModel();
 const base = {
-  seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60,
+  seed: 20260926, resources: 120, tenants: 30, days: 31, intervalMinutes: 60,
   anchor: '2026-11-25T02:44:00Z', examProfile: true, examQuestions: questionsDir,
   integrity: 'quick',
 };

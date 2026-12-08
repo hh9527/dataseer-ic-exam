@@ -1,4 +1,3 @@
-import { hash32 } from '../engine/schema.mjs';
 import { networkDevicePresentation } from '../icloud-category-profiles.mjs';
 import { NET, SRV, STO, PON, FC, COL } from '../engine/device-domains.mjs';
 
@@ -498,20 +497,6 @@ export default {
     }
 
     // 10. 注册共享 KPI 覆写与额外采样时刻
-    const startMs = anchorMs - ctx.options.days * day;
-    // 同比基线偏移只随设备身份变化：Tier-0 服务器沿用 Tier-0 内序号，各卷新增的服务器按 id 哈希；
-    // 不取行位置，否则启用的卷不同时新增服务器的位置会变
-    const tier0ServerSeq = new Map(rows.get(SRV).map((server, index) => [server.id, index]));
-    const yoyOffset = ownerId => tier0ServerSeq.get(ownerId) ?? (hash32(ownerId) % 10);
-    builder.addCustomMetric((table, column, ownerId, time, value) => {
-      if (table === 'ServerDeviceKPI' && time < startMs) {
-        if (column === 'cpuUsage') {
-          return 32 + (yoyOffset(ownerId) % 10) + 4 * Math.sin(time / day);
-        }
-        if (column === 'memUsage') return 42 + 3 * Math.cos(time / day);
-      }
-      return value;
-    });
     builder.overrideMetric(servers[0], 'ServerDeviceKPI', 'cpuUsage', (_id, t) => 80 + 3 * Math.sin(t / day));
     builder.overrideMetric(servers[0], 'ServerDeviceKPI', 'memUsage', (_id, t) => 76 + 4 * Math.cos(t / day));
     builder.overrideMetric(servers[2], 'ServerDeviceKPI', 'cpuUsage', (_id, t) => 35 + 5 * Math.sin(t / day));
@@ -531,13 +516,6 @@ export default {
     for (const table of [...schemaCtx.tables.keys()].filter(t => schemaCtx.tables.get(t).fields.some(f => f.column === 'ts'))) {
       builder.addExtraTimes(table, ms => [15, 45, 90].map(m => ms - m * 60000));
     }
-    builder.addExtraTimes('ServerDeviceKPI', ms => {
-      const date = new Date(ms);
-      const year = date.getUTCFullYear() - 1;
-      const month = date.getUTCMonth();
-      const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-      return Array.from({ length: daysInMonth }, (_, i) => Date.UTC(year, month, i + 1, 12));
-    });
 
     return Object.freeze({
       company,

@@ -94,7 +94,7 @@ export function validateOptions(options) {
   if (!Number.isSafeInteger(storageGapHours) || storageGapHours < 0 || storageGapHours >= days * 24) {
     throw new Error('storageGapHours must be a nonnegative safe integer smaller than the KPI window in hours');
   }
-  if (options.examProfile && days < 93) throw Error('Exam profile requires --days >= 93');
+  if (options.examProfile && days !== 31) throw Error('Exam profile requires a 31-day window (--days 31)');
   if (options.examProfile && resources < 120) throw Error('The complete exam profile requires at least 120 base resources');
   const interval = intervalMinutes * 60000;
   const samples = Math.ceil(days * 86400000 / interval);

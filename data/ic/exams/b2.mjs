@@ -11,7 +11,7 @@ export default {
       w.extra('B2-001', `SELECT id FROM ${table}`);
     }
     w.extra('B2-001', `SELECT id FROM ${PON} WHERE classification IN ('ne.category.olt', 'ne.category.pon.onu')`);
-    w.add('B2-002', alarm(SRV, "a.ALARMNAME='OS用户SSH免密指纹文件内容格式错误告警'", `a.OCCURUTC >= ${end - 93 * day} AND a.OCCURUTC < ${end}`));
+    w.add('B2-002', alarm(SRV, "a.ALARMNAME='OS用户SSH免密指纹文件内容格式错误告警'", `a.OCCURUTC >= ${end - 21 * day} AND a.OCCURUTC < ${end}`));
     w.add('B2-003', metric('DeviceOnlineKPI', network, "d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州高新园区') AND d.ipAddress LIKE '10.%'", recent(30)), 2);
     const topCpu = (table, owner, column, filter = '1') => `SELECT d.id, AVG(k.${column}) AS avg_cpu
       FROM ${table} k JOIN ${owner} d ON k.resId=d.id
