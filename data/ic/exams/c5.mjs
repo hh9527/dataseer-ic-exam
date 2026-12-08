@@ -4,6 +4,27 @@ export default {
   questionCount: 32,
   dependsOn: ['shared-baseline'],
 
+  build({ builder, shared }) {
+    // Spread the status fixtures across switches so they do not dominate access-device rankings.
+    const switches = Array.from({ length: 5 }, (_, index) => builder.addDevice(NET, `terminal-switch-${index}`, {
+      name: `C5-终端接入交换机-${index + 1}`,
+      tenantId: shared.hq.TENANT_ID,
+      projectId: shared.hq.SITE_ID,
+      classification: 'LSW',
+      typeId: 'Lsw',
+    }));
+    for (const [status, count] of [[0, 10], [1, 3]]) {
+      for (let index = 1; index <= count; index++) {
+        const key = `status-${status}-${index}`;
+        builder.addTerminal(switches[(index - 1) % switches.length], key, {
+          name: `C5-终端-${status}-${index}`,
+          vendor: '联想',
+          status,
+        });
+      }
+    }
+  },
+
   registerWitnesses(w, sql) {
     const { resources, component, network, sw, hq, company } = sql;
     w.add('C5-001', `SELECT id FROM ${SRV} WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM ${STO} WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM ${PON} WHERE ipAddress='192.0.2.1' UNION ALL SELECT id FROM ${COL} WHERE ipAddress='192.0.2.1'`, 4, '同一 IP 跨四个设备域命中，按域各一行，不得跨域合并去重');
