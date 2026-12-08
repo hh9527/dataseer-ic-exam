@@ -5,7 +5,7 @@ const d4 = n => `D4-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D4',
-  questionCount: 29,
+  questionCount: 32,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -36,6 +36,62 @@ export default {
         2 + i * 3 + (1 + i) * (1 + Math.sin(t / day))
       ));
     }
+
+    // 2b. 补丁版本 SPH003 人群（D4-031）：2 台 SPH003 + 1 台 SPH002 对照，近 7 天不可达比率有区分度。
+    for (let i = 1; i <= 2; i++) {
+      const patch = builder.addDevice(PON, `patch-sph003-0${i}`, {
+        ...place,
+        name: `D4-补丁SPH003-0${i}`,
+        classification: 'ne.category.olt',
+        manufacturer: '华为',
+        productName: 'MA5800',
+        nePatchVersion: 'SPH003',
+        version: 'V3.2',
+        neOsVersion: 'V2.8',
+        unifiedStatus: '0',
+      });
+      builder.overrideMetric(patch, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => (
+        10 + i * 4 + (2 + i) * (1 + Math.sin(t / day))
+      ));
+    }
+    builder.addDevice(PON, 'patch-sph002-01', {
+      ...place,
+      name: 'D4-补丁SPH002-01',
+      classification: 'ne.category.olt',
+      manufacturer: '华为',
+      productName: 'MA5800',
+      nePatchVersion: 'SPH002',
+      version: 'V3.2',
+      neOsVersion: 'V2.8',
+      unifiedStatus: '0',
+    });
+
+    // 2c. 紧急告警频次人群（D4-032）：>1 条紧急告警的 OLT 与恰好 1 条对照，均带近 3 天不可达采样。
+    const multiCrit = builder.addDevice(PON, 'multi-crit-01', {
+      ...place,
+      name: 'D4-多紧急OLT-01',
+      classification: 'ne.category.olt',
+      manufacturer: '华为',
+      productName: 'MA5800',
+      unifiedStatus: '0',
+    });
+    builder.addAlarm(multiCrit, { name: 'OLT 管理通道异常', severity: 1, acked: 1, cleared: 0, occurOffsetMs: -2 * hour });
+    builder.addAlarm(multiCrit, { name: '光模块故障', severity: 1, acked: 1, cleared: 0, occurOffsetMs: -5 * hour });
+    builder.overrideMetric(multiCrit, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => (
+      15 + 5 * (1 + Math.sin(t / day))
+    ));
+    const singleCrit = builder.addDevice(PON, 'single-crit-01', {
+      ...place,
+      name: 'D4-单紧急OLT-01',
+      classification: 'ne.category.olt',
+      manufacturer: '华为',
+      productName: 'MA5800',
+      unifiedStatus: '0',
+    });
+    builder.addAlarm(singleCrit, { name: 'OLT 管理通道异常', severity: 1, acked: 1, cleared: 0, occurOffsetMs: -3 * hour });
+    builder.overrideMetric(singleCrit, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => (
+      8 + 3 * (1 + Math.cos(t / day))
+    ));
 
     // 3. 窗口存在与告警人群（全部挂在 D4 专属网络设备上，MENAME 以 D4- 开头，跨卷零扰动）。
     const devices = [];
@@ -120,14 +176,15 @@ export default {
     const devUnion = where => six.map(t =>
       `SELECT d.id ${alarmFrom(t)} WHERE ${where}`
     ).join(' UNION ALL ');
-    // 当日不可达比率直接取 PonDeviceKPI 实际采样，不从在线率换算。
+    // 当日不可达比率直接取 PonDeviceKPI.neContrlableRate 实际采样（模型名 ne_unreachable_rate），不从在线率换算。
+    const olt = "d.classification='ne.category.olt'";
     const unreachableRates = (where, time) =>
       `SELECT d.id, MIN(k.neContrlableRate) AS mn, AVG(k.neContrlableRate) AS av, MAX(k.neContrlableRate) AS mx
-       FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${where} AND ${time}
+       FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${olt} AND ${where} AND ${time}
        GROUP BY d.id`;
     const unreachableSamples = (where, time) =>
       `SELECT d.id, k.ts, k.neContrlableRate AS rate
-       FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${where} AND ${time}`;
+       FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${olt} AND ${where} AND ${time}`;
     const ip99 = "d.ipAddress LIKE '%10.99.%'";
     const cfgName = "a.ALARMNAME='配置变更未保存'";
     const cfgDev = where => `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${cfgName} AND ${where}`;
@@ -165,11 +222,11 @@ export default {
     w.add(d4(13), `SELECT u.id FROM (${b30}) u`, 6);
     w.extra(d4(13), `SELECT u.id FROM (${b30}) u WHERE u.av>0`, 6);
     w.extra(d4(13), `SELECT u.id FROM (${b30}) u WHERE u.mx>u.mn`, 6);
-    // 型号人群限定 D4 专属 OLT，避免与背景 MA5800/MA5600 混合。
-    const d4Site = "d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='D4-窗口测试站点')";
-    const bA7 = unreachableRates(`${d4Site} AND d.productName='MA5800'`, recent(7));
+    // 型号人群限定 D4 不可达率 OLT 命名空间（不含补丁/紧急告警回归增量机），避免与背景及其他 D4 MA5800 混合。
+    const d4Unreachable = "d.name LIKE 'D4-不可达率OLT-%'";
+    const bA7 = unreachableRates(`${d4Unreachable} AND d.productName='MA5800'`, recent(7));
     w.add(d4(14), `SELECT u.id FROM (${bA7}) u WHERE u.mn>0`, 4);
-    w.extra(d4(14), `SELECT u.id FROM (${unreachableRates(`${d4Site} AND d.productName='MA5600'`, recent(7))}) u`, 2);
+    w.extra(d4(14), `SELECT u.id FROM (${unreachableRates(`${d4Unreachable} AND d.productName='MA5600'`, recent(7))}) u`, 2);
 
     // E 开放端点与日内部分窗（015–017）
     const noonStart = calendar.atDayOffset(0, 12);
@@ -199,9 +256,9 @@ export default {
 
     // G 双指标分源与滚动窗趋势（021–022）
     w.add(d4(21), `SELECT k.resId FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${window(end - hour, end)}`, 3, '最近一小时滚动窗内分别查询网络设备 CPU 与 OLT 当日不可达比率，保留各自实际采样序列，不按指标补数或强行对齐');
-    w.extra(d4(21), `SELECT k.resId FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${ip99} AND ${window(end - hour, end)}`, 1);
-    w.add(d4(22), `SELECT DISTINCT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`, 1);
-    w.extra(d4(22), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${hq} AND ${lastDay}`, 10);
+    w.extra(d4(21), `SELECT k.resId FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${olt} AND ${ip99} AND k.neContrlableRate IS NOT NULL AND ${window(end - hour, end)}`, 1);
+    w.add(d4(22), `SELECT DISTINCT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${hq} AND ${olt} AND k.neContrlableRate IS NOT NULL AND ${lastDay}`, 1);
+    w.extra(d4(22), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${hq} AND ${olt} AND k.neContrlableRate IS NOT NULL AND ${lastDay}`, 10);
 
     // H 趋势序列 vs 单值（023–026）
     w.add(d4(23), `SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND ${lastDay}`, 2, '趋势=时间序列形态非单值；以设备维度统计=按设备分组各出序列；隐含窗口与发送速率聚合口径须澄清或声明');
@@ -222,6 +279,21 @@ export default {
     w.extra(d4(28), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=2 AND a.CLEARED=1 AND ${alarmWindow}`, 1);
     w.add(d4(29), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.SEVERITY=2 AND ${w7}`, 10);
     w.extra(d4(29), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.SEVERITY=2 AND a.CLEARED=1 AND ${w7}`, 1);
+
+    // J #12/#14 回归补题（030–032）
+    w.add(d4(30), `SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND ${lastDay}`, 2, '趋势=时间序列形态非单值；以设备维度统计=按设备分组各出序列；隐含窗口与接收速率聚合口径须澄清或声明');
+    w.extra(d4(30), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCInOctetsSpeed>0 AND ${lastDay}`, 5);
+    const patchSph = `${olt} AND d.nePatchVersion='SPH003' AND d.name LIKE 'D4-补丁SPH003-%'`;
+    w.add(d4(31), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${patchSph} AND k.neContrlableRate IS NOT NULL AND ${recent(7)}`, 2, '补丁版本过滤落点 nePatchVersion=SPH003；不可达比率趋势=neContrlableRate 实际采样时间序列，缺样不补零');
+    w.extra(d4(31), `SELECT d.id FROM ${PON} d WHERE ${patchSph}`, 2);
+    w.extra(d4(31), `SELECT d.id FROM ${PON} d WHERE d.name='D4-补丁SPH002-01' AND d.nePatchVersion='SPH002'`, 1);
+    w.extra(d4(31), `SELECT u.id FROM (${unreachableSamples(patchSph, recent(7))}) u GROUP BY u.id HAVING COUNT(DISTINCT u.rate)>1`, 2);
+    const multiCritDev = `${olt} AND d.name='D4-多紧急OLT-01'`;
+    const critCount = `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${PON} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=1 AND a.CLEARED=0 AND ${olt} GROUP BY d.id HAVING COUNT(*)>1`;
+    w.add(d4(32), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${multiCritDev} AND k.neContrlableRate IS NOT NULL AND ${recent(3)}`, 2, '紧急告警条数>1 选出 OLT 后再输出近 3 天不可达比率实际采样趋势；SEVERITY=1，CLEARED=0，严格大于 1');
+    w.extra(d4(32), critCount, 1);
+    w.extra(d4(32), `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${PON} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.name='D4-单紧急OLT-01' AND a.SEVERITY=1 AND a.CLEARED=0 GROUP BY d.id HAVING COUNT(*)=1`, 1);
+    w.extra(d4(32), `SELECT u.ts FROM (${unreachableSamples(multiCritDev, recent(3))}) u WHERE u.rate>0`, 1);
   },
 
   counterexamples: [
@@ -234,5 +306,7 @@ export default {
       const end = Date.parse(anchor);
       return `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%') AND ts >= '${new Date(end - hour).toISOString()}'`;
     }, sharedFixture: false },
+    { questionId: d4(31), checkIndex: 1, sql: `UPDATE ${PON} SET nePatchVersion='SPH001' WHERE name LIKE 'D4-补丁SPH003-%'`, sharedFixture: false },
+    { questionId: d4(32), checkIndex: 1, sql: `DELETE FROM T_CURRENT_ALARM WHERE MENAME='D4-多紧急OLT-01' AND ALARMNAME='光模块故障'`, sharedFixture: false },
   ],
 };

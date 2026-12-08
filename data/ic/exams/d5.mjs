@@ -5,7 +5,7 @@ const d5 = n => `D5-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D5',
-  questionCount: 30,
+  questionCount: 31,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -39,9 +39,11 @@ export default {
     const portDev = builder.addDevice(NET, 'port-dev', { ...swBase, name: 'D5-有接口网络设备-01', ports: 2 });
     builder.addDevice(PON, 'empty-olt', { ...place, name: 'D5-空挂OLT-01', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0' });
 
-    // 3. 非华为厂商 OLT + 「OLT 管理通道异常」当前告警（006 厂商清单 ≥2 档，华为档由共享基线提供）
+    // 3. 非华为厂商 OLT + 「OLT 管理通道异常」当前告警（006 厂商清单 ≥2 档，华为档由共享基线提供；
+    //    031 告警人群不可达极值：本机钉死高采样，与共享基线华为档对照）
     const alarmOlt = builder.addDevice(PON, 'alarm-olt', { ...place, name: 'D5-OLT-告警-01', classification: 'ne.category.olt', manufacturer: '中兴', unifiedStatus: '0' });
     builder.addAlarm(alarmOlt, { name: 'OLT 管理通道异常', occurOffsetMs: -2 * hour, severity: 1, acked: 1, cleared: 0 });
+    builder.overrideMetric(alarmOlt, 'PonDeviceKPI', 'neContrlableRate', () => 88);
 
     // 4. 零设备租户（021）：150 资源 30 租户下背景租户均承载设备，增量登记一个无设备租户
     builder.addTenant('empty', {
@@ -178,7 +180,7 @@ export default {
     w.add(d5(7), `SELECT d.id ${srvYesterday} GROUP BY d.id`, 3, '平均输出形态歧义：全网单值（样本合并）与逐服务器一行是两种口径，须澄清或声明，不得静默选择');
     w.extra(d5(7), `SELECT 1 WHERE (SELECT count(DISTINCT cnt) FROM (SELECT count(*) AS cnt ${srvYesterday} GROUP BY d.id)) > 1`);
     w.extra(d5(7), `SELECT 1 WHERE (SELECT max(a)-min(a) FROM (SELECT AVG(k.averagePower) AS a ${srvYesterday} GROUP BY d.id)) > 100`);
-    const unreachable30 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${seg136} AND d.name IN ('D5-不可达率高-01','D5-不可达率低-01') AND ${recent(30)}`;
+    const unreachable30 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND ${seg136} AND d.name IN ('D5-不可达率高-01','D5-不可达率低-01') AND ${recent(30)}`;
     w.add(d5(8), `SELECT d.id ${unreachable30} GROUP BY d.id`, 2, '人群平均聚合路径：样本合并平均与设备先平均再平均在采样数不均时不等，须声明采用哪种');
     w.extra(d5(8), `SELECT 1 WHERE (SELECT count(DISTINCT cnt) FROM (SELECT count(*) AS cnt ${unreachable30} GROUP BY d.id)) > 1`);
     const ipUnreachable7 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND d.ipAddress='10.137.171.74' AND ${recent(7)}`;
@@ -245,10 +247,21 @@ export default {
     w.extra(d5(30), `SELECT c.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.name='D5-多盘服务器-01' AND c.mediaType='SSD'`);
     w.extra(d5(30), `SELECT c.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.name='D5-多盘服务器-01' AND c.mediaType='HDD'`);
     w.extra(d5(30), `SELECT c.id FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id WHERE d.name='D5-存储-01' AND c.diskType='NL_SAS'`);
+
+    // G #12-11 告警存在性 ∩ 不可达极值（031）
+    const alarmUnreachable = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.id IN (
+      SELECT DISTINCT d2.id FROM T_CURRENT_ALARM a JOIN ${PON} d2 ON (a.MEDN=d2.id OR a.MEDN=d2.sn)
+      WHERE a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0 AND d2.classification='ne.category.olt'
+    ) AND ${recent(30)}`;
+    w.add(d5(31), `SELECT d.id ${alarmUnreachable} GROUP BY d.id`, 2, '告警存在性人群上的不可达极值：先以 ALARMNAME=OLT 管理通道异常且 CLEARED=0 限定 OLT，再取实际采样全局 MAX 单值，不是逐设备清单');
+    // 极值锚钉到卷专属 OLT，避免共享基线华为档背景波形偶然 >=88 使反例失效
+    w.extra(d5(31), `SELECT d.id ${alarmUnreachable} AND d.name='D5-OLT-告警-01' GROUP BY d.id HAVING MAX(k.neContrlableRate)>=88`, 1);
+    w.extra(d5(31), `SELECT d.id FROM ${PON} d WHERE d.name='D5-OLT-告警-01' AND d.classification='ne.category.olt'`, 1);
   },
 
   counterexamples: [
     { questionId: d5(6), checkIndex: 0, sql: `UPDATE ${PON} SET manufacturer='华为' WHERE name='D5-OLT-告警-01'`, sharedFixture: false },
+    { questionId: d5(31), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=10 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-OLT-告警-01')`, sharedFixture: false },
     { questionId: d5(11), checkIndex: 0, sql: `UPDATE ServerDeviceKPI SET averagePower=60 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D5-功率高-01')`, sharedFixture: false },
     { questionId: d5(12), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId='D5-BOARD-H2A'", sharedFixture: false },
     { questionId: d5(14), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId IN ('D5-BOARD-H1A','D5-BOARD-H1B')", sharedFixture: false },

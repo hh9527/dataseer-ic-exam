@@ -1,4 +1,4 @@
-import { NET, PON } from '../engine/device-domains.mjs';
+import { NET, PON, SRV } from '../engine/device-domains.mjs';
 const day = 86400000;
 const d6 = n => `D6-${String(n).padStart(3, '0')}`;
 
@@ -6,7 +6,7 @@ const d6 = n => `D6-${String(n).padStart(3, '0')}`;
 // 稳定/抖动等分层跨种子与锚点确定。
 export default {
   id: 'D6',
-  questionCount: 14,
+  questionCount: 15,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -22,6 +22,7 @@ export default {
     const place = { tenantId: otherTenantId, projectId: site.SITE_ID };
     const swBase = { ...place, classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0' };
     const oltBase = { ...place, classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0' };
+    const srvBase = { ...place, classification: 'ne.category.server.rack', manufacturer: '华为', unifiedStatus: '0' };
 
     // 3. 同型号 cohort（productName=MA5800）4 台，逐设备实际采样差异化，
     //    保障 D6-004 每实体 TOP3 组内排序可区分。
@@ -100,6 +101,20 @@ export default {
     builder.addAlarm(ifDev, { name: '配置保存失败', occurOffsetMs: -2 * 3600000, severity: 2, acked: 1, cleared: 0 });
     builder.addAlarm(ifDev, { name: '管理通道不可达', occurOffsetMs: -4 * 3600000, severity: 2, acked: 1, cleared: 0 });
     builder.addAlarm(ifDev, { name: 'SNMP 采集超时', occurOffsetMs: -6 * 3600000, severity: 3, acked: 1, cleared: 0 });
+
+    // 11. 设备功率 Top3 人群（D6-015）：4 台服务器 systemPower 分层，保障最近 1 天均值降序可区分前 3。
+    const powerSpecs = [
+      ['power-top-01', 'D6-功率高-01', 950],
+      ['power-top-02', 'D6-功率中高-01', 720],
+      ['power-top-03', 'D6-功率中-01', 510],
+      ['power-top-04', 'D6-功率低-01', 280],
+    ];
+    for (const [key, name, watts] of powerSpecs) {
+      const srv = builder.addDevice(SRV, key, { ...srvBase, name });
+      builder.overrideMetric(srv, 'ServerDeviceKPI', 'systemPower', () => watts);
+      builder.overrideMetric(srv, 'ServerDeviceKPI', 'averagePower', () => watts - 40);
+      builder.overrideMetric(srv, 'ServerDeviceKPI', 'peakPower', () => watts + 80);
+    }
   },
 
   registerWitnesses(w, sql) {
@@ -108,7 +123,8 @@ export default {
     const yesterdayMorning = calendar.atDayOffset(-1, 6, 30);
     const yesterdayAfternoon = calendar.atDayOffset(-1, 14, 30);
     const otherTenant = "d.tenantId IN (SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江南云栖数字科技有限公司')";
-    const unreachable = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id`;
+    // SQL 物理列 neContrlableRate；题面模型名 ne_unreachable_rate。主体限定 OLT，避免 ONU 等混入。
+    const unreachable = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id AND d.classification='ne.category.olt'`;
 
     // A 隐式 TOP 依据（001–003）
     w.add(d6(1), `SELECT d.id ${unreachable} WHERE ${otherTenant} AND ${recent(7)} GROUP BY d.id`, 5,
@@ -166,6 +182,14 @@ export default {
     w.add(d6(14), `SELECT d.id ${unreachable} WHERE d.name='D6-均值最高-01' AND ${recent(30)} GROUP BY d.id HAVING AVG(k.neContrlableRate)>=99`, 1,
       '选取后特定属性投影：先 argmax（设备级均值降序 LIMIT 1）选出设备再投影其软件版本，输出主体是选中设备的属性不是不可达比率统计量；「设备软件版本」映射 version/neOsVersion/nePatchVersion 多字段须澄清或声明，选取统计量隐式须还原');
     w.extra(d6(14), `SELECT d.id FROM ${PON} d WHERE d.name='D6-均值最高-01' AND d.version!=d.neOsVersion AND d.neOsVersion!=d.nePatchVersion`, 1);
+
+    // G #14 设备功率 Top3（015）
+    const powerNames = `d.name IN ('D6-功率高-01','D6-功率中高-01','D6-功率中-01','D6-功率低-01')`;
+    const powerAvg = `SELECT d.id AS id, d.name AS nm, AVG(k.systemPower) AS av FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE ${powerNames} AND ${lastDay} GROUP BY d.id`;
+    w.add(d6(15), `SELECT d.id FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE ${powerNames} AND ${lastDay} GROUP BY d.id`, 4,
+      '设备功率 Top3：systemPower 落点服务器域，「最高」统计量（峰值/均值/最新）须澄清，参考口径为设备级窗口均值降序取前 3；单位 W，并列按设备 ID 升序次键');
+    w.extra(d6(15), `SELECT a.id FROM (${powerAvg}) a WHERE a.nm='D6-功率高-01' AND a.av=(SELECT MAX(b.av) FROM (${powerAvg}) b)`, 1);
+    w.extra(d6(15), `SELECT a.nm FROM (${powerAvg}) a ORDER BY a.av DESC, a.id ASC LIMIT 3`);
   },
 
   counterexamples: [
@@ -179,5 +203,6 @@ export default {
     { questionId: d6(12), checkIndex: 0, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0.5 WHERE resId IN (SELECT id FROM ${PON} WHERE name IN ('D6-稳定-01','D6-稳定-02'))`, sharedFixture: false },
     { questionId: d6(13), checkIndex: 1, sql: `DELETE FROM T_CURRENT_ALARM WHERE STREXT13 IN (SELECT SITE_ID FROM V_SITE WHERE NAME='D6-选取测试站点') AND ALARMNAME='SNMP 采集超时'`, sharedFixture: false },
     { questionId: d6(11), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifHCInOctetsSpeed=1000000 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D6-接口-01') AND (id LIKE '%-p2' OR id LIKE '%-p3' OR id LIKE '%-p4'))`, sharedFixture: false },
+    { questionId: d6(15), checkIndex: 1, sql: `UPDATE ServerDeviceKPI SET systemPower=100 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D6-功率高-01')`, sharedFixture: false },
   ],
 };
