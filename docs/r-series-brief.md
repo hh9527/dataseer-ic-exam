@@ -48,7 +48,7 @@ issue_item: 2        # 可选；对应 issue 内条目序号。无 ref 的自备
 
 ## 首周范围（2026-12-07～12-11）
 
-对照 `docs/r20261207-full-coverage.md`（映射 SSOT）、`docs/d-series-prompt-change-log.md` 与 issue #12/#14：
+对照 `questions/R20261207/README.md`（题号表与全量覆盖映射）、`docs/d-series-prompt-change-log.md` 与 issue #12/#14：
 
 | R 题 | ref | issue | 备注 |
 | --- | --- | --- | --- |
