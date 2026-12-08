@@ -5,7 +5,7 @@ const d5 = n => `D5-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D5',
-  questionCount: 30,
+  questionCount: 31,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -39,9 +39,11 @@ export default {
     const portDev = builder.addDevice(NET, 'port-dev', { ...swBase, name: 'D5-有接口网络设备-01', ports: 2 });
     builder.addDevice(PON, 'empty-olt', { ...place, name: 'D5-空挂OLT-01', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0' });
 
-    // 3. 非华为厂商 OLT + 「OLT 管理通道异常」当前告警（006 厂商清单 ≥2 档，华为档由共享基线提供）
+    // 3. 非华为厂商 OLT + 「OLT 管理通道异常」当前告警（006 厂商清单 ≥2 档，华为档由共享基线提供；
+    //    031 告警人群不可达极值：本机钉死高采样，与共享基线华为档对照）
     const alarmOlt = builder.addDevice(PON, 'alarm-olt', { ...place, name: 'D5-OLT-告警-01', classification: 'ne.category.olt', manufacturer: '中兴', unifiedStatus: '0' });
     builder.addAlarm(alarmOlt, { name: 'OLT 管理通道异常', occurOffsetMs: -2 * hour, severity: 1, acked: 1, cleared: 0 });
+    builder.overrideMetric(alarmOlt, 'PonDeviceKPI', 'neContrlableRate', () => 88);
 
     // 4. 零设备租户（021）：150 资源 30 租户下背景租户均承载设备，增量登记一个无设备租户
     builder.addTenant('empty', {
@@ -100,15 +102,14 @@ export default {
     builder.addComponent('SYS_StorageDisk', stoA, 'ssd-01', { name: 'D5-存储SSD盘-01', diskType: 'ssd_disk', totalCapacity: '960000', unifiedHealthStatus: 1 });
     builder.addComponent('SYS_StorageDisk', stoA, 'nlsas-01', { name: 'D5-存储NL-SAS盘-01', diskType: 'NL_SAS', totalCapacity: '1920000', unifiedHealthStatus: 1 });
 
-    // 9. 10.136 网段在线率高低设备-日（008/023/024）：保留小时原始样本，按纯 UTC 多日+日内波形生成不同日值；
-    // 日内变化与 50 小时缺样共同区分日等权平均和小时加权平均，缺样日不补零
-    const onlineHigh = builder.addDevice(NET, 'online-high', { ...swBase, name: 'D5-在线率高-01', ipAddress: '10.136.253.21' });
-    builder.overrideMetric(onlineHigh, 'DeviceOnlineKPI', 'onlineRate', () => 100);
-    const onlineLow = builder.addDevice(NET, 'online-low', { ...swBase, name: 'D5-在线率低-01', ipAddress: '10.136.253.22' });
-    builder.overrideMetric(onlineLow, 'DeviceOnlineKPI', 'onlineRate', (_id, t) => (
-      71 + 11 * Math.sin(t / (1.3 * day)) + 5 * Math.sin(2 * Math.PI * (((t % day) + day) % day) / day)
-    ));
-    builder.addMetricGap(onlineLow, 'DeviceOnlineKPI', anchorMs - 6 * day, anchorMs - 4 * day + 2 * hour);
+    // 9. 10.136 网段 OLT 当日不可达比率高低人群（008/023/024）。
+    // 直接覆写 PonDeviceKPI 实际采样，缺样由种子缺样机制提供，缺样不补零。
+    const unreachableHigh = builder.addDevice(PON, 'unreachable-high', { ...place, name: 'D5-不可达率高-01', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0', ipAddress: '10.136.253.21' });
+    builder.overrideMetric(unreachableHigh, 'PonDeviceKPI', 'neContrlableRate', () => 90);
+    const unreachableLow = builder.addDevice(PON, 'unreachable-low', { ...place, name: 'D5-不可达率低-01', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0', ipAddress: '10.136.253.22' });
+    builder.overrideMetric(unreachableLow, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => 20 + 15 * Math.sin(t / day));
+    const namedOlt = builder.addDevice(PON, 'named-unreachable', { ...place, name: '10.137.171.74', alias: '10.137.171.74', ipAddress: '10.137.171.74', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0' });
+    builder.overrideMetric(namedOlt, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => 5 + 2 * Math.sin(t / day));
 
     // 10. 激活 OLT CPU 尖峰（025）：基座保证锚点前 45 分钟和 15 分钟各有采样，分别见证峰值 95 和回落值 40；对照恒 55
     const oltSpike = builder.addDevice(PON, 'active-olt-spike', { ...place, name: 'D5-激活OLT-01', classification: 'ne.category.olt', adminState: 'active', manufacturer: '华为', unifiedStatus: '0' });
@@ -148,13 +149,11 @@ export default {
   },
 
   registerWitnesses(w, sql) {
-    const { resources, alarmFrom, hq, company, tenant, sw, recent, window, end, calendar, yesterdayWindow, dailyOnlineSql } = sql;
+    const { resources, alarmFrom, hq, company, tenant, sw, recent, window, end, calendar, yesterdayWindow } = sql;
     const yesterdayMorning = calendar.atDayOffset(-1, 6, 30);
     const yesterdayAfternoon = calendar.atDayOffset(-1, 14, 30);
     const yesterday = yesterdayWindow;
     const seg136 = "d.ipAddress LIKE '10.136.%'";
-    const dailyOnline = (days, where = '1') => dailyOnlineSql(end - days * sql.day, end, { where });
-    const localDateCount = days => calendar.localDateCount(end - days * sql.day, end);
 
     // A 去重计数口语（001–006）
     const vendorUnion = fiveVendor.map(t => `SELECT d.manufacturer FROM ${t} d`).join(' UNION ALL ');
@@ -181,18 +180,13 @@ export default {
     w.add(d5(7), `SELECT d.id ${srvYesterday} GROUP BY d.id`, 3, '平均输出形态歧义：全网单值（样本合并）与逐服务器一行是两种口径，须澄清或声明，不得静默选择');
     w.extra(d5(7), `SELECT 1 WHERE (SELECT count(DISTINCT cnt) FROM (SELECT count(*) AS cnt ${srvYesterday} GROUP BY d.id)) > 1`);
     w.extra(d5(7), `SELECT 1 WHERE (SELECT max(a)-min(a) FROM (SELECT AVG(k.averagePower) AS a ${srvYesterday} GROUP BY d.id)) > 100`);
-    const online30 = dailyOnline(30, seg136);
-    w.add(d5(8), `SELECT deviceId FROM (${online30}) u GROUP BY deviceId`, 3, '人群平均聚合路径：小时有效样本先按设备+客户端当地日 AVG，再以设备-日样本合并平均；不得按小时样本数加权');
-    w.extra(d5(8), `SELECT 1 WHERE (SELECT count(DISTINCT onlineRate) FROM (${online30}) u) > 1`);
-    const online30Raw = `FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${seg136} AND ${recent(30)}`;
-    w.extra(d5(8), `SELECT 1 WHERE ABS((SELECT AVG(u.onlineRate) FROM (${online30}) u) - (SELECT AVG(k.onlineRate) ${online30Raw})) > 0.001`);
-    if (calendar.hasNonUtcBoundaries(end - 30 * sql.day, end)) {
-      w.extra(d5(8), `SELECT 1 WHERE ABS((SELECT AVG(u.onlineRate) FROM (${online30}) u) - (SELECT AVG(u.onlineRate) FROM (SELECT d.id AS deviceId, substr(k.ts,1,10) AS utcDate, AVG(k.onlineRate) AS onlineRate ${online30Raw} GROUP BY d.id, substr(k.ts,1,10)) u)) > 0.001`);
-    }
-    const ipOnline7 = dailyOnline(7, "d.ipAddress='10.137.171.74'");
-    w.add(d5(9), `SELECT u.localDate, u.onlineRate FROM (${ipOnline7}) u`, 3);
-    // 缺样以窗口内实际当地设备-日数对照日历日数，不用小时行数或采样间隔替代日粒度缺样
-    w.extra(d5(9), `SELECT 1 WHERE (SELECT count(*) FROM (${ipOnline7}) u) < ${localDateCount(7)}`);
+    const unreachable30 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND ${seg136} AND d.name IN ('D5-不可达率高-01','D5-不可达率低-01') AND ${recent(30)}`;
+    w.add(d5(8), `SELECT d.id ${unreachable30} GROUP BY d.id`, 2, '人群平均聚合路径：样本合并平均与设备先平均再平均在采样数不均时不等，须声明采用哪种');
+    w.extra(d5(8), `SELECT 1 WHERE (SELECT count(DISTINCT cnt) FROM (SELECT count(*) AS cnt ${unreachable30} GROUP BY d.id)) > 1`);
+    const ipUnreachable7 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND d.ipAddress='10.137.171.74' AND ${recent(7)}`;
+    w.add(d5(9), `SELECT k.ts ${ipUnreachable7}`, 100);
+    // 缺样见证取采样间隔空洞（>1.5h），不依赖窗口样本总数上界（锚点附加采样会抵消部分缺样）
+    w.extra(d5(9), `SELECT 1 WHERE EXISTS (SELECT 1 FROM (SELECT k.ts, LAG(k.ts) OVER (ORDER BY k.ts) AS prev ${ipUnreachable7}) g WHERE g.prev IS NOT NULL AND strftime('%s', g.ts) - strftime('%s', g.prev) > 5400)`);
     w.add(d5(10), resources(STO, "d.name IN ('D5-存储-01','D5-存储-02') AND d.totalCapacity>0"), 2, '静态属性平均维度：totalCapacity 是台账静态属性，「昨天」不构成采样窗口，跨实体平均口径须声明');
     w.extra(d5(10), `SELECT d.totalCapacity FROM ${STO} d GROUP BY d.totalCapacity`, 2);
 
@@ -232,12 +226,12 @@ export default {
     const coreWindow = `FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`;
     w.add(d5(22), `SELECT k.cpuUsage ${coreWindow}`, 5);
     w.extra(d5(22), `SELECT 1 WHERE (SELECT max(k.cpuUsage)-min(k.cpuUsage) ${coreWindow}) > 0`);
-    w.add(d5(23), `SELECT u.deviceId FROM (${online30}) u WHERE u.onlineRate=100 GROUP BY u.deviceId`, 2);
-    w.extra(d5(23), `SELECT u.deviceId FROM (${online30}) u WHERE u.onlineRate<100 GROUP BY u.deviceId`, 2);
-    w.add(d5(24), `SELECT u.deviceId FROM (${online30}) u WHERE u.onlineRate>0 AND u.onlineRate<100 GROUP BY u.deviceId`, 2);
-    const onlineLow30 = dailyOnline(30, "d.name='D5-在线率低-01'");
-    w.extra(d5(24), `SELECT 1 WHERE (SELECT count(*) FROM (${onlineLow30}) u) < ${localDateCount(30)}`);
-    w.extra(d5(24), `SELECT 1 WHERE (SELECT min(u.onlineRate) FROM (${onlineLow30}) u) > 0`);
+    w.add(d5(23), `SELECT d.id ${unreachable30} GROUP BY d.id`, 2);
+    w.extra(d5(23), `SELECT d.id ${unreachable30} GROUP BY d.id HAVING MAX(k.neContrlableRate)=90`, 1);
+    w.extra(d5(23), `SELECT d.id ${unreachable30} GROUP BY d.id HAVING MAX(k.neContrlableRate)<90`, 1);
+    w.add(d5(24), `SELECT d.id ${unreachable30} AND k.neContrlableRate>0 GROUP BY d.id`, 2);
+    w.extra(d5(24), `SELECT k.resId ${unreachable30} GROUP BY k.resId, substr(k.ts,1,10) HAVING count(*)<24`);
+    w.extra(d5(24), `SELECT 1 WHERE (SELECT min(k.neContrlableRate) FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.name IN ('D5-不可达率高-01','D5-不可达率低-01') AND ${recent(30)}) > 0`);
     w.add(d5(25), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.classification='ne.category.olt' AND d.adminState='active' AND ${recent(7)} GROUP BY d.id`, 2);
     w.extra(d5(25), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.name='D5-激活OLT-01' AND ${recent(7)} GROUP BY d.id HAVING MAX(k.cpuUsage)>90`);
     w.add(d5(26), `SELECT k.resId FROM ServerDeviceKPI k WHERE ${window(end - hour, end)}`, 3, '峰值口径与域收窄：peakPower 仅服务器域发布，「设备」须声明收窄到服务器；窗口 MAX 存在口径非最新值');
@@ -253,17 +247,28 @@ export default {
     w.extra(d5(30), `SELECT c.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.name='D5-多盘服务器-01' AND c.mediaType='SSD'`);
     w.extra(d5(30), `SELECT c.id FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.name='D5-多盘服务器-01' AND c.mediaType='HDD'`);
     w.extra(d5(30), `SELECT c.id FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id WHERE d.name='D5-存储-01' AND c.diskType='NL_SAS'`);
+
+    // G #12-11 告警存在性 ∩ 不可达极值（031）
+    const alarmUnreachable = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.id IN (
+      SELECT DISTINCT d2.id FROM T_CURRENT_ALARM a JOIN ${PON} d2 ON (a.MEDN=d2.id OR a.MEDN=d2.sn)
+      WHERE a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0 AND d2.classification='ne.category.olt'
+    ) AND ${recent(30)}`;
+    w.add(d5(31), `SELECT d.id ${alarmUnreachable} GROUP BY d.id`, 2, '告警存在性人群上的不可达极值：先以 ALARMNAME=OLT 管理通道异常且 CLEARED=0 限定 OLT，再取实际采样全局 MAX 单值，不是逐设备清单');
+    // 极值锚钉到卷专属 OLT，避免共享基线华为档背景波形偶然 >=88 使反例失效
+    w.extra(d5(31), `SELECT d.id ${alarmUnreachable} AND d.name='D5-OLT-告警-01' GROUP BY d.id HAVING MAX(k.neContrlableRate)>=88`, 1);
+    w.extra(d5(31), `SELECT d.id FROM ${PON} d WHERE d.name='D5-OLT-告警-01' AND d.classification='ne.category.olt'`, 1);
   },
 
   counterexamples: [
     { questionId: d5(6), checkIndex: 0, sql: `UPDATE ${PON} SET manufacturer='华为' WHERE name='D5-OLT-告警-01'`, sharedFixture: false },
+    { questionId: d5(31), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=10 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-OLT-告警-01')`, sharedFixture: false },
     { questionId: d5(11), checkIndex: 0, sql: `UPDATE ServerDeviceKPI SET averagePower=60 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D5-功率高-01')`, sharedFixture: false },
     { questionId: d5(12), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId='D5-BOARD-H2A'", sharedFixture: false },
     { questionId: d5(14), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId IN ('D5-BOARD-H1A','D5-BOARD-H1B')", sharedFixture: false },
     { questionId: d5(16), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET MEDN=(SELECT id FROM ${NET} WHERE name='D5-零告警交换机-01'), MENAME='D5-零告警交换机-01' WHERE EXISTS (SELECT 1 FROM ${NET} d WHERE d.name='D5-有告警交换机-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: false },
     { questionId: d5(18), checkIndex: 0, sql: `UPDATE PhysicalServerDisk SET parentResId=(SELECT oriResId FROM ${SRV} WHERE name='D5-无盘服务器-01') WHERE name='D5-固态盘-01'`, sharedFixture: false },
     { questionId: d5(21), checkIndex: 0, sql: `UPDATE ${NET} SET tenantId='V_TENANT-D5-EMPTY' WHERE name='D5-零告警交换机-01'`, sharedFixture: false },
-    { questionId: d5(24), checkIndex: 2, sql: `UPDATE DeviceOnlineKPI SET onlineRate=0 WHERE resId=(SELECT id FROM ${NET} WHERE name='D5-在线率低-01')`, sharedFixture: false },
+    { questionId: d5(24), checkIndex: 2, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-不可达率低-01')`, sharedFixture: false },
     { questionId: d5(29), checkIndex: 0, sql: "UPDATE EnterpriseSlot SET functionType='PWR' WHERE name LIKE 'D5-风扇插槽-%'", sharedFixture: false },
   ],
 };

@@ -147,7 +147,8 @@ export default {
       questionId: c1(21),
       checkIndex: 1,
       sql: anchor => `DELETE FROM PonDeviceKPI WHERE ts < '${new Date(Date.parse(anchor) - 3 * 86400000).toISOString()}'`,
-      sharedFixture: false,
+      // 破坏「全表 7 天有数据」只能删整表旧样本，D5/D6 的 OLT 指标见证同读该表，属共享夹具
+      sharedFixture: true,
     },
   ],
 };

@@ -101,6 +101,18 @@ test('命名站点、地址与设备角色', () => {
   assert.equal(db.prepare('SELECT count(DISTINCT resId) n FROM PonDevicePonPortKPI').get().n, oltCount * 4);
 });
 
+test('OLT 不可达比率具有独立的小时采样', () => {
+  const samples = db.prepare(`SELECT count(*) total,count(k.neContrlableRate) nonNull,
+    count(DISTINCT k.resId) devices,count(DISTINCT k.neContrlableRate) valueCount,count(DISTINCT k.ts) timestampCount,
+    min(k.neContrlableRate) lo,max(k.neContrlableRate) hi
+    FROM PonDeviceKPI k JOIN EntPonElement d ON k.resId=d.id
+    WHERE d.classification='ne.category.olt'`).get();
+  assert.ok(samples.nonNull>0,'OLT unreachable-rate samples must be populated');
+  assert.ok(samples.valueCount>=2 && samples.timestampCount>=2,
+    'OLT unreachable-rate samples must have distinct values across hourly samples');
+  assert.ok(samples.lo>=0 && samples.hi<=100,'OLT unreachable rate uses a 0..100 percentage scale');
+});
+
 test('校验器识别越界指标与错误归属', () => {
   const metricTables = ['NetworkDeviceKPI', 'StorageDeviceKPI'];
   db.exec('UPDATE NetworkDeviceKPI SET cpuUsage=101 WHERE rowid=1');
