@@ -19,6 +19,8 @@ export default {
     const manufacturing = builder.claim('V_SITE', namedSiteRefs.manufacturing, 'shared manufacturing park site');
     const manufacturingEast = builder.claim('V_SITE', namedSiteRefs.manufacturingEast, 'shared manufacturing east site');
     const hightech = builder.claim('V_SITE', namedSiteRefs.hightech, 'shared hightech park site');
+    // R20261207-015：线上站点口径钉死 SiteType::Online 的库内线值（契约 wires Text "1"）
+    hq.SITE_TYPE = '1';
 
     const network = rows.get(NET);
     const reservedParkIds = new Set([manufacturing.SITE_ID, manufacturingEast.SITE_ID]);

@@ -1,19 +1,134 @@
 import { NET, SRV, STO, PON, FC, COL, six } from '../engine/device-domains.mjs';
 
 const r = n => `R20261207-${String(n).padStart(3, '0')}`;
+const hour = 3600000;
 
 /**
- * 首周 R 系回归卷：题面引用 D 卷，场景依赖 D1/D2/D4/D5/D6，不重复造 D 场景。
- * 见证为与 ref 题同口径的最小 SQL，注释标明 ref。
+ * 首周 R 系回归卷：001–014 引用 D 卷；015–028 承接 #12/#14 全量覆盖，卷内自建最小见证。
  */
 export default {
   id: 'R20261207',
-  questionCount: 14,
-  dependsOn: ['shared-baseline', 'D1', 'D2', 'D4', 'D5', 'D6'],
+  questionCount: 28,
+  dependsOn: ['shared-baseline', 'C3', 'D1', 'D2', 'D4', 'D5', 'D6'],
+
+  build(ctx) {
+    const { builder, shared } = ctx;
+    const place = {
+      tenantId: shared.company.REL_TENANT_ID,
+      projectId: shared.hq.SITE_ID,
+    };
+
+    // 015/016：线上站点（shared 钉 SITE_TYPE=Online）下 V3.2 网络设备 + linkStatus=0 链路
+    const v32a = builder.addDevice(NET, 'v32-a', {
+      ...place,
+      name: 'R-V32-SW-01',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      version: 'V3.2',
+      neOsVersion: 'V3.2',
+      unifiedStatus: '0',
+      ports: 2,
+    });
+    const v32b = builder.addDevice(NET, 'v32-b', {
+      ...place,
+      name: 'R-V32-SW-02',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      version: 'V3.2',
+      neOsVersion: 'V3.2',
+      unifiedStatus: '0',
+      ports: 2,
+    });
+    builder.addLink(v32a, v32b, 'v32-link', { linkStatus: 0 });
+    builder.addComponent('EnterpriseOpticalModule', v32a, 'opt-01', {
+      vendorName: '华为',
+      ifName: 'GigabitEthernet0/0/1',
+    });
+
+    // 017/018/026：10.136.% 机架服务器 + CPU + 光模块 + 告警
+    const rack = builder.addDevice(SRV, 'rack-136', {
+      ...place,
+      name: 'R-机架服务器-136',
+      classification: 'ne.category.server.rack',
+      manufacturer: '华为',
+      ipAddress: '10.136.80.10',
+      unifiedStatus: '0',
+    });
+    builder.addComponent('PhysicalServerProcessor', rack, 'cpu-01', {
+      name: 'R-CPU-01',
+      manufacturer: 'Intel',
+    });
+    builder.addComponent('PhysicalServerOpticalModule', rack, 'opt-01', {
+      vendorName: '华为',
+    });
+    builder.addAlarm(rack, {
+      name: 'CPU 利用率过高',
+      severity: 2,
+      acked: 1,
+      cleared: 0,
+      occurOffsetMs: -2 * hour,
+    });
+
+    // 019：江州总部跨域风扇（网络 FAN 插槽 + 服务器风扇；存储风扇沿用 shared）
+    builder.addComponent('EnterpriseSlot', shared.core, 'r-fan-01', {
+      name: 'R-风扇插槽-01',
+      slotNativeId: 'R-FAN-SLOT-01',
+      functionType: 'FAN',
+      unifiedHealthStatus: 1,
+    });
+    builder.addComponent('PhysicalServerFan', shared.servers[0], 'r-fan-01', {
+      name: 'R-服务器风扇-01',
+      unifiedHealthStatus: 1,
+    });
+
+    // 021：故障/非正常电源 → 父设备（网络 PWR + 服务器 PSU）
+    builder.addComponent('EnterpriseSlot', v32a, 'r-pwr-01', {
+      name: 'R-故障电源插槽-01',
+      slotNativeId: 'R-PWR-SLOT-01',
+      functionType: 'PWR',
+      unifiedHealthStatus: 8,
+    });
+    builder.addComponent('PhysicalServerPSU', rack, 'r-psu-fault', {
+      name: 'R-故障电源-01',
+      ratedPower: 500,
+      unifiedHealthStatus: 8,
+    });
+
+    // 022：今天「配置变更未保存」网络告警列表
+    builder.addAlarm(v32a, {
+      name: '配置变更未保存',
+      severity: 3,
+      acked: 1,
+      cleared: 0,
+      occurOffsetMs: -30 * 60000,
+    });
+
+    // 024：提示告警 SEVERITY=4 → 交换机列表（当前未清除）
+    builder.addAlarm(v32b, {
+      name: '设备温度过高',
+      severity: 4,
+      acked: 1,
+      cleared: 0,
+      occurOffsetMs: -20 * 60000,
+    });
+
+    // 027：澄川防火墙 + 接口 IP（ports 派生 EnterpriseNetworkLTP）
+    builder.addDevice(NET, 'fw-01', {
+      ...place,
+      name: 'R-澄川防火墙-01',
+      classification: 'ne.category.firewall',
+      typeId: 'Firewall',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+      ports: 2,
+    });
+  },
 
   registerWitnesses(w, sql) {
     const {
-      resources, hq, lastDay, recent, window, calendar, alarmFrom,
+      resources, component, hq, company, lastDay, recent, window, calendar, alarmFrom, sw, end,
     } = sql;
     const { todayStart, yesterdayStart } = calendar;
     const yesterdayMorning = calendar.atDayOffset(-1, 6, 30);
@@ -25,6 +140,11 @@ export default {
     const unreachableSamples = (where, time) =>
       `SELECT d.id, k.ts, k.neContrlableRate AS rate
        FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${olt} AND ${where} AND ${time}`;
+    // 线上站点：契约枚举 Online 的库内线值为 Text "1"/"2"/…；shared 钉江州总部为 '1'
+    const onlineSite = "s.SITE_TYPE IN ('1','2','4','8','16','32')";
+    const v32 = "(d.version='V3.2' OR d.neOsVersion='V3.2')";
+    const rack136 = "d.classification='ne.category.server.rack' AND d.ipAddress LIKE '10.136.%'";
+    const fw = "d.classification IN ('ne.category.firewall','FW')";
 
     // ref: D2-014 — 江州总部硬盘 <1T → IP
     w.add(r(1), `SELECT d.ipAddress FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND c.capacity >= 0 AND c.capacity < 1000000`);
@@ -90,7 +210,93 @@ export default {
 
     // ref: D2-013 — EnterpriseFrame-01 窗口 CPU max
     w.add(r(14), `SELECT k.cpuUsage FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id JOIN EnterpriseFrame f ON f.refParentNE=d.id WHERE f.name='EnterpriseFrame-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`);
+
+    // 015 — 线上站点 + V3.2 网络设备上的链路（#12-4）
+    w.add(r(15), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32}`, 1, '#12-4');
+    w.extra(r(15), `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32} AND d.name LIKE 'R-V32-SW-%'`, 2);
+
+    // 016 — 澄川 + V3.2 + linkStatus=0 物理链路数量（#12-5；钉 R-V32 人群，避共享随机版本虚空命中）
+    w.add(r(16), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${v32} AND d.name LIKE 'R-V32-SW-%' AND l.linkStatus=0`, 1, '#12-5');
+
+    // 017 — 10.136.% 机架服务器 CPU（#12-10）
+    w.add(r(17), `SELECT c.id FROM PhysicalServerProcessor c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${rack136}`, 1, '#12-10');
+
+    // 018 — 10.% 在线设备光模块（网络 + 服务器分列）
+    w.add(r(18), `SELECT o.id FROM EnterpriseOpticalModule o JOIN ${NET} d ON o.neResId=d.id WHERE d.ipAddress LIKE '10.%' AND d.unifiedStatus='0'`, 1);
+    w.extra(r(18), `SELECT o.id FROM PhysicalServerOpticalModule o JOIN ${SRV} d ON o.neResId=d.oriResId WHERE d.ipAddress LIKE '10.%' AND d.unifiedStatus='0'`, 1);
+
+    // 019 — 江州总部风扇名称/状态（网络 FAN 插槽 + 服务器/存储风扇）
+    w.add(r(19), `SELECT s.name, s.unifiedHealthStatus FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id WHERE ${hq} AND s.functionType='FAN'`, 1);
+    w.extra(r(19), `SELECT f.name, f.unifiedHealthStatus FROM PhysicalServerFan f JOIN ${SRV} d ON f.parentResId=d.oriResId WHERE ${hq}`, 1);
+    w.extra(r(19), `SELECT f.name, f.runningStatus FROM SYS_Fan f JOIN ${STO} d ON f.parentResId=d.id WHERE ${hq}`, 1);
+
+    // 020 — ref: C3-033 江州总部存储端口
+    w.add(r(20), component('SYS_StoragePort', STO, 'id', hq), 1, 'ref: C3-033');
+
+    // 021 — 故障/非正常电源所在设备列表
+    const faultPsu = [
+      `SELECT DISTINCT d.id FROM PhysicalServerPSU c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE c.unifiedHealthStatus NOT IN (0,1)`,
+      `SELECT DISTINCT d.id FROM SYS_PowerSupply c JOIN ${STO} d ON c.parentResId=d.id WHERE c.runningStatus='28' OR c.unifiedHealthStatus NOT IN (0,1)`,
+      `SELECT DISTINCT d.id FROM EnterpriseSlot c JOIN ${NET} d ON c.refParentNE=d.id WHERE c.functionType='PWR' AND c.unifiedHealthStatus NOT IN (0,1)`,
+    ].join(' UNION ');
+    w.add(r(21), faultPsu, 2);
+
+    // 022 — 今天网络设备「配置变更未保存」告警列表
+    if (end === todayStart) w.boundary(r(22), '客户端当地零点的当天窗口为空');
+    else {
+      w.add(r(22), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.ALARMNAME='配置变更未保存' AND a.OCCURUTC >= ${todayStart} AND a.OCCURUTC < ${end}`, end - todayStart < hour ? 0 : 1);
+    }
+
+    // 023 — ref: D5-003 澄川在线设备分类
+    const companyOnlineTypes = [
+      `SELECT d.classification AS type FROM ${NET} d WHERE ${company} AND d.unifiedStatus='0'`,
+      `SELECT d.classification AS type FROM ${SRV} d WHERE ${company} AND d.unifiedStatus='0'`,
+      `SELECT d.subClassName AS type FROM ${STO} d WHERE ${company} AND d.unifiedStatus='0'`,
+      `SELECT d.classification AS type FROM ${PON} d WHERE ${company} AND d.unifiedStatus='0'`,
+      `SELECT 'FcSwitch' AS type FROM ${FC} d WHERE ${company} AND d.unifiedStatus='0'`,
+      `SELECT d.classification AS type FROM ${COL} d WHERE ${company} AND d.unifiedStatus='0'`,
+    ].join(' UNION ALL ');
+    w.add(r(23), `SELECT u.type FROM (${companyOnlineTypes}) u GROUP BY u.type`, 4, 'ref: D5-003');
+
+    // 024 — 当前提示告警 SEVERITY=4 的交换机列表
+    w.add(r(24), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=4 AND a.CLEARED=0 AND ${sw}`, 1);
+
+    // 025 — sn='1111111111112' 设备信息（Acc-SW-01）
+    w.add(r(25), `SELECT d.id, d.name, d.sn, d.ipAddress FROM ${NET} d WHERE d.sn='1111111111112'`);
+    w.extra(r(25), `SELECT d.id FROM ${NET} d WHERE d.name='Acc-SW-01' AND d.sn='1111111111112'`);
+
+    // 026 — 10.136.% 机架服务器告警数量
+    w.add(r(26), `SELECT a.CSN ${alarmFrom(SRV)} WHERE ${rack136}`, 1);
+
+    // 027 — 澄川防火墙接口 IP
+    w.add(r(27), `SELECT p.ipAddress FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id WHERE ${company} AND ${fw} AND p.ipAddress IS NOT NULL AND p.ipAddress!=''`, 1);
+
+    // 028 — 江州总部设备有界清单（ORDER BY + LIMIT）
+    const hqInventory = [
+      `SELECT d.name AS name, d.ipAddress AS ip, d.classification AS cls FROM ${NET} d WHERE ${hq}`,
+      `SELECT d.name, d.ipAddress, d.classification FROM ${SRV} d WHERE ${hq}`,
+      `SELECT d.name, d.ipAddress, d.subClassName FROM ${STO} d WHERE ${hq}`,
+      `SELECT d.name, d.ipAddress, d.classification FROM ${PON} d WHERE ${hq}`,
+      `SELECT d.name, d.ipAddress, 'FcSwitch' FROM ${FC} d WHERE ${hq}`,
+      `SELECT d.name, d.ipAddress, d.classification FROM ${COL} d WHERE ${hq}`,
+    ].join(' UNION ALL ');
+    w.add(r(28), `SELECT u.name, u.ip, u.cls FROM (${hqInventory}) u ORDER BY u.name LIMIT 50`, 10);
   },
 
-  counterexamples: [],
+  counterexamples: [
+    // 016：V3.2 链路上的 linkStatus=0 被改掉后不得虚空通过
+    {
+      questionId: r(16),
+      checkIndex: 0,
+      sql: `UPDATE EnterprisePhysicalLink SET linkStatus=1 WHERE aNeName LIKE 'R-V32-SW-%' OR zNeName LIKE 'R-V32-SW-%'`,
+      sharedFixture: false,
+    },
+    // 025：共享 SN 被改写后检索应落空
+    {
+      questionId: r(25),
+      checkIndex: 0,
+      sql: `UPDATE ${NET} SET sn='R-SN-GONE' WHERE sn='1111111111112'`,
+      sharedFixture: true,
+    },
+  ],
 };
