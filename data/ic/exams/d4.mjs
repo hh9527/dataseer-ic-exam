@@ -32,8 +32,10 @@ export default {
         ipAddress: `10.99.0.${i + 1}`,
         unifiedStatus: '0',
       });
+      // 相对锚点随年龄升高，保证近 3 个当地日均值递减（R20261207-003 / ref D4-025），
+      // 不依赖绝对时刻上的正弦相位。
       builder.overrideMetric(dev, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => (
-        2 + i * 3 + (1 + i) * (1 + Math.sin(t / day))
+        2 + i * 3 + (1 + i) * (1 + (anchorMs - t) / day)
       ));
     }
 
@@ -299,8 +301,8 @@ export default {
   counterexamples: [
     // 仅改 D4 专属告警交换机，避免击穿 R022 等同名告警见证
     { questionId: d4(9), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET ALARMNAME='设备重启' WHERE ALARMNAME='配置变更未保存' AND MENAME LIKE 'D4-%'", sharedFixture: false },
-    { questionId: d4(12), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
-    // 10.99 人群被 R003（ref D4-025）转发，DELETE 须 sharedFixture
+    // 10.99 人群被 R003（ref D4-025）转发；清零与删除都会击穿 R 卷，须 sharedFixture
+    { questionId: d4(12), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: true },
     { questionId: d4(13), checkIndex: 0, sql: `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: true },
     { questionId: d4(14), checkIndex: 0, sql: `UPDATE ${PON} SET productName='MA5600' WHERE name LIKE 'D4-不可达率OLT-%' AND productName='MA5800'`, sharedFixture: false },
     { questionId: d4(18), checkIndex: 0, sql: `UPDATE ${SRV} SET createTime=createTime-3*${day} WHERE name LIKE 'D4-添加服务器-%'`, sharedFixture: false },

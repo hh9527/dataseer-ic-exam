@@ -293,6 +293,8 @@ export default {
       projectId: core.projectId,
       hardVersion: 'CEM48S4QP01 VER C',
       softVersion: 'V200R022C00SPC100',
+      // 钉非 FAN，避免背景档偶发 FAN 撑住 D5-029 反例后的下限
+      functionType: 'OTHER',
       unifiedHealthStatus: 1,
       frameNativeId: frame0.frameDn,
     });
@@ -407,9 +409,10 @@ export default {
     });
     builder.markExplicitComponent('PhysicalServerOpticalModule', srvOpt);
 
-    // 认领并绑定 4 台共享终端至 Acc-SW-01
+    // 认领并绑定 4 台共享终端至 Acc-SW-01（生产终端与接入导航仍挂在这台上）。
+    const terminals = rows.get('EntTerminalElement');
     for (let i = 0; i < 4; i++) {
-      const t = builder.claim('EntTerminalElement', rows.get('EntTerminalElement')[i], `shared terminal #${i}`);
+      const t = builder.claim('EntTerminalElement', terminals[i], `shared terminal #${i}`);
       Object.assign(t, {
         accessDeviceId: access.id,
         tenantId: access.tenantId,
@@ -419,6 +422,13 @@ export default {
         status: i === 0 ? -1 : 0,
         ...(i === 0 ? { name: '生产终端-01', mac: '9E-CB-73-34-64-25', blockStatus: 1 } : {}),
       });
+      builder.markExplicitComponent('EntTerminalElement', t);
+    }
+    // C5-025 额外检查要求至少 10 台 status=0（健康偏置下该档稀缺）。
+    // 只改状态，不改 accessDeviceId，避免 Acc-SW-01 终端数抢走 D1-025 的 MAX。
+    for (let i = 4; i < 14; i++) {
+      const t = builder.claim('EntTerminalElement', terminals[i], `shared status-0 terminal #${i}`);
+      Object.assign(t, { status: 0 });
       builder.markExplicitComponent('EntTerminalElement', t);
     }
 

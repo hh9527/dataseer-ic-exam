@@ -88,6 +88,8 @@ RFC-0001 用行级所有权消除了「他卷改我的行」。它没有消除�
 
 ### 4.1 已测基线
 
+以下墙钟是窗口收至 31 天之前、在 `--days 93` 上测得的历史基线，只作性能对照，不是现行考卷默认参数。现行考卷窗口为 `--days 31`（见 `schema.mjs`）。
+
 参数：`--resources 120 --tenants 30 --days 93 --interval-minutes 60 --exam-profile --seed 1 --anchor-utc 2026-11-25T02:44:00Z --time-zone Asia/Shanghai`。
 
 第二次墙钟（更热）：T1 24.2 s，D6 26.0 s，全量 37.3 s。第一次：28.0 s，27.8 s，37.2 s。行数：D6 402 万 / 1.7 GB，全量 527 万 / 2.4 GB。

@@ -46,7 +46,7 @@ Review-gated set: PR1, PR6, and any PR that changes an existing exam answer surf
 
 Claim to beat later: "warm BaseSnapshot + single-volume overlay wall time is at least 2x faster than today's cold single-volume generate at the same flags."
 
-Flags: `--resources 120 --tenants 30 --days 93 --interval-minutes 60 --exam-profile --seed 1 --anchor-utc 2026-11-25T02:44:00Z --time-zone Asia/Shanghai`.
+Flags (historical 93-day baseline; current exam profile requires `--days 31`): `--resources 120 --tenants 30 --days 93 --interval-minutes 60 --exam-profile --seed 1 --anchor-utc 2026-11-25T02:44:00Z --time-zone Asia/Shanghai`.
 
 | Run | real s (hot / cold-ish) | rows | sqlite |
 |---|---|---:|---:|
