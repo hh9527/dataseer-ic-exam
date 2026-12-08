@@ -186,14 +186,17 @@ export default {
     // G #14 设备功率 Top3（015）
     const powerNames = `d.name IN ('D6-功率高-01','D6-功率中高-01','D6-功率中-01','D6-功率低-01')`;
     const powerAvg = `SELECT d.id AS id, d.name AS nm, AVG(k.systemPower) AS av FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE ${powerNames} AND ${lastDay} GROUP BY d.id`;
-    w.add(d6(15), `SELECT d.id FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE ${powerNames} AND ${lastDay} GROUP BY d.id`, 4,
-      '设备功率 Top3：systemPower 落点服务器域，「最高」统计量（峰值/均值/最新）须澄清，参考口径为设备级窗口均值降序取前 3；单位 W，并列按设备 ID 升序次键');
+    w.add(d6(15), `SELECT a.id FROM (${powerAvg}) a WHERE a.av IS NOT NULL ORDER BY a.av DESC, a.id ASC LIMIT 3`, 3,
+      '设备功率 Top3：主见证按 systemPower 设备级窗口均值降序取前 3；「最高」统计量须澄清，单位 W，并列按设备 ID 升序；不得用别名拒答掩盖已发布 systemPower');
     w.extra(d6(15), `SELECT a.id FROM (${powerAvg}) a WHERE a.nm='D6-功率高-01' AND a.av=(SELECT MAX(b.av) FROM (${powerAvg}) b)`, 1);
-    w.extra(d6(15), `SELECT a.nm FROM (${powerAvg}) a ORDER BY a.av DESC, a.id ASC LIMIT 3`);
+    w.extra(d6(15), `SELECT a.nm FROM (${powerAvg}) a WHERE a.av IS NOT NULL ORDER BY a.av DESC, a.id ASC LIMIT 3`);
+    w.extra(d6(15), `SELECT a.id FROM (${powerAvg}) a WHERE a.nm='D6-功率低-01'`, 1, '对照：第四档在场但不得进入 Top3');
+    w.extra(d6(15), `SELECT a.id FROM (${powerAvg}) a WHERE a.nm='D6-功率高-01' AND a.av > 920 AND a.av < 980`, 1, '错列对照：systemPower 均值带 (920,980)，averagePower/peakPower 不落此带');
   },
 
   counterexamples: [
-    { questionId: d6(4), checkIndex: 0, sql: `UPDATE ${PON} SET productName='MA5600' WHERE name='D6-型号-04'`, sharedFixture: false },
+    // R009 转发 D6-004 型号人群
+    { questionId: d6(4), checkIndex: 0, sql: `UPDATE ${PON} SET productName='MA5600' WHERE name='D6-型号-04'`, sharedFixture: true },
     { questionId: d6(5), checkIndex: 0, sql: anchor => {
       const start = new Date(Date.parse(anchor) - 30 * day).toISOString();
       return `DELETE FROM PonDeviceKPI WHERE ts >= '${start}' AND resId IN (SELECT id FROM ${PON} WHERE name IN ('Shared-离线OLT-01','Shared-离线OLT-02'))`;
@@ -203,6 +206,8 @@ export default {
     { questionId: d6(12), checkIndex: 0, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0.5 WHERE resId IN (SELECT id FROM ${PON} WHERE name IN ('D6-稳定-01','D6-稳定-02'))`, sharedFixture: false },
     { questionId: d6(13), checkIndex: 1, sql: `DELETE FROM T_CURRENT_ALARM WHERE STREXT13 IN (SELECT SITE_ID FROM V_SITE WHERE NAME='D6-选取测试站点') AND ALARMNAME='SNMP 采集超时'`, sharedFixture: false },
     { questionId: d6(11), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifHCInOctetsSpeed=1000000 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D6-接口-01') AND (id LIKE '%-p2' OR id LIKE '%-p3' OR id LIKE '%-p4'))`, sharedFixture: false },
-    { questionId: d6(15), checkIndex: 1, sql: `UPDATE ServerDeviceKPI SET systemPower=100 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D6-功率高-01')`, sharedFixture: false },
+    // 空答/错列带：R012 同人群转发，两反例均 sharedFixture
+    { questionId: d6(15), checkIndex: 0, sql: `UPDATE ServerDeviceKPI SET systemPower=NULL WHERE resId IN (SELECT id FROM ${SRV} WHERE name LIKE 'D6-功率%')`, sharedFixture: true },
+    { questionId: d6(15), checkIndex: 1, sql: `UPDATE ServerDeviceKPI SET systemPower=100 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D6-功率高-01')`, sharedFixture: true },
   ],
 };

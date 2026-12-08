@@ -281,7 +281,7 @@ export default {
     w.extra(d4(29), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.SEVERITY=2 AND a.CLEARED=1 AND ${w7}`, 1);
 
     // J #12/#14 回归补题（030–032）
-    w.add(d4(30), `SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND ${lastDay}`, 2, '趋势=时间序列形态非单值；以设备维度统计=按设备分组各出序列；隐含窗口与接收速率聚合口径须澄清或声明');
+    w.add(d4(30), `SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCInOctetsSpeed IS NOT NULL AND ${lastDay}`, 2, '趋势=时间序列；接收速率锁定 ifHCInOctetsSpeed，不得用发送列冒充；隐含窗口与分组粒度须澄清或声明');
     w.extra(d4(30), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCInOctetsSpeed>0 AND ${lastDay}`, 5);
     const patchSph = `${olt} AND d.nePatchVersion='SPH003' AND d.name LIKE 'D4-补丁SPH003-%'`;
     w.add(d4(31), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${patchSph} AND k.neContrlableRate IS NOT NULL AND ${recent(7)}`, 2, '补丁版本过滤落点 nePatchVersion=SPH003；不可达比率趋势=neContrlableRate 实际采样时间序列，缺样不补零');
@@ -297,16 +297,19 @@ export default {
   },
 
   counterexamples: [
-    { questionId: d4(9), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET ALARMNAME='设备重启' WHERE ALARMNAME='配置变更未保存'", sharedFixture: false },
+    // 仅改 D4 专属告警交换机，避免击穿 R022 等同名告警见证
+    { questionId: d4(9), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET ALARMNAME='设备重启' WHERE ALARMNAME='配置变更未保存' AND MENAME LIKE 'D4-%'", sharedFixture: false },
     { questionId: d4(12), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
-    { questionId: d4(13), checkIndex: 0, sql: `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
+    // 10.99 人群被 R003（ref D4-025）转发，DELETE 须 sharedFixture
+    { questionId: d4(13), checkIndex: 0, sql: `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: true },
     { questionId: d4(14), checkIndex: 0, sql: `UPDATE ${PON} SET productName='MA5600' WHERE name LIKE 'D4-不可达率OLT-%' AND productName='MA5800'`, sharedFixture: false },
     { questionId: d4(18), checkIndex: 0, sql: `UPDATE ${SRV} SET createTime=createTime-3*${day} WHERE name LIKE 'D4-添加服务器-%'`, sharedFixture: false },
     { questionId: d4(21), checkIndex: 1, sql: anchor => {
       const end = Date.parse(anchor);
       return `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%') AND ts >= '${new Date(end - hour).toISOString()}'`;
     }, sharedFixture: false },
-    { questionId: d4(31), checkIndex: 1, sql: `UPDATE ${PON} SET nePatchVersion='SPH001' WHERE name LIKE 'D4-补丁SPH003-%'`, sharedFixture: false },
-    { questionId: d4(32), checkIndex: 1, sql: `DELETE FROM T_CURRENT_ALARM WHERE MENAME='D4-多紧急OLT-01' AND ALARMNAME='光模块故障'`, sharedFixture: false },
+    // R007 / R010 转发 D4-031 / D4-032 见证
+    { questionId: d4(31), checkIndex: 1, sql: `UPDATE ${PON} SET nePatchVersion='SPH001' WHERE name LIKE 'D4-补丁SPH003-%'`, sharedFixture: true },
+    { questionId: d4(32), checkIndex: 1, sql: `DELETE FROM T_CURRENT_ALARM WHERE MENAME='D4-多紧急OLT-01' AND ALARMNAME='光模块故障'`, sharedFixture: true },
   ],
 };

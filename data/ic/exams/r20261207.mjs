@@ -157,8 +157,9 @@ export default {
     const b3 = unreachableSamples(ip99, recent(3));
     w.add(r(3), `SELECT u.ts FROM (${b3}) u`, 2, 'ref: D4-025');
 
-    // ref: D4-030 — 江州总部接收速率趋势
-    w.add(r(4), `SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND ${lastDay}`, 2, 'ref: D4-030');
+    // ref: D4-030 — 江州总部接收速率趋势（锁 ifHCInOctetsSpeed）
+    w.add(r(4), `SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCInOctetsSpeed IS NOT NULL AND ${lastDay}`, 2, 'ref: D4-030');
+    w.extra(r(4), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCInOctetsSpeed>0 AND ${lastDay}`, 5);
 
     // ref: D2-018 — 昨天紧急告警 → 站点
     const alarmDevUnion = where => six.map(t =>
@@ -201,12 +202,15 @@ export default {
     const latestPower = `WITH l AS (SELECT k.resId, k.systemPower, ROW_NUMBER() OVER (PARTITION BY k.resId ORDER BY k.ts DESC) rn FROM ServerDeviceKPI k WHERE ${lastDay}) SELECT resId FROM l WHERE rn=1`;
     w.add(r(11), `${latestPower} AND systemPower>800`, 1, 'ref: D4-007');
 
-    // ref: D6-015 — 最近 1 天功率最高 Top3
+    // ref: D6-015 — 最近 1 天功率最高 Top3（主见证：均值降序 LIMIT 3；空答/错列反例在 D6-015）
     const powerNames = `d.name IN ('D6-功率高-01','D6-功率中高-01','D6-功率中-01','D6-功率低-01')`;
-    w.add(r(12), `SELECT d.id FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE ${powerNames} AND ${lastDay} GROUP BY d.id`, 4, 'ref: D6-015');
+    const powerAvg = `SELECT d.id AS id, d.name AS nm, AVG(k.systemPower) AS av FROM ServerDeviceKPI k JOIN ${SRV} d ON k.resId=d.id WHERE ${powerNames} AND ${lastDay} GROUP BY d.id`;
+    w.add(r(12), `SELECT a.id FROM (${powerAvg}) a WHERE a.av IS NOT NULL ORDER BY a.av DESC, a.id ASC LIMIT 3`, 3, 'ref: D6-015');
+    w.extra(r(12), `SELECT a.nm FROM (${powerAvg}) a WHERE a.av IS NOT NULL ORDER BY a.av DESC, a.id ASC LIMIT 3`);
+    w.extra(r(12), `SELECT a.id FROM (${powerAvg}) a WHERE a.nm='D6-功率高-01' AND a.av > 920 AND a.av < 980`, 1, '错列对照：锁 systemPower 均值带');
 
-    // ref: D1-012 — 异常状态链路设备数量
-    w.add(r(13), resources('EnterprisePhysicalLink', 'd.linkStatus IN (2,3)'), 2, 'ref: D1-012');
+    // ref: C3-021 — 异常链路设备去重（故障 2/3 ∪ 离线 4）
+    w.add(r(13), 'SELECT x FROM (SELECT aNeResId x FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3,4) UNION SELECT zNeResId FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3,4))', 4, 'ref: C3-021');
 
     // ref: D2-013 — EnterpriseFrame-01 窗口 CPU max
     w.add(r(14), `SELECT k.cpuUsage FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id JOIN EnterpriseFrame f ON f.refParentNE=d.id WHERE f.name='EnterpriseFrame-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`);
@@ -247,23 +251,24 @@ export default {
       w.add(r(22), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.ALARMNAME='配置变更未保存' AND a.OCCURUTC >= ${todayStart} AND a.OCCURUTC < ${end}`, end - todayStart < hour ? 0 : 1);
     }
 
-    // 023 — ref: D5-003 澄川在线设备分类
-    const companyOnlineTypes = [
-      `SELECT d.classification AS type FROM ${NET} d WHERE ${company} AND d.unifiedStatus='0'`,
-      `SELECT d.classification AS type FROM ${SRV} d WHERE ${company} AND d.unifiedStatus='0'`,
-      `SELECT d.subClassName AS type FROM ${STO} d WHERE ${company} AND d.unifiedStatus='0'`,
-      `SELECT d.classification AS type FROM ${PON} d WHERE ${company} AND d.unifiedStatus='0'`,
-      `SELECT 'FcSwitch' AS type FROM ${FC} d WHERE ${company} AND d.unifiedStatus='0'`,
-      `SELECT d.classification AS type FROM ${COL} d WHERE ${company} AND d.unifiedStatus='0'`,
+    // 023 — 澄川设备分类统计（题面无「在线」，不默认收窄）
+    const companyTypes = [
+      `SELECT d.classification AS type FROM ${NET} d WHERE ${company} AND d.classification IS NOT NULL`,
+      `SELECT d.classification AS type FROM ${SRV} d WHERE ${company} AND d.classification IS NOT NULL`,
+      `SELECT d.subClassName AS type FROM ${STO} d WHERE ${company} AND d.subClassName IS NOT NULL`,
+      `SELECT d.classification AS type FROM ${PON} d WHERE ${company} AND d.classification IS NOT NULL`,
+      `SELECT 'FcSwitch' AS type FROM ${FC} d WHERE ${company}`,
+      `SELECT d.classification AS type FROM ${COL} d WHERE ${company} AND d.classification IS NOT NULL`,
     ].join(' UNION ALL ');
-    w.add(r(23), `SELECT u.type FROM (${companyOnlineTypes}) u GROUP BY u.type`, 4, 'ref: D5-003');
+    w.add(r(23), `SELECT u.type FROM (${companyTypes}) u GROUP BY u.type`, 4, '#14 分类统计，是否仅在线须声明');
 
     // 024 — 当前提示告警 SEVERITY=4 的交换机列表
     w.add(r(24), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=4 AND a.CLEARED=0 AND ${sw}`, 1);
 
-    // 025 — sn='1111111111112' 设备信息（Acc-SW-01）
+    // 025 — sn='1111111111112'：网络域单域命中；他域空命中对照（不声称六域合并已考满）
     w.add(r(25), `SELECT d.id, d.name, d.sn, d.ipAddress FROM ${NET} d WHERE d.sn='1111111111112'`);
     w.extra(r(25), `SELECT d.id FROM ${NET} d WHERE d.name='Acc-SW-01' AND d.sn='1111111111112'`);
+    w.extra(r(25), `SELECT 1 WHERE (SELECT COUNT(*) FROM ${SRV} WHERE sn='1111111111112')=0 AND (SELECT COUNT(*) FROM ${STO} WHERE sn='1111111111112')=0`);
 
     // 026 — 10.136.% 机架服务器告警数量
     w.add(r(26), `SELECT a.CSN ${alarmFrom(SRV)} WHERE ${rack136}`, 1);
@@ -298,5 +303,6 @@ export default {
       sql: `UPDATE ${NET} SET sn='R-SN-GONE' WHERE sn='1111111111112'`,
       sharedFixture: true,
     },
+    // R012 Top3 空答反例落在 D6-015（同 systemPower 人群），避免多卷同跑时 CE 串扰
   ],
 };
