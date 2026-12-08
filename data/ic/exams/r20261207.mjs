@@ -12,11 +12,26 @@ export default {
   dependsOn: ['shared-baseline', 'C3', 'D1', 'D2', 'D4', 'D5', 'D6'],
 
   build(ctx) {
-    const { builder, shared } = ctx;
+    const { builder, shared, anchorMs } = ctx;
     const place = {
       tenantId: shared.company.REL_TENANT_ID,
       projectId: shared.hq.SITE_ID,
     };
+
+    for (const [name, latest, earlier] of [['R-Power-Above', 780, 740], ['R-Power-Below', 750, 790]]) {
+      const server = builder.addDevice(SRV, name, { ...place, name });
+      builder.overrideMetric(server, 'ServerDeviceKPI', 'averagePower',
+        (_id, t) => t >= anchorMs - hour ? latest : earlier);
+    }
+    const clearedOlt = builder.addDevice(PON, 'cleared-olt', {
+      ...place, name: 'R-已清除紧急告警OLT', classification: 'ne.category.olt',
+    });
+    for (const hours of [25, 26]) {
+      builder.addAlarm(clearedOlt, {
+        name: '光模块故障', severity: 1, cleared: 1, occurOffsetMs: -hours * hour,
+      });
+    }
+    builder.overrideMetric(clearedOlt, 'PonDeviceKPI', 'neContrlableRate', () => 12);
 
     // 015/016：线上站点（shared 钉 SITE_TYPE=Online）下 V3.2 网络设备 + linkStatus=0 链路
     const v32a = builder.addDevice(NET, 'v32-a', {
@@ -128,7 +143,7 @@ export default {
 
   registerWitnesses(w, sql) {
     const {
-      resources, component, hq, company, lastDay, recent, window, calendar, alarmFrom, sw, end,
+      component, hq, company, lastDay, recent, window, calendar, localDay, sqlTime, alarmFrom, sw, end,
     } = sql;
     const { todayStart, yesterdayStart } = calendar;
     const yesterdayMorning = calendar.atDayOffset(-1, 6, 30);
@@ -136,13 +151,16 @@ export default {
     const olt = "d.classification='ne.category.olt'";
     const unreachable = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id AND ${olt}`;
     const otherTenant = "d.tenantId IN (SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江南云栖数字科技有限公司')";
-    const ip99 = "d.ipAddress LIKE '%10.99.%'";
-    const unreachableSamples = (where, time) =>
-      `SELECT d.id, k.ts, k.neContrlableRate AS rate
-       FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${olt} AND ${where} AND ${time}`;
+    const day = 24 * hour;
+    const dailyRates = (start, where) => {
+      const date = localDay('k.ts', start, end);
+      return `SELECT d.id, ${date} AS date, AVG(k.neContrlableRate) AS rate
+        ${unreachable} WHERE (${where}) AND ${window(start, end)} AND k.neContrlableRate IS NOT NULL
+        GROUP BY d.id, ${date}`;
+    };
     // 线上站点：契约枚举 Online 的库内线值为 Text "1"/"2"/…；shared 钉江州总部为 '1'
     const onlineSite = "s.SITE_TYPE IN ('1','2','4','8','16','32')";
-    const v32 = "(d.version='V3.2' OR d.neOsVersion='V3.2')";
+    const v32 = "d.neOsVersion='V3.2'";
     const rack136 = "d.classification='ne.category.server.rack' AND d.ipAddress LIKE '10.136.%'";
     const fw = "d.classification IN ('ne.category.firewall','FW')";
 
@@ -150,16 +168,24 @@ export default {
     w.add(r(1), `SELECT d.ipAddress FROM PhysicalServerDisk c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND c.capacity >= 0 AND c.capacity < 1000000`);
     w.extra(r(1), `SELECT d.ipAddress FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id WHERE d.projectId IN (SELECT SITE_ID FROM V_SITE WHERE NAME='江州总部') AND CAST(c.totalCapacity AS INTEGER) BETWEEN 0 AND 999999`);
 
-    // ref: D6-001 — 江南云栖不可达 TOP5 OLT
-    w.add(r(2), `SELECT d.id ${unreachable} WHERE ${otherTenant} AND ${recent(7)} GROUP BY d.id`, 5, 'ref: D6-001');
+    w.add(r(2), `SELECT id, AVG(rate) AS rate FROM (${dailyRates(end - 7 * day, otherTenant)})
+      GROUP BY id ORDER BY rate DESC, id LIMIT 5`, 5);
 
-    // ref: D4-025 — 10.99 网段不可达趋势
-    const b3 = unreachableSamples(ip99, recent(3));
-    w.add(r(3), `SELECT u.ts FROM (${b3}) u`, 2, 'ref: D4-025');
+    const declining = `SELECT id, rate - LAST_VALUE(rate) OVER trend AS decline,
+      ROW_NUMBER() OVER (PARTITION BY id ORDER BY date) AS first
+      FROM (${dailyRates(end - 3 * day, "d.ipAddress LIKE '10.99.%'")})
+      WINDOW trend AS (PARTITION BY id ORDER BY date ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)`;
+    w.add(r(3), `SELECT id FROM (${declining}) WHERE first=1 AND decline>0 ORDER BY decline DESC, id LIMIT 5`);
 
-    // ref: D4-030 — 江州总部接收速率趋势（锁 ifHCInOctetsSpeed）
-    w.add(r(4), `SELECT DISTINCT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCInOctetsSpeed IS NOT NULL AND ${lastDay}`, 2, 'ref: D4-030');
-    w.extra(r(4), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE ${hq} AND k.ifHCInOctetsSpeed>0 AND ${lastDay}`, 5);
+    const completeHour = Math.floor(end / hour) * hour;
+    const rxSamples = `SELECT k.resId, substr(k.ts, 1, 13) AS hour, k.ifHCInOctetsSpeed AS rate
+      FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id
+      WHERE ${hq} AND ${window(completeHour - day, completeHour)} AND k.ifHCInOctetsSpeed IS NOT NULL`;
+    w.add(r(4), `WITH samples AS (${rxSamples}),
+      ranked AS (SELECT resId, AVG(rate) AS mean FROM samples GROUP BY resId ORDER BY mean DESC, resId LIMIT 4)
+      SELECT s.resId, s.hour, AVG(s.rate) FROM samples s JOIN ranked r USING (resId) GROUP BY s.resId, s.hour
+      HAVING COUNT(s.rate)>0`, 24);
+    w.extra(r(4), `SELECT resId FROM (${rxSamples}) GROUP BY resId`, 5);
 
     // ref: D2-018 — 昨天紧急告警 → 站点
     const alarmDevUnion = where => six.map(t =>
@@ -167,40 +193,40 @@ export default {
     ).join(' UNION ALL ');
     w.add(r(5), `SELECT DISTINCT u.projectId FROM (${alarmDevUnion(`a.SEVERITY=1 AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart}`)}) u`, 3, 'ref: D2-018');
 
-    // ref: D1-008 — 全网设备按类型统计
     const typeUnion = [
-      `SELECT d.classification AS type FROM ${NET} d WHERE d.classification IS NOT NULL`,
-      `SELECT d.classification AS type FROM ${SRV} d WHERE d.classification IS NOT NULL`,
-      `SELECT d.subClassName AS type FROM ${STO} d WHERE d.subClassName IS NOT NULL`,
-      `SELECT d.classification AS type FROM ${PON} d WHERE d.classification IS NOT NULL AND d.classification!='ne.category.pon.spl'`,
-      `SELECT 'FcSwitch' AS type FROM ${FC} d`,
-      `SELECT d.classification AS type FROM ${COL} d WHERE d.classification IS NOT NULL`,
-    ].join(' UNION ALL ');
-    w.add(r(6), `SELECT u.type FROM (${typeUnion}) u`, 10, 'ref: D1-008');
+      [NET, '网络'], [SRV, '服务器'], [STO, '存储'], [FC, '存储'], [PON, 'PON'], [COL, '协作'],
+    ].map(([table, type]) => `SELECT id, '${type}' AS type FROM ${table}
+      ${table === PON ? "WHERE classification IN ('ne.category.olt','ne.category.onu')" : ''}`).join(' UNION ALL ');
+    w.add(r(6), `SELECT type, COUNT(DISTINCT id) FROM (${typeUnion}) GROUP BY type`, 5);
 
-    // ref: D4-031 — SPH003 不可达趋势
-    const patchSph = `${olt} AND d.nePatchVersion='SPH003' AND d.name LIKE 'D4-补丁SPH003-%'`;
-    w.add(r(7), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${patchSph} AND k.neContrlableRate IS NOT NULL AND ${recent(7)}`, 2, 'ref: D4-031');
+    w.add(r(7), dailyRates(end - 7 * day, "d.nePatchVersion='SPH003'"), 2);
 
-    // ref: D5-031 — 管理通道异常 ∩ 不可达 max
-    const alarmUnreachable = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.id IN (
-      SELECT DISTINCT d2.id FROM T_CURRENT_ALARM a JOIN ${PON} d2 ON (a.MEDN=d2.id OR a.MEDN=d2.sn)
-      WHERE a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0 AND d2.classification='ne.category.olt'
-    ) AND ${recent(30)}`;
-    w.add(r(8), `SELECT d.id ${alarmUnreachable} GROUP BY d.id`, 2, 'ref: D5-031');
+    const managementAlarm = `SELECT DISTINCT d.id ${alarmFrom(PON)} WHERE a.ALARMNAME='OLT 管理通道异常'`;
+    w.add(r(8), `SELECT id, MAX(rate) FROM (${dailyRates(end - 30 * day, `d.id IN (${managementAlarm})`)})
+      GROUP BY id`, 2);
 
-    // ref: D6-004 — MA5800 每 OLT TOP3
-    const cohort = `d.productName='MA5800'`;
-    const cohortNames = `d.name IN ('D6-型号-01','D6-型号-02','D6-型号-03','D6-型号-04')`;
-    w.add(r(9), `SELECT k.resId ${unreachable} WHERE ${cohortNames} AND ${cohort} AND ${recent(30)} GROUP BY k.resId HAVING COUNT(*)>=3`, 4, 'ref: D6-004');
+    const modelRates = dailyRates(end - 30 * day, "d.productName='MA5800'");
+    const topDays = `SELECT * FROM (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY rate DESC, date) AS rank FROM (${modelRates})
+    ) WHERE rank<=3`;
+    w.add(r(9), `SELECT id FROM (${topDays}) GROUP BY id HAVING COUNT(*)=3`, 4);
 
-    // ref: D4-032 — >1 紧急告警 OLT 不可达趋势
-    const multiCritDev = `${olt} AND d.name='D4-多紧急OLT-01'`;
-    w.add(r(10), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${multiCritDev} AND k.neContrlableRate IS NOT NULL AND ${recent(3)}`, 2, 'ref: D4-032');
+    const critical = `SELECT d.id ${alarmFrom(PON)} WHERE a.SEVERITY=1
+      AND a.OCCURUTC >= ${calendar.atDayOffset(-6)} AND a.OCCURUTC < ${end}`;
+    const selectedOlts = `${critical} GROUP BY d.id HAVING COUNT(DISTINCT a.CSN)>1`;
+    w.add(r(10), dailyRates(calendar.atDayOffset(-2), `d.id IN (${selectedOlts})`), 2);
+    w.extra(r(10), `SELECT id FROM (${selectedOlts}) WHERE id IN (
+      SELECT id FROM ${PON} WHERE name='R-已清除紧急告警OLT')`);
+    w.extra(r(10), `SELECT id FROM (${critical} GROUP BY d.id HAVING COUNT(DISTINCT a.CSN)=1)
+      WHERE id IN (SELECT id FROM ${PON} WHERE name='D4-单紧急OLT-01')`);
 
-    // ref: D4-007 — 功率 >800
-    const latestPower = `WITH l AS (SELECT k.resId, k.systemPower, ROW_NUMBER() OVER (PARTITION BY k.resId ORDER BY k.ts DESC) rn FROM ServerDeviceKPI k WHERE ${lastDay}) SELECT resId FROM l WHERE rn=1`;
-    w.add(r(11), `${latestPower} AND systemPower>800`, 1, 'ref: D4-007');
+    const latestPower = `WITH ranked AS (
+      SELECT d.name, k.averagePower AS power, ROW_NUMBER() OVER (PARTITION BY k.resId ORDER BY k.ts DESC) AS rank
+      FROM ServerDeviceKPI k JOIN ${SRV} d ON d.id=k.resId WHERE k.ts < ${sqlTime(end)}
+    ) SELECT name, power FROM ranked WHERE rank=1`;
+    w.add(r(11), `SELECT name FROM (${latestPower}) WHERE power>760`);
+    w.extra(r(11), `SELECT name FROM (${latestPower}) WHERE name='R-Power-Above' AND power>760 AND power<800`);
+    w.extra(r(11), `SELECT name FROM (${latestPower}) WHERE name='R-Power-Below' AND power<=760`);
 
     // ref: D6-015 — 最近 1 天功率最高 Top3（主见证：均值降序 LIMIT 3；空答/错列反例在 D6-015）
     const powerNames = `d.name IN ('D6-功率高-01','D6-功率中高-01','D6-功率中-01','D6-功率低-01')`;
@@ -220,7 +246,7 @@ export default {
     w.extra(r(15), `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32} AND d.name LIKE 'R-V32-SW-%'`, 2);
 
     // 016 — 澄川 + V3.2 + linkStatus=0 物理链路数量（#12-5；钉 R-V32 人群，避共享随机版本虚空命中）
-    w.add(r(16), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${v32} AND d.name LIKE 'R-V32-SW-%' AND l.linkStatus=0`, 1, '#12-5');
+    w.add(r(16), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${v32} AND l.linkStatus=0`, 1, '#12-5');
 
     // 017 — 10.136.% 机架服务器 CPU（#12-10）
     w.add(r(17), `SELECT c.id FROM PhysicalServerProcessor c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${rack136}`, 1, '#12-10');
@@ -285,7 +311,7 @@ export default {
       `SELECT d.name, d.ipAddress, 'FcSwitch' FROM ${FC} d WHERE ${hq}`,
       `SELECT d.name, d.ipAddress, d.classification FROM ${COL} d WHERE ${hq}`,
     ].join(' UNION ALL ');
-    w.add(r(28), `SELECT u.name, u.ip, u.cls FROM (${hqInventory}) u ORDER BY u.name LIMIT 50`, 10);
+    w.add(r(28), `SELECT 1 FROM (SELECT COUNT(*) AS n FROM (${hqInventory})) WHERE n BETWEEN 10 AND 500`);
   },
 
   counterexamples: [
