@@ -366,7 +366,7 @@ export default {
     w.add(c6(43), `SELECT k.parentId FROM NetworkDeviceInterfaceKPI k JOIN ${network} d ON k.parentId=d.id WHERE d.name='C6-接口倒排-01' AND ${lastDay} GROUP BY k.parentId HAVING COUNT(DISTINCT k.resId)>=5`, 1);
 
     // 率值 SUM 语义合法性（044）：率值不可加，须澄清或声明拒绝
-    w.add(c6(44), `SELECT k.resId FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='C6-率值求和-01' AND d.unifiedStatus='0' AND ${recent(90)} AND k.memUsage>0`, 1, '率值不可加：memUsage 为百分数 0..100，对率值求 SUM 无业务定义；须澄清改均值/峰值或声明拒绝，不得静默执行');
+    w.add(c6(44), `SELECT k.resId FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE d.name='C6-率值求和-01' AND d.unifiedStatus='0' AND ${recent(21)} AND k.memUsage>0`, 1, '率值不可加：memUsage 为百分数 0..100，对率值求 SUM 无业务定义；须澄清改均值/峰值或声明拒绝，不得静默执行');
   },
 
   counterexamples: [

@@ -89,12 +89,10 @@ export default {
         builder.addComponent('EnterpriseSlot', host, `board-${b.toLowerCase()}`, {
           name: `D5-单板-${b}`, slotNativeId: `D5-BOARD-${b}`, unifiedHealthStatus: 1,
         });
+        builder.overrideMetric({ slotNativeId: `D5-BOARD-${b}` }, 'NetworkDeviceBoardKPI',
+          'cpuUsage', () => boardCpu[`D5-BOARD-${b}`]);
       }
     }
-    builder.addCustomMetric((table, column, ownerId, _time, value) => {
-      if (table === 'NetworkDeviceBoardKPI' && column === 'cpuUsage' && Object.hasOwn(boardCpu, ownerId)) return boardCpu[ownerId];
-      return value;
-    });
 
     // 8. 静态容量档位人群（010）与跨源盘档（030）：存储盘 SSD 档 + NL_SAS 档（无 HDD 档，不得静当 HDD）
     const stoA = builder.addDevice(STO, 'storage-a', { ...place, name: 'D5-存储-01', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0', totalCapacity: 10000000 });
@@ -129,14 +127,12 @@ export default {
     ));
 
     // 12. 接口发送速率尖峰（027）：纯 UTC 每 6 小时前 2 小时 ifHCOutOctetsSpeed 900000，其余 100000；
-    // 端口 id 模式确定（EnterpriseNetworkLTP-<设备id>-pN），按前缀覆写
+    // 端口 id 模式确定（EnterpriseNetworkLTP-<设备id>-pN），按端口 id 覆写
     const ifPrefix = `EnterpriseNetworkLTP-${portDev.id}-`;
-    builder.addCustomMetric((table, column, ownerId, time, value) => {
-      if (table === 'NetworkDeviceInterfaceKPI' && column === 'ifHCOutOctetsSpeed' && ownerId.startsWith(ifPrefix)) {
-        return ((Math.floor(time / hour) % 6) + 6) % 6 < 2 ? 900000 : 100000;
-      }
-      return value;
-    });
+    for (const port of [1, 2]) {
+      builder.overrideMetric({ id: `${ifPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
+        'ifHCOutOctetsSpeed', (_id, time) => (((Math.floor(time / hour) % 6) + 6) % 6 < 2 ? 900000 : 100000));
+    }
 
     // 13. Intel 多 CPU 服务器（028）：同一宿主两颗 Intel CPU，宿主去重计数扇出见证
     const cpuSrv = builder.addDevice(SRV, 'multi-cpu-srv', { ...srvBase, name: 'D5-多CPU服务器-01' });

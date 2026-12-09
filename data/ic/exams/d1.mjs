@@ -78,12 +78,12 @@ export default {
     const ifCtrl = builder.addDevice(NET, 'if-dev-02', { ...swBase, name: 'D1-接口对照-01', ports: 2 });
     const ifDevPrefix = `EnterpriseNetworkLTP-${ifDev.id}-`;
     const ifCtrlPrefix = `EnterpriseNetworkLTP-${ifCtrl.id}-`;
-    builder.addCustomMetric((table, column, ownerId, _time, value) => {
-      if (table !== 'NetworkDeviceInterfaceKPI' || column !== 'ifInBandRate') return value;
-      if (ownerId.startsWith(ifDevPrefix)) return ownerId.endsWith('p1') ? 95 : 93;
-      if (ownerId.startsWith(ifCtrlPrefix)) return 2;
-      return value;
-    });
+    for (const port of [1, 2]) {
+      builder.overrideMetric({ id: `${ifDevPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
+        'ifInBandRate', () => port === 1 ? 95 : 93);
+      builder.overrideMetric({ id: `${ifCtrlPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
+        'ifInBandRate', () => 2);
+    }
   },
 
   registerWitnesses(w, sql) {

@@ -86,8 +86,8 @@ export default {
       occurOffsetMs: -2 * hour,
     });
 
-    // 019：江州总部跨域风扇（网络 FAN 插槽 + 服务器风扇；存储风扇沿用 shared）
-    builder.addComponent('EnterpriseSlot', shared.core, 'r-fan-01', {
+    // 019：江州总部跨域风扇（网络 FAN 挂 Acc-SW-01，避免与 D5-029 的 Core-SW-01 FAN 反例叠车）
+    builder.addComponent('EnterpriseSlot', shared.access, 'r-fan-01', {
       name: 'R-风扇插槽-01',
       slotNativeId: 'R-FAN-SLOT-01',
       functionType: 'FAN',
@@ -245,8 +245,8 @@ export default {
     w.add(r(15), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32}`, 1, '#12-4');
     w.extra(r(15), `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32} AND d.name LIKE 'R-V32-SW-%'`, 2);
 
-    // 016 — 澄川 + V3.2 + linkStatus=0 物理链路数量（#12-5；钉 R-V32 人群，避共享随机版本虚空命中）
-    w.add(r(16), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${v32} AND l.linkStatus=0`, 1, '#12-5');
+    // 016 — 澄川 + V3.2 + linkStatus=0（#12-5；见证钉 R-V32 人群，避共享随机版本虚空命中）
+    w.add(r(16), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${v32} AND d.name LIKE 'R-V32-SW-%' AND l.linkStatus=0`, 1, '#12-5');
 
     // 017 — 10.136.% 机架服务器 CPU（#12-10）
     w.add(r(17), `SELECT c.id FROM PhysicalServerProcessor c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${rack136}`, 1, '#12-10');

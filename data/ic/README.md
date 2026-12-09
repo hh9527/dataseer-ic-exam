@@ -10,7 +10,7 @@ node data/ic/generate.mjs \
   --catalog /path/to/source_catalog.json \
   --output /path/to/output --anchor-utc 2026-11-25T02:44:00Z \
   --time-zone Asia/Shanghai \
-  --resources 150 --tenants 30 --days 93 --interval-minutes 60 --exam-profile
+  --resources 150 --tenants 30 --days 31 --interval-minutes 60 --exam-profile
 ```
 
 `--contract` 使用 `icloud-generation-contract/v1`，包含准备模型与源目录摘要；`--catalog` 给出物理表和字段。摘要不匹配时拒绝生成。模型仓库负责导出和更新这两个 JSON，生成器不访问其源码、Telora 编译器或 WASM。
@@ -23,13 +23,13 @@ API 可使用 `generate({contract, catalog, output, seed, resources, tenants, da
 
 ## 规模与确定性
 
-普通场景默认种子 20260926，每表 12 个基准资源、32 天小时样本；锚点默认当前 UTC 分钟。完整考卷使用 150 个资源、30 个租户、93 天小时采样和 `--exam-profile`，题库默认取本仓 `questions/`，也可用 `--exam-questions DIR` 指定，开发期可通过 `--volumes C6,C7` 按卷生成与校验（自动拉起 `shared-baseline` 依赖）。
+普通场景默认种子 20260926，每表 12 个基准资源、32 天小时样本；锚点默认当前 UTC 分钟。完整考卷使用 150 个资源、30 个租户、31 天小时采样和 `--exam-profile`，题库默认取本仓 `questions/`，也可用 `--exam-questions DIR` 指定，开发期可通过 `--volumes C6,C7` 按卷生成与校验（自动拉起 `shared-baseline` 依赖）。
 
 种子、锚点、契约、源目录与生成规则相同，即可复现同一数据库，数据库内容不随 `--time-zone` 改变。生成器使用物理表名构造资源 ID，并将表名作为设备分类抽样的输入。输出目录必须不存在；在相邻临时目录生成和校验，再原子重命名发布，失败则清理临时目录。生成版本为 19，记录在 manifest。
 
 - `--resources N` 设置基准资源总体，至少 6；全卷场景至少 120，推荐 150
 - `--tenants N` 独立设置租户数，3 至 resources；按约 20%／30%／50% 租户承载约 60%／30%／10% 资源，前 30 个租户使用企业、学校、医院等名称
-- `--days N` 和 `--interval-minutes N` 设置窗口及采样；完整场景至少 93 天，固定日期题需覆盖题面窗口
+- `--days N` 和 `--interval-minutes N` 设置窗口及采样；考卷主窗口固定为 31 天，固定日期题需覆盖题面窗口
 - `--time-zone ZONE` 设置 IANA 客户端时区，默认 `UTC`，仅用于将 D 系列自然语言日期、日界和日内时刻换算为 UTC 区间做覆盖与反例校验（支持夏令时），同一份生成的数据库可在任意客户端时区下直接校验与测评
 - `--alarms-per-resource-per-day N` 设置告警基础数量系数，默认 2；工作日、周末和周期性高发日有差异，不表示每类每实例每天固定产生 N 条
 - `--storage-gap-hours N` 为存储台账下标 2、11 构造近期缺样，默认 0；FC 序列保持完整，告警发生日仍需有 CPU 样本
@@ -53,7 +53,7 @@ API 可使用 `generate({contract, catalog, output, seed, resources, tenants, da
 
 ## 全卷场景
 
-`ic-exam/v2` 采用三层数据模型与增量构造架构：Tier-0（`engine/background.mjs`）生成多租户统计总体，Tier-1（`exams/shared-baseline.mjs`）构建共享具名园区、设备、组件、链路、告警与同比采样并在 `OwnershipLedger` 中冻结锁定，Tier-2 各卷（`exams/*.mjs`，由 `exams/registry.mjs` 统一注册）通过 `ScenarioBuilder` 增量声明专属场景、合法异常白名单及作用域限定的逐题见证。每题检查筛选条件、关系与窗口，记录到 `manifest.examCoverage`；跨卷越界修改或场景缺失阻止发布。
+`ic-exam/v2` 采用三层数据模型与增量构造架构：Tier-0（`engine/background.mjs`）生成多租户统计总体，Tier-1（`exams/shared-baseline.mjs`）构建共享具名园区、设备、组件、链路、告警与额外采样并在 `OwnershipLedger` 中冻结锁定，Tier-2 各卷（`exams/*.mjs`，由 `exams/registry.mjs` 统一注册）通过 `ScenarioBuilder` 增量声明专属场景、合法异常白名单及作用域限定的逐题见证。每题检查筛选条件、关系与窗口，记录到 `manifest.examCoverage`；跨卷越界修改或场景缺失阻止发布。
 
 “内存占用率超过 30MB”等题保留单位瑕疵，允许澄清或明确合理口径；数据检查只证明解释所需的场景存在。OLT 当日不可达比率由 `PonDeviceKPI.ne_unreachable_rate` 提供，采用 0..100 百分数量纲和实际小时采样，不能将在线率的补数冒充该指标。
 

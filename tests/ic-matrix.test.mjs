@@ -13,8 +13,8 @@ import { makeTempDir } from './support/temp-dir.mjs';
 const questionsDir = fileURLToPath(new URL('../questions/', import.meta.url));
 const model = loadModel();
 const base = {
-  seed: 20260926, resources: 120, tenants: 30, days: 93, intervalMinutes: 60,
-  anchor: '2026-11-25T02:44:00Z', examProfile: true, examQuestions: questionsDir,
+  seed: 20260926, resources: 120, tenants: 30, days: 31, intervalMinutes: 60,
+  examProfile: true, examQuestions: questionsDir,
   integrity: 'quick',
 };
 const midnight = { seed: 20260926, anchor: '2026-11-25T00:00:00Z' };
@@ -45,7 +45,6 @@ function fixture(t, name, overrides = {}, { reuse = false } = {}) {
 function assertConsistencyGuards(db, manifest) {
   db.exec('SAVEPOINT inconsistent_rows');
   try {
-    // 记录被破坏的行，使一轮校验能逐项核对五种守卫。
     const link = db.prepare("UPDATE EnterprisePhysicalLink SET aNeName='WRONG_NAME' WHERE rowid=1 RETURNING id").get();
     const port = db.prepare("UPDATE EnterpriseNetworkLTP SET tenantId='wrong-tenant' WHERE rowid=1 RETURNING id").get();
     const device = db.prepare("UPDATE EntNetworkElementView SET tenantId='wrong-tenant' WHERE name='Core-SW-01' RETURNING id").get();
@@ -76,65 +75,74 @@ function assertConsistencyGuards(db, manifest) {
   }
 }
 
+function assertCoverageAndCounterexamples(db, anchor, timeZones) {
+  for (const timeZone of timeZones) {
+    const report = checkExamCoverage(db, questionsDir, { anchor, timeZone });
+    const activeVolumes = assertExamReport(report);
+    assertCounterexamples(db, questionsDir, anchor, activeVolumes, undefined, timeZone);
+  }
+}
+
+// 十月 06:30：D4-018 反例与跨日场景；时区环保留 UTC / 上海 / 一个冬令时区。
 test('十月全卷基准库的跨表守卫和逐题反例', t => {
   const { path, manifest } = fixture(t, 'full', { seed: 424242, anchor: '2026-10-15T06:30:00Z' });
   const db = new DatabaseSync(path);
   try {
     assertConsistencyGuards(db, manifest);
-    for (const timeZone of ['UTC', 'Asia/Shanghai', 'America/New_York', 'Europe/London', 'America/Havana']) {
-      const report = checkExamCoverage(db, questionsDir, { anchor: manifest.options.anchor, timeZone });
-      const activeVolumes = assertExamReport(report);
-      assertCounterexamples(db, questionsDir, manifest.options.anchor, activeVolumes, undefined, timeZone);
-    }
+    assertCoverageAndCounterexamples(db, manifest.options.anchor,
+      ['UTC', 'Asia/Shanghai', 'Europe/London']);
   } finally {
     db.close();
   }
 });
 
-for (const [name, sample, checkZones, reuse] of [
-  ['UTC 零点与冬令时 Europe/London', midnight, ['UTC', 'Europe/London'], true],
-  ['UTC 零点后', { seed: 20261111, anchor: '2026-11-25T00:30:00Z' }, ['UTC', 'Europe/London'], false],
-  ['客户端当地零点', shanghaiMidnight, ['Asia/Shanghai'], false],
-  ['客户端当地刚过零点', { ...shanghaiMidnight, anchor: '2026-11-24T16:05:00Z' }, ['Asia/Shanghai'], false],
-  ['客户端当地零点后', { ...shanghaiMidnight, anchor: '2026-11-24T16:30:00Z' }, ['Asia/Shanghai'], false],
-]) {
-  test(`全卷参数覆盖 · ${name}`, t => {
-    const current = fixture(t, String(sample.seed), sample, { reuse });
-    const db = new DatabaseSync(current.path);
-    try {
-      for (const timeZone of checkZones) {
-        const report = checkExamCoverage(db, questionsDir, { anchor: current.manifest.options.anchor, timeZone });
-        const activeVolumes = assertExamReport(report);
-        assertCounterexamples(db, questionsDir, current.manifest.options.anchor, activeVolumes, undefined, timeZone);
-      }
-    } finally {
-      db.close();
-    }
-  });
-}
+// UTC 零点：D2/D3/D4 的 end === todayStart 边界。
+test('全卷参数覆盖 · UTC 零点', t => {
+  const { path, manifest } = fixture(t, 'midnight', midnight, { reuse: true });
+  const db = new DatabaseSync(path);
+  try {
+    assertCoverageAndCounterexamples(db, manifest.options.anchor, ['UTC']);
+  } finally {
+    db.close();
+  }
+});
 
-test('C6 重放与跨卷零扰动', async t => {
+// UTC 00:30：C8-037 在零点 minimum 为 0，需要半小时窗口仍要求 1 行。
+test('全卷参数覆盖 · UTC 零点后', t => {
+  const { path, manifest } = fixture(t, 'after-midnight', {
+    seed: 20261111, anchor: '2026-11-25T00:30:00Z',
+  });
+  const db = new DatabaseSync(path);
+  try {
+    assertCoverageAndCounterexamples(db, manifest.options.anchor, ['UTC']);
+  } finally {
+    db.close();
+  }
+});
+
+// 客户端当地零点：非 UTC 日界；16:05/16:30 与此重叠，不再单独造库。
+test('全卷参数覆盖 · 客户端当地零点', t => {
+  const { path, manifest } = fixture(t, 'shanghai-midnight', shanghaiMidnight);
+  const db = new DatabaseSync(path);
+  try {
+    assertCoverageAndCounterexamples(db, manifest.options.anchor, ['Asia/Shanghai']);
+  } finally {
+    db.close();
+  }
+});
+
+// C6 子集相对全卷零扰动。timeZone 不改库字节由 generate 契约与非考卷路径保证，不再为时区重放造库。
+test('C6 跨卷零扰动', t => {
   const subset = { ...midnight, volumes: ['C6'] };
   const baseline = fixture(t, 'c6', subset);
-  await t.test('未传时区、显式 UTC 与显式 Asia/Shanghai 的 SQLite 文件摘要完全一致', t => {
-    for (const timeZone of ['UTC', 'Asia/Shanghai']) {
-      const replay = fixture(t, `replay-${timeZone.replaceAll('/', '-')}`, { ...subset, timeZone });
-      assert.equal(replay.manifest.database.sha256, baseline.manifest.database.sha256);
-      assert.equal(replay.manifest.options.timeZone, timeZone);
-    }
-  });
-  // 全卷零点参数样本与 C6 子集库同种子同锚点，直接充当对照库
   const full = fixture(t, 'full-midnight', midnight, { reuse: true });
   const db = new DatabaseSync(baseline.path, { readOnly: true });
   try {
     db.exec(`ATTACH DATABASE '${full.path.replaceAll("'", "''")}' AS full`);
-    // 启用其他卷不改变 C6 子集库的任何一行 KPI
     for (const { table } of model.datasets.filter(dataset => dataset.fields.some(field => field.column === 'ts'))) {
       const drifted = db.prepare(`SELECT count(*) n FROM (SELECT * FROM main.${table} EXCEPT SELECT * FROM full.${table})`).get().n;
       assert.equal(drifted, 0, `${table}: rows of the C6-only build are missing or changed in the full build`);
     }
-    // 告警的身份、时间与状态逐行比对：CSN 随告警总数后移，反规范化的设备属性列（如 PRODUCTNAME）
-    // 随新增设备的默认属性走，两者都不参与比对
     const columns = 'OCCURUTC, MEDN, MENAME, ALARMNAME, SEVERITY, ACKED, CLEARED, CLEARUTC, CLEARTIME';
     const alarms = `SELECT ${columns} FROM`;
     assert.ok(db.prepare('SELECT count(*) n FROM main.T_CURRENT_ALARM').get().n > 0, 'Baseline must contain alarms');

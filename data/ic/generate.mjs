@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { NET, SRV, STO, PON, FC, six } from './engine/device-domains.mjs';
 import { checkExamCoverage } from './coverage.mjs';
+import { openBaseSnapshot } from './engine/base-snapshot.mjs';
 import { generateBackground } from './engine/background.mjs';
 import { OwnershipConflictError, OwnershipLedger, ScenarioBuilder } from './engine/scenario-builder.mjs';
 import {
@@ -466,6 +467,10 @@ function deriveRelationsAndPorts({ model, schemaCtx, rows, tier0Counts, hooks, l
 }
 
 export function generate(options, model = loadModel(options.contract, options.catalog)) {
+  return generateDatabase(options, model);
+}
+
+function generateDatabase(options, model, buildingBase = false) {
   const { output, seed, resources, days, intervalMinutes, anchor: inputAnchor, storageGapHours = 0, alarmsPerResourcePerDay = 2 } = options;
 
   // 阶段 1：契约加载与参数校验
@@ -473,6 +478,21 @@ export function generate(options, model = loadModel(options.contract, options.ca
   const { catalogBytes, catalog } = loadCatalog(options.catalog ?? process.env.IC_SOURCE_CATALOG);
   const schemaCtx = createSchemaContext(model, catalog, { seed, resources, tenants: options.tenants, anchorMs });
   const resolved = options.examProfile ? resolveVolumes(options.volumes) : { includeSharedBaseline: false, volumes: [] };
+
+  const contractPath = options.contract ?? process.env.IC_GENERATION_CONTRACT;
+  if (options.baseSnapshot && (resolve(options.baseSnapshot) + sep).startsWith(resolve(output) + sep)) {
+    throw Error('Base snapshot directory must be outside the output directory');
+  }
+  const snapshot = options.baseSnapshot && !buildingBase
+    ? openBaseSnapshot(options.baseSnapshot, {
+      contract: contractPath ? hashFile(contractPath) : null,
+      model: hash(JSON.stringify(model)), catalog: hash(catalogBytes), seed, resources,
+      tenants: schemaCtx.tenants.count, days, intervalMinutes, anchor, timeZone, storageGapHours,
+      alarmsPerResourcePerDay, examProfile: Boolean(options.examProfile), shared: resolved.includeSharedBaseline,
+    }, path => generateDatabase({ ...options, output: path, integrity: 'full' }, model, true))
+    : null;
+  if (buildingBase) resolved.volumes = [];
+  const baseSeries = buildingBase ? {} : null;
 
   // 阶段 2：生成 Tier-0 背景世界
   const waves = createKpiWaves(seed);
@@ -872,16 +892,22 @@ export function generate(options, model = loadModel(options.contract, options.ca
   const databasePath = join(staging, 'icloud.sqlite');
   let db;
   try {
+    if (snapshot) {
+      copyFileSync(join(snapshot.path, 'icloud.sqlite'), databasePath, constants.COPYFILE_FICLONE);
+      if (hashFile(databasePath) !== snapshot.manifest.database.sha256) throw Error('Base snapshot checksum mismatch');
+    }
     db = new DatabaseSync(databasePath);
+    // 增量写只触及私有暂存副本。内存回滚日志避免对共享基座页再做一次磁盘拷贝。
+    if (snapshot) db.exec('PRAGMA journal_mode=MEMORY; PRAGMA mmap_size=2147483648; PRAGMA cache_size=-65536');
     // 排序器改用内存临时存储以加快建索引，不改变落盘内容
-    db.exec('PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY; BEGIN');
+    db.exec('PRAGMA temp_store=MEMORY; BEGIN');
     const counts = {};
     const indices = new Set();
 
     for (const [table, dataset] of tables) {
       const columns = dataset.fields.map(field =>
         `${quote(field.column)} ${field.scalar === 'String' ? 'TEXT' : field.scalar === 'Float' ? 'REAL' : 'INTEGER'}${field.nullable ? '' : ' NOT NULL'}`);
-      db.exec(`CREATE TABLE ${quote(table)} (${columns.join(',')}) STRICT`);
+      if (!snapshot) db.exec(`CREATE TABLE ${quote(table)} (${columns.join(',')}) STRICT`);
       const insert = db.prepare(`INSERT INTO ${quote(table)} VALUES (${columns.map(() => '?').join(',')})`);
       const metric = dataset.fields.some(field => field.column === 'ts');
       counts[table] = 0;
@@ -903,7 +929,37 @@ export function generate(options, model = loadModel(options.contract, options.ca
       const tableMetricGaps = hooks.metricGaps.filter(gap => gap.table === table);
       const applyHooks = Boolean(options.examProfile);
 
+      const reusable = new Set();
+      if (metric && (snapshot || buildingBase)) {
+        const signatures = Object.create(null);
+        const previous = snapshot?.manifest.baseSeries[table] ?? {};
+        const hasCustomOverlay = customMetrics.some(hook => hook.owner !== sharedBaseline.id);
+        const changedOwners = new Set(hooks.metricOverrides
+          .filter(hook => hook.table === table && hook.owner !== sharedBaseline.id).map(hook => hook.ownerId));
+        for (const base of rows.get(table)) {
+          const resource = availabilityIdentity(base, table, seriesIdxMap.get(base));
+          const signature = hash(JSON.stringify([base, seriesIdxMap.get(base), resource,
+            availability.scheduledEvents(resource.id), tableMetricGaps.filter(gap => gap.ownerId === base.resId),
+            gapEnds.get(base.resId)]));
+          signatures[base.resId] = signature;
+          if (!hasCustomOverlay && !changedOwners.has(base.resId) && previous[base.resId] === signature) {
+            reusable.add(base.resId);
+          }
+        }
+        if (buildingBase) baseSeries[table] = signatures;
+        if (snapshot) {
+          counts[table] = snapshot.manifest.tables[table];
+          const remove = db.prepare(`DELETE FROM ${quote(table)} WHERE resId=?`);
+          for (const id of Object.keys(previous)) {
+            if (!reusable.has(id)) counts[table] -= Number(remove.run(id).changes);
+          }
+        }
+      } else if (snapshot) {
+        db.exec(`DELETE FROM ${quote(table)}`);
+      }
+
       for (const [index, base] of rows.get(table).entries()) {
+        if (reusable.has(base.resId)) continue;
         if (!metric) {
           insert.run(...dataset.fields.map(field => base[field.column]));
           counts[table]++;
@@ -955,21 +1011,23 @@ export function generate(options, model = loadModel(options.contract, options.ca
 
       const identity = grain(dataset);
       if (identity.length) {
-        db.exec(`CREATE UNIQUE INDEX ${quote(`grain_${table}`)} ON ${quote(table)} (${identity.map(quote)})`);
+        if (!snapshot) db.exec(`CREATE UNIQUE INDEX ${quote(`grain_${table}`)} ON ${quote(table)} (${identity.map(quote)})`);
         indices.add(`${table}:${identity.join(',')}`);
       }
 
       if (options.examProfile && metric) {
         const extraTimes = extraTimesForTable(table);
         if (extraTimes.length) {
+          const existingTimes = new Set(snapshot?.manifest.baseExtraTimes[table]);
+          const newTimes = extraTimes.filter(time => !existingTimes.has(time));
           const extraInsert = db.prepare(`INSERT OR IGNORE INTO ${quote(table)} VALUES (${columns.map(() => '?').join(',')})`);
           for (const [ownerIndex, base] of rows.get(table).entries()) {
             const seriesIdx = seriesIdxMap?.get(base) ?? ownerIndex;
             const resource = availabilityIdentity(base, table, seriesIdx);
             const online = (time, span) => availability.rate(resource, time, span);
             const optics = table === 'PonDeviceOnuKPI' ? createPonOptics(seed, base.resId, base.parentId) : null;
-            for (const time of extraTimes) {
-              if (time >= anchorMs) continue;
+            for (const time of reusable.has(base.resId) ? newTimes : extraTimes) {
+              if (time < startMs || time >= anchorMs) continue;
               if (tableMetricGaps.some(gap => gap.ownerId === base.resId && time >= gap.startMs && time < gap.endMs)) continue;
               const row = { ...base, ts: iso(time) };
               const opticalValues = optics?.(time);
@@ -997,7 +1055,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
       const key = `${table}:${columns.join(',')}`;
       if (indices.has(key)) return;
       indices.add(key);
-      db.exec(`CREATE INDEX ${quote(`join_${indices.size}`)} ON ${quote(table)} (${columns.map(quote)})`);
+      if (!snapshot) db.exec(`CREATE INDEX ${quote(`join_${indices.size}`)} ON ${quote(table)} (${columns.map(quote)})`);
     }
     for (const relation of model.relations) {
       for (const pair of leaves(relation.key)) {
@@ -1014,7 +1072,9 @@ export function generate(options, model = loadModel(options.contract, options.ca
       }
     }
 
-    db.exec('COMMIT; ANALYZE');
+    db.exec('COMMIT');
+    if (snapshot) db.exec('PRAGMA analysis_limit=1000');
+    db.exec('ANALYZE');
 
     const checks = validate(db, model, counts, {
       anchor,
@@ -1027,7 +1087,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
       throw new Error(`Validation failed: ${JSON.stringify(checks)}`);
     }
 
-    const examCoverage = options.examProfile
+    const examCoverage = options.examProfile && !buildingBase
       ? checkExamCoverage(db, options.examQuestions ?? defaultQuestions, { anchor, timeZone, volumes: options.volumes })
       : null;
 
@@ -1036,6 +1096,8 @@ export function generate(options, model = loadModel(options.contract, options.ca
     db = undefined;
 
     const manifest = {
+      ...(buildingBase ? { baseSeries, baseExtraTimes: Object.fromEntries([...tables.keys()].map(table => [table, extraTimesForTable(table)])) } : {}),
+      ...(snapshot ? { baseSnapshot: { key: snapshot.key, hit: snapshot.hit, sha256: snapshot.manifest.database.sha256 } } : {}),
       format: 'icloud-synthetic-data/v1',
       revision: model.revision,
       options: {
@@ -1048,7 +1110,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
         timeZone,
         storageGapHours,
         alarmsPerResourcePerDay,
-        ...(options.volumes?.length ? { volumes: options.volumes } : {}),
+        ...(!buildingBase && options.volumes?.length ? { volumes: options.volumes } : {}),
       },
       generation: {
         revision: 19,
@@ -1071,6 +1133,7 @@ export function generate(options, model = loadModel(options.contract, options.ca
         alarmSeverityWeights: { critical: 1, major: 1.8, minor: 3.2, warning: 4 },
         profile: 'daily-business-demo',
         seriesGaps,
+        anomalies: ledger?.getAnomalies() ?? [],
         scenarioMetricGaps: hooks.metricGaps.map(({ owner, ownerId, table, startMs, endMs }) => ({ owner, ownerId, table, start: iso(startMs), endExclusive: iso(endMs) })),
         alarmDays,
         metricBusinessUtcOffsetHours: 8,
@@ -1109,11 +1172,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       output: { type: 'string', default: 'bin/icloud-data' },
       seed: { type: 'string', default: '20260926' },
       resources: { type: 'string', default: '12' },
-      days: { type: 'string', default: '32' },
+      days: { type: 'string' },
       tenants: { type: 'string' },
       'interval-minutes': { type: 'string', default: '60' },
       'storage-gap-hours': { type: 'string', default: '0' },
       'alarms-per-resource-per-day': { type: 'string', default: '2' },
+      'base-snapshot': { type: 'string' },
       contract: { type: 'string' },
       catalog: { type: 'string' },
       'exam-profile': { type: 'boolean', default: false },
@@ -1125,7 +1189,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     },
   });
   if (values.help) {
-    console.log('Usage: node data/ic/generate.mjs --contract FILE --catalog FILE [--output DIR] [--seed N] [--resources N>=6]\n  [--tenants N] [--days N] [--interval-minutes N] [--storage-gap-hours N] [--alarms-per-resource-per-day N]\n  [--anchor-utc YYYY-MM-DDTHH:MM:SSZ] [--time-zone IANA]\n  [--exam-profile --exam-questions DIR --volumes C6,C7] (>=120 resources, >=93 days)\nRequires Node.js 22.13+; reads the static JSON generation contract. Creates icloud.sqlite, manifest.json and model.json.\nExisting output directories are preserved. Default: 12 resources/table, 32 days, hourly samples, alarms every day.');
+    console.log('Usage: node data/ic/generate.mjs --contract FILE --catalog FILE [--output DIR] [--seed N] [--resources N>=6]\n  [--tenants N] [--days N] [--interval-minutes N] [--storage-gap-hours N] [--alarms-per-resource-per-day N]\n  [--anchor-utc YYYY-MM-DDTHH:MM:SSZ] [--time-zone IANA]\n  [--base-snapshot CACHE_DIR] [--exam-profile --exam-questions DIR --volumes C6,C7] (>=120 resources, 31 days)\nRequires Node.js 22.13+; reads the static JSON generation contract. Creates icloud.sqlite, manifest.json and model.json.\nExisting output directories are preserved. Default: 12 resources/table, 32 days, hourly samples, alarms every day.');
   } else {
     const volumesList = values.volumes
       ? values.volumes.split(',').map(s => s.trim()).filter(Boolean)
@@ -1135,10 +1199,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       seed: Number(values.seed),
       resources: Number(values.resources),
       ...(values.tenants === undefined ? {} : { tenants: Number(values.tenants) }),
-      days: Number(values.days),
+      days: Number(values.days ?? (values['exam-profile'] ? 31 : 32)),
       intervalMinutes: Number(values['interval-minutes']),
       storageGapHours: Number(values['storage-gap-hours']),
       alarmsPerResourcePerDay: Number(values['alarms-per-resource-per-day']),
+      baseSnapshot: values['base-snapshot'],
       contract: values.contract,
       catalog: values.catalog,
       examProfile: values['exam-profile'],
