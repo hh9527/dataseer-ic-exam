@@ -114,9 +114,10 @@ test('OLT 不可达比率具有独立的小时采样', () => {
 });
 
 test('校验器识别越界指标与错误归属', () => {
-  const metricTables = ['NetworkDeviceKPI', 'StorageDeviceKPI'];
+  const metricTables = ['NetworkDeviceKPI', 'StorageDeviceKPI', 'PonDeviceKPI'];
   db.exec('UPDATE NetworkDeviceKPI SET cpuUsage=101 WHERE rowid=1');
   db.exec('UPDATE StorageDeviceKPI SET memoryusage=101 WHERE rowid=1');
+  db.exec('UPDATE PonDeviceKPI SET neContrlableRate=101 WHERE rowid=1');
   const roleMutations = [
     ['NetworkApRadioSsidKPI', "parentId=(SELECT id FROM EntNetworkElementView WHERE classification NOT IN ('ne.category.fatap','AP') LIMIT 1)"],
     ['NetworkApRadioKPI', "tenantId='unrelated-tenant'"],

@@ -9,7 +9,8 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, anchorMs } = ctx;
+    const { builder, shared, anchorMs, options } = ctx;
+    const windowDays = options.days;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
 
     // 1. 非公司租户下增量新增 D4 专属站点，承载 OLT 不可达比率人群与卷专属告警/反例
@@ -32,11 +33,14 @@ export default {
         ipAddress: `10.99.0.${i + 1}`,
         unifiedStatus: '0',
       });
-      // 相对锚点随年龄升高，保证近 3 个当地日均值递减（R20261207-003 / ref D4-025），
-      // 不依赖绝对时刻上的正弦相位。
-      builder.overrideMetric(dev, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => (
-        2 + i * 3 + (1 + i) * (1 + (anchorMs - t) / day)
-      ));
+      // 相对锚点随年龄升高，近 3 个当地日均值递减（R20261207-003）；
+      // 升幅按考卷窗口天数归一，全窗采样落在 0..100。
+      builder.overrideMetric(dev, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+        const ageDays = Math.max(0, (anchorMs - t) / day);
+        const base = 5 + i * 5;
+        const rise = 45 + i * 4;
+        return base + rise * (ageDays / windowDays);
+      });
     }
 
     // 2b. 补丁版本 SPH003 人群（D4-031）：2 台 SPH003 + 1 台 SPH002 对照，近 7 天不可达比率有区分度。

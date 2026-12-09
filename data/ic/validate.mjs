@@ -178,6 +178,7 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
     ['StorageHardDriveKPI', 'utility < 0 OR utility > 100 OR avgreadiosize < 0 OR avgwriteiosize < 0'],
     ['StorageDeviceKPI', 'cpuusage < 0 OR cpuusage > 100 OR memoryusage < 0 OR memoryusage > 100'],
     ['NetworkDeviceKPI', 'cpuUsage < 0 OR cpuUsage > 100 OR memUsage < 0 OR memUsage > 100'],
+    ['PonDeviceKPI', 'neContrlableRate < 0 OR neContrlableRate > 100'],
   ]) {
     const invalid = db.prepare(`SELECT count(*) n FROM ${quote(table)} WHERE ${predicate}`).get().n;
     if (invalid) checks.invalidMetricScenarios.push({ table, invalid });
