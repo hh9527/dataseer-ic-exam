@@ -4,11 +4,11 @@ const r = n => `R20261207-${String(n).padStart(3, '0')}`;
 const hour = 3600000;
 
 /**
- * 首周 R 系回归卷：001–014 引用 D 卷；015–028 承接 #12/#14 全量覆盖，卷内自建最小见证。
+ * 首周 R 系回归卷：001–014 引用 D/C；015–028 承接 #12/#14；029–038 选取 #21 必要缺口入卷。
  */
 export default {
   id: 'R20261207',
-  questionCount: 28,
+  questionCount: 38,
   dependsOn: ['shared-baseline', 'C3', 'D1', 'D2', 'D4', 'D5', 'D6'],
 
   build(ctx) {
@@ -139,6 +139,73 @@ export default {
       unifiedStatus: '0',
       ports: 2,
     });
+
+    // 030：状态异常交换机 + 服务器及其告警
+    const abnSw = builder.addDevice(NET, 'abn-sw', {
+      ...place,
+      name: 'R-状态异常交换机-01',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      unifiedStatus: '2',
+    });
+    builder.addAlarm(abnSw, {
+      name: '设备离线',
+      severity: 2,
+      acked: 1,
+      cleared: 0,
+      occurOffsetMs: -4 * hour,
+    });
+    const abnSrv = builder.addDevice(SRV, 'abn-srv', {
+      ...place,
+      name: 'R-状态异常服务器-01',
+      classification: 'ne.category.server.rack',
+      manufacturer: '华为',
+      unifiedStatus: '2',
+    });
+    builder.addAlarm(abnSrv, {
+      name: '服务器不可用',
+      severity: 2,
+      acked: 1,
+      cleared: 0,
+      occurOffsetMs: -3 * hour,
+    });
+
+    // 032：最近 30 天紧急告警 Top5 钉人群（每台至少 1 条紧急）
+    for (let i = 1; i <= 5; i++) {
+      const crit = builder.addDevice(NET, `crit-top-${i}`, {
+        ...place,
+        name: `R-紧急Top设备-0${i}`,
+        classification: 'LSW',
+        typeId: 'Lsw',
+        manufacturer: '华为',
+        unifiedStatus: '0',
+      });
+      for (let k = 0; k < i; k++) {
+        builder.addAlarm(crit, {
+          name: '光模块故障',
+          severity: 1,
+          acked: 1,
+          cleared: k % 2,
+          occurOffsetMs: -(k + 1) * 2 * 24 * hour - i * hour,
+        });
+      }
+    }
+
+    // 033：江州总部机框名称 + 运行状态
+    builder.addComponent('EnterpriseFrame', v32a, 'r-frame-01', {
+      name: 'R-江州总部机框-01',
+      unifiedRunningStatus: 1,
+    });
+
+    // 035：未清除网络严重告警（SEVERITY=2）钉一条，避免背景波动
+    builder.addAlarm(v32a, {
+      name: 'CPU 利用率过高',
+      severity: 2,
+      acked: 1,
+      cleared: 0,
+      occurOffsetMs: -90 * 60000,
+    });
   },
 
   registerWitnesses(w, sql) {
@@ -245,8 +312,8 @@ export default {
     w.add(r(15), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32}`, 1, '#12-4');
     w.extra(r(15), `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32} AND d.name LIKE 'R-V32-SW-%'`, 2);
 
-    // 016 — 澄川 + V3.2 + linkStatus=0 物理链路数量（#12-5；钉 R-V32 人群，避共享随机版本虚空命中）
-    w.add(r(16), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${v32} AND l.linkStatus=0`, 1, '#12-5');
+    // 016 — 澄川 + V3.2 + linkStatus=0（#12-5；钉 R-V32 人群，避免背景 V3.2 正常链路使 CE 虚空通过）
+    w.add(r(16), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${v32} AND d.name LIKE 'R-V32-SW-%' AND l.linkStatus=0`, 1, '#12-5');
 
     // 017 — 10.136.% 机架服务器 CPU（#12-10）
     w.add(r(17), `SELECT c.id FROM PhysicalServerProcessor c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${rack136}`, 1, '#12-10');
@@ -312,6 +379,54 @@ export default {
       `SELECT d.name, d.ipAddress, d.classification FROM ${COL} d WHERE ${hq}`,
     ].join(' UNION ALL ');
     w.add(r(28), `SELECT 1 FROM (SELECT COUNT(*) AS n FROM (${hqInventory})) WHERE n BETWEEN 10 AND 500`);
+
+    // 029 — 在线网络设备接口接收速率趋势（#21-1；当前在线，不钉站点）
+    const rxOnline = `SELECT k.resId, substr(k.ts, 1, 13) AS hour, k.ifHCInOctetsSpeed AS rate
+      FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id
+      WHERE d.unifiedStatus='0' AND ${window(completeHour - day, completeHour)} AND k.ifHCInOctetsSpeed IS NOT NULL`;
+    w.add(r(29), `WITH samples AS (${rxOnline}),
+      ranked AS (SELECT resId, AVG(rate) AS mean FROM samples GROUP BY resId ORDER BY mean DESC, resId LIMIT 4)
+      SELECT s.resId, s.hour, AVG(s.rate) FROM samples s JOIN ranked r USING (resId) GROUP BY s.resId, s.hour
+      HAVING COUNT(s.rate)>0`, 24, '#21-1');
+    w.extra(r(29), `SELECT resId FROM (${rxOnline}) GROUP BY resId`, 5);
+
+    // 030 — 状态异常交换机∪服务器的告警列表（#21-2）
+    const abnSw = `${sw} AND d.unifiedStatus='2'`;
+    const abnSrv = "d.unifiedStatus='2'";
+    w.add(r(30), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${abnSw}`, 1, '#21-2');
+    w.extra(r(30), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${SRV} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${abnSrv}`, 1);
+
+    // 031 — 网络设备正常电源数量（#21-3）
+    w.add(r(31), `SELECT c.id FROM EnterpriseSlot c WHERE c.functionType='PWR' AND c.unifiedHealthStatus=1`, 1, '#21-3');
+
+    // 032 — 最近 30 天紧急告警 Top5（#21-6）
+    const crit30 = six.map(t =>
+      `SELECT d.id AS id, COUNT(DISTINCT a.CSN) AS cnt ${alarmFrom(t)}
+        WHERE a.SEVERITY=1 AND a.OCCURUTC >= ${end - 30 * day} AND a.OCCURUTC < ${end}
+        GROUP BY d.id`
+    ).join(' UNION ALL ');
+    w.add(r(32), `SELECT id FROM (${crit30}) ORDER BY cnt DESC, id ASC LIMIT 5`, 5, '#21-6');
+    w.extra(r(32), `SELECT id FROM (${crit30}) WHERE id IN (SELECT id FROM ${NET} WHERE name LIKE 'R-紧急Top设备-%')`, 5);
+
+    // 033 — 江州总部机框名称与运行状态（#21-11）
+    w.add(r(33), `SELECT f.name, f.unifiedRunningStatus FROM EnterpriseFrame f JOIN ${NET} d ON f.refParentNE=d.id WHERE ${hq} AND f.name IS NOT NULL`, 1, '#21-11');
+    w.extra(r(33), `SELECT f.name FROM EnterpriseFrame f WHERE f.name='R-江州总部机框-01' AND f.unifiedRunningStatus=1`);
+
+    // 034 — 澄川客户网络设备告警列表（#21-14）
+    w.add(r(34), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${company}`, 1, '#21-14');
+
+    // 035 — 当前未清除网络设备严重告警数量（#21-16）
+    w.add(r(35), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=2 AND a.CLEARED=0`, 1, '#21-16');
+
+    // 036 — 闪存存储设备列表（#21-21）
+    w.add(r(36), `SELECT d.id FROM ${STO} d WHERE d.subClassName='EnterpriseStorage'`, 1, '#21-21');
+
+    // 037 — 最近 7 天产生的严重告警列表（#21-23；含已清除）
+    w.add(r(37), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.SEVERITY=2 AND a.OCCURUTC >= ${end - 7 * day} AND a.OCCURUTC < ${end}`, 3, '#21-23');
+    w.extra(r(37), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.SEVERITY=2 AND a.CLEARED=1 AND a.OCCURUTC >= ${end - 7 * day} AND a.OCCURUTC < ${end}`, 1);
+
+    // 038 — #21-25 口语「10网段设备」；本卷声明网络设备（近 D2-021，不绑同文）
+    w.add(r(38), `SELECT a.SEVERITY, COUNT(*) AS cnt FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.ipAddress LIKE '10.%' AND a.CLEARED=0 GROUP BY a.SEVERITY`, 3, '#21-25 口语设备；声明网络域');
   },
 
   counterexamples: [
