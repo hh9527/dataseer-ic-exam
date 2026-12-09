@@ -48,4 +48,4 @@ C2–C5 按域组织（告警/关系/指标/列表），C1、C6–C8 按能力�
 | 园区前缀 | 江州智造园区 | 包含东区等同前缀站点，路由器 CPU 按站点分组 |
 | 园区 | 江州高新园区 | 10 网段设备在线率趋势，同站点保留其他网段作为反例 |
 
-这些名称由 lab-ontology 的 `named-business-sites/v1` 数据场景提供。部署时须使用对应版本重新生成的数据，具体站点 ID 和归属记录在数据 manifest 的 `generation.namedSites`。完整考卷采用 `ic-exam/v2` 场景，逐题数据覆盖检查记录于 `manifest.examCoverage`。固定日期题须使用覆盖对应窗口的数据，服务器同比题需包含去年同月样本。
+这些名称由 lab-ontology 的 `named-business-sites/v1` 数据场景提供。部署时须使用对应版本重新生成的数据，具体站点 ID 和归属记录在数据 manifest 的 `generation.namedSites`。完整考卷采用 `ic-exam/v2` 场景，逐题数据覆盖检查记录于 `manifest.examCoverage`。固定日期题须使用覆盖对应窗口的数据。

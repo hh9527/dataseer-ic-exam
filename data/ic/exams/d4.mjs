@@ -9,7 +9,8 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, anchorMs } = ctx;
+    const { builder, shared, anchorMs, options } = ctx;
+    const windowDays = options.days;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
 
     // 1. 非公司租户下增量新增 D4 专属站点，承载 OLT 不可达比率人群与卷专属告警/反例
@@ -32,9 +33,14 @@ export default {
         ipAddress: `10.99.0.${i + 1}`,
         unifiedStatus: '0',
       });
-      builder.overrideMetric(dev, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => (
-        2 + i * 3 + (1 + i) * (1 + Math.sin(t / day))
-      ));
+      // 相对锚点随年龄升高，近 3 个当地日均值递减（R20261207-003）；
+      // 升幅按考卷窗口天数归一，全窗采样落在 0..100。
+      builder.overrideMetric(dev, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+        const ageDays = Math.max(0, (anchorMs - t) / day);
+        const base = 5 + i * 5;
+        const rise = 45 + i * 4;
+        return base + rise * (ageDays / windowDays);
+      });
     }
 
     // 2b. 补丁版本 SPH003 人群（D4-031）：2 台 SPH003 + 1 台 SPH002 对照，近 7 天不可达比率有区分度。
@@ -299,8 +305,8 @@ export default {
   counterexamples: [
     // 仅改 D4 专属告警交换机，避免击穿 R022 等同名告警见证
     { questionId: d4(9), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET ALARMNAME='设备重启' WHERE ALARMNAME='配置变更未保存' AND MENAME LIKE 'D4-%'", sharedFixture: false },
-    { questionId: d4(12), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: false },
-    // 10.99 人群被 R003（ref D4-025）转发，DELETE 须 sharedFixture
+    // 10.99 人群被 R003（ref D4-025）转发；清零与删除都会击穿 R 卷，须 sharedFixture
+    { questionId: d4(12), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: true },
     { questionId: d4(13), checkIndex: 0, sql: `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: true },
     { questionId: d4(14), checkIndex: 0, sql: `UPDATE ${PON} SET productName='MA5600' WHERE name LIKE 'D4-不可达率OLT-%' AND productName='MA5800'`, sharedFixture: false },
     { questionId: d4(18), checkIndex: 0, sql: `UPDATE ${SRV} SET createTime=createTime-3*${day} WHERE name LIKE 'D4-添加服务器-%'`, sharedFixture: false },

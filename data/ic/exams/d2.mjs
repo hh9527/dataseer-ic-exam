@@ -54,10 +54,10 @@ export default {
     // 5. 流出利用率定值设备（阈值选择性保障，端口 id 模式确定，按前缀覆写）
     const ifOut = builder.addDevice(NET, 'if-out-01', { ...place, name: 'D2-流出设备-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0', ports: 2 });
     const ifOutPrefix = `EnterpriseNetworkLTP-${ifOut.id}-`;
-    builder.addCustomMetric((table, column, ownerId, _time, value) => {
-      if (table === 'NetworkDeviceInterfaceKPI' && column === 'ifOutBandRate' && ownerId.startsWith(ifOutPrefix)) return 99;
-      return value;
-    });
+    for (const port of [1, 2]) {
+      builder.overrideMetric({ id: `${ifOutPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
+        'ifOutBandRate', () => 99);
+    }
 
     // 6. D2 专属同 MAC 终端对（分接两台 D2 交换机）：多命中陷阱完全由本卷自足，不与 C7-016 的 9E-CB-73-34-64-25 冲突
     const sameMacSw = builder.addDevice(NET, 'same-mac-sw-01', { ...place, name: 'D2-接入交换机-02', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0' });

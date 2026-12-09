@@ -66,5 +66,5 @@ export function createAvailability(seed) {
     if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)throw Error('Invalid scheduled downtime');
     const list=scheduled.get(resource.id) ?? [];list.push(Object.freeze({start,end}));scheduled.set(resource.id,list);
   }
-  return { events, rate, schedule };
+  return { events, rate, schedule, scheduledEvents: id => [...(scheduled.get(id) ?? [])] };
 }

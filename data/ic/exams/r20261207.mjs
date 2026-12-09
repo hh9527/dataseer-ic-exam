@@ -86,8 +86,8 @@ export default {
       occurOffsetMs: -2 * hour,
     });
 
-    // 019：江州总部跨域风扇（网络 FAN 插槽 + 服务器风扇；存储风扇沿用 shared）
-    builder.addComponent('EnterpriseSlot', shared.core, 'r-fan-01', {
+    // 019：江州总部跨域风扇（网络 FAN 挂 Acc-SW-01，避免与 D5-029 的 Core-SW-01 FAN 反例叠车）
+    builder.addComponent('EnterpriseSlot', shared.access, 'r-fan-01', {
       name: 'R-风扇插槽-01',
       slotNativeId: 'R-FAN-SLOT-01',
       functionType: 'FAN',

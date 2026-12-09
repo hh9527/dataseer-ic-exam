@@ -83,13 +83,10 @@ export default {
     //    p2–p4 零速率接口（D6-011 升序置顶）；端口 id 模式 EnterpriseNetworkLTP-<设备id>-pN
     const ifDev = builder.addDevice(NET, 'iface-01', { ...swBase, name: 'D6-接口-01', ports: 6 });
     const ifPrefix = `EnterpriseNetworkLTP-${ifDev.id}-`;
-    builder.addCustomMetric((table, column, ownerId, _time, value) => {
-      if (table !== 'NetworkDeviceInterfaceKPI' || column !== 'ifHCInOctetsSpeed') return value;
-      if (!ownerId.startsWith(ifPrefix)) return value;
-      if (ownerId.endsWith('p1')) return 500000000;
-      if (ownerId.endsWith('p2') || ownerId.endsWith('p3') || ownerId.endsWith('p4')) return 0;
-      return value;
-    });
+    for (const port of [1, 2, 3, 4]) {
+      builder.overrideMetric({ id: `${ifPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
+        'ifHCInOctetsSpeed', () => port === 1 ? 500000000 : 0);
+    }
 
     // 10. BottomN 人群：零 CPU 交换机（D6-009 升序置顶）。
     const zeroCpu = builder.addDevice(NET, 'zero-cpu-01', { ...swBase, name: 'D6-零CPU-01' });
