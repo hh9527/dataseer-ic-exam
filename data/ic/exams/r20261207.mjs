@@ -4,11 +4,12 @@ const r = n => `R20261207-${String(n).padStart(3, '0')}`;
 const hour = 3600000;
 
 /**
- * 首周 R 系回归卷：001–014 引用 D/C；015–028 承接 #12/#14；029–038 选取 #21 必要缺口入卷。
+ * 首周 R 系回归卷：001–014 引用 D/C；015–028 承接 #12/#14；029–038 选取 #21；
+ * 039–049 选取 #24 超时类必要缺口入卷。
  */
 export default {
   id: 'R20261207',
-  questionCount: 38,
+  questionCount: 49,
   dependsOn: ['shared-baseline', 'C3', 'D1', 'D2', 'D4', 'D5', 'D6'],
 
   build(ctx) {
@@ -205,6 +206,62 @@ export default {
       acked: 1,
       cleared: 0,
       occurOffsetMs: -90 * 60000,
+    });
+
+    // 040：近 3 天多次 neContrlableRate>=99 的 OLT（近 7 天仍保持高值）
+    const rate99 = builder.addDevice(PON, 'rate99-olt', {
+      ...place,
+      name: 'R-不可达99-OLT',
+      classification: 'ne.category.olt',
+      productName: 'MA5800',
+      version: 'V3.2',
+      neOsVersion: 'V3.2',
+    });
+    builder.overrideMetric(rate99, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+      if (t >= anchorMs - 3 * 24 * hour) return 99.5;
+      if (t >= anchorMs - 7 * 24 * hour) return 88;
+      return 12;
+    });
+
+    // 041：澄川客户下三告警名同时命中的服务器
+    const triple = builder.addDevice(SRV, 'triple-alarm', {
+      ...place,
+      name: 'R-三告警服务器-01',
+      classification: 'ne.category.server.rack',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+    });
+    for (const [name, hours] of [
+      ['虚拟化服务异常', 5],
+      ['系统盘空间不足', 6],
+      ['设备温度过高', 7],
+    ]) {
+      builder.addAlarm(triple, {
+        name,
+        severity: 2,
+        acked: 1,
+        cleared: 0,
+        occurOffsetMs: -hours * hour,
+      });
+    }
+
+    // 043：当前离线设备（网络域钉一台，保证离线快照非空）
+    builder.addDevice(NET, 'offline-sw', {
+      ...place,
+      name: 'R-离线交换机-01',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      unifiedStatus: '1',
+    });
+
+    // 045：确保 Acc-SW-01（Core-SW-01 邻居）上有可计数告警
+    builder.addAlarm(shared.access, {
+      name: '管理通道不可达',
+      severity: 2,
+      acked: 1,
+      cleared: 0,
+      occurOffsetMs: -2 * hour,
     });
   },
 
@@ -427,6 +484,63 @@ export default {
 
     // 038 — #21-25 口语「10网段设备」；本卷声明网络设备（近 D2-021，不绑同文）
     w.add(r(38), `SELECT a.SEVERITY, COUNT(*) AS cnt FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.ipAddress LIKE '10.%' AND a.CLEARED=0 GROUP BY a.SEVERITY`, 3, '#21-25 口语设备；声明网络域');
+
+    // 039 — ref: D6-013 清除类别 HAVING COUNT(*)>2
+    w.add(r(39), `SELECT a.CLEARCATEGORY FROM T_CURRENT_ALARM a GROUP BY a.CLEARCATEGORY HAVING COUNT(*)>2`, 2, 'ref: D6-013');
+
+    // 040 — 近 3 天 rate>=99 次数>1 的 OLT → 近 7 天 MAX(rate)
+    const rateHits = `SELECT d.id ${unreachable} WHERE k.neContrlableRate >= 99 AND ${window(end - 3 * day, end)} GROUP BY d.id HAVING COUNT(*)>1`;
+    w.add(r(40), `SELECT d.id, MAX(k.neContrlableRate) AS mx ${unreachable} WHERE d.id IN (${rateHits}) AND ${window(end - 7 * day, end)} GROUP BY d.id`, 1, '#24-9');
+    w.extra(r(40), `SELECT d.id FROM ${PON} d WHERE d.name='R-不可达99-OLT' AND d.id IN (${rateHits})`);
+
+    // 041 — 澄川客户三告警名交集设备台数
+    const alarmNames = "('虚拟化服务异常','系统盘空间不足','设备温度过高')";
+    const tripleIds = `SELECT a.MEDN AS id FROM T_CURRENT_ALARM a
+      WHERE a.ALARMNAME IN ${alarmNames} AND a.TENANTID IN (SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江州市澄川精密制造有限公司')
+      GROUP BY a.MEDN HAVING COUNT(DISTINCT a.ALARMNAME)=3`;
+    w.add(r(41), `SELECT id FROM (${tripleIds})`, 1, '#24-10');
+    w.extra(r(41), `SELECT d.id FROM ${SRV} d WHERE d.name='R-三告警服务器-01' AND d.id IN (${tripleIds})`);
+
+    // 042 — 近 30 天不可达比率最大的 OLT → version
+    w.add(r(42), `SELECT d.version FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE ${olt} AND k.neContrlableRate IS NOT NULL AND ${window(end - 30 * day, end)}
+      ORDER BY k.neContrlableRate DESC, d.id ASC LIMIT 1`, 1, '#24-13');
+
+    // 043 — 当前离线设备台数（本卷声明六域；离线档 1/3）
+    const offlineUnion = six.map(t =>
+      `SELECT d.id FROM ${t} d WHERE d.unifiedStatus IN ('1','3')`
+    ).join(' UNION ALL ');
+    w.add(r(43), `SELECT id FROM (${offlineUnion})`, 1, '#24-21 声明六域');
+    w.extra(r(43), `SELECT d.id FROM ${NET} d WHERE d.name='R-离线交换机-01' AND d.unifiedStatus='1'`);
+
+    // 044 — 厂商华为 × 当前未清除告警条数（协作域无 manufacturer，声明 NET/SRV/STO/PON/FC）
+    const huaweiAlarms = [NET, SRV, STO, PON, FC].map(t =>
+      `SELECT a.CSN ${alarmFrom(t)} WHERE d.manufacturer='华为' AND a.CLEARED=0`
+    ).join(' UNION ALL ');
+    w.add(r(44), `SELECT CSN FROM (${huaweiAlarms})`, 1, '#24-22 五域；协作无 manufacturer');
+
+    // 045 — 与 Core-SW-01 相连的交换机上的告警
+    const corePeers = `SELECT CASE WHEN l.aNeResId=c.id THEN l.zNeResId ELSE l.aNeResId END AS peer
+      FROM EnterprisePhysicalLink l JOIN ${NET} c ON c.name='Core-SW-01' AND (l.aNeResId=c.id OR l.zNeResId=c.id)`;
+    w.add(r(45), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+      WHERE d.typeId='Lsw' AND d.id IN (${corePeers})`, 1, '#24-23');
+    w.extra(r(45), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+      WHERE d.name='Acc-SW-01' AND d.id IN (${corePeers})`, 1);
+
+    // 046 — ref: D1-027 硬盘健康正常存储 × 昨天告警
+    w.add(r(46), `SELECT a.CSN ${alarmFrom(STO)} JOIN SYS_StorageDisk c ON c.parentResId=d.id WHERE c.unifiedHealthStatus=1 AND d.name='D1-存储-01' AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart}`, 1, 'ref: D1-027');
+
+    // 047 — 昨天 06:30–14:30 平均 CPU Top1 网络设备
+    w.add(r(47), `SELECT d.id, AVG(k.cpuUsage) AS avgcpu FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id
+      WHERE k.cpuUsage IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)}
+      GROUP BY d.id ORDER BY avgcpu DESC, d.id ASC LIMIT 1`, 1, '#24-26');
+
+    // 048 — 服务器数量 + 存储数量
+    w.add(r(48), `SELECT (SELECT COUNT(*) FROM ${SRV}) + (SELECT COUNT(*) FROM ${STO}) AS n`, 1, '#24-27 存储不含 FC');
+
+    // 049 — 最近 30 天 Core-SW-01 CPU 利用率趋势
+    w.add(r(49), `SELECT k.ts, k.cpuUsage FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id
+      WHERE d.name='Core-SW-01' AND k.cpuUsage IS NOT NULL AND ${window(end - 30 * day, end)}`, 24, '#24-28');
   },
 
   counterexamples: [
