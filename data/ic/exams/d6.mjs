@@ -6,7 +6,7 @@ const d6 = n => `D6-${String(n).padStart(3, '0')}`;
 // 稳定/抖动等分层跨种子与锚点确定。
 export default {
   id: 'D6',
-  questionCount: 15,
+  questionCount: 16,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -189,6 +189,9 @@ export default {
     w.extra(d6(15), `SELECT a.nm FROM (${powerAvg}) a WHERE a.av IS NOT NULL ORDER BY a.av DESC, a.id ASC LIMIT 3`);
     w.extra(d6(15), `SELECT a.id FROM (${powerAvg}) a WHERE a.nm='D6-功率低-01'`, 1, '对照：第四档在场但不得进入 Top3');
     w.extra(d6(15), `SELECT a.id FROM (${powerAvg}) a WHERE a.nm='D6-功率高-01' AND a.av > 920 AND a.av < 980`, 1, '错列对照：systemPower 均值带 (920,980)，averagePower/peakPower 不落此带');
+
+    // H #27-25 昨天窗口各网络设备在线率降序（016）。共享基座网络设备已有 onlineRate，不另钉 build
+    w.add(d6(16), `SELECT d.id, AVG(k.onlineRate) AS rate FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE k.onlineRate IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)} GROUP BY d.id ORDER BY rate DESC, d.id ASC`, 5, '各网络设备昨天窗口在线率降序：DeviceOnlineKPI.onlineRate 设备级窗口均值，方向降序');
   },
 
   counterexamples: [

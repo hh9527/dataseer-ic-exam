@@ -5,7 +5,7 @@ const d5 = n => `D5-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D5',
-  questionCount: 31,
+  questionCount: 34,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -142,6 +142,20 @@ export default {
     // 14. Core-SW-01 FAN 插槽（029）：网络设备风扇是插槽功能类型 FAN，增量绑定不改动共享基线既有插槽
     builder.addComponent('EnterpriseSlot', shared.core, 'fan-slot-01', { name: 'D5-风扇插槽-01', slotNativeId: 'D5-FAN-SLOT-01', functionType: 'FAN', unifiedHealthStatus: 1 });
     builder.addComponent('EnterpriseSlot', shared.core, 'fan-slot-02', { name: 'D5-风扇插槽-02', slotNativeId: 'D5-FAN-SLOT-02', functionType: 'FAN', unifiedHealthStatus: 1 });
+
+    // 15. #27-11 表示收敛：非公司租户下有告警的网络交换机（与公司租户 Core-SW-01 告警并集，钉两客户命中）
+    const alarmLswOther = builder.addDevice(NET, 'alarm-lsw-other', {
+      ...swBase,
+      name: 'D5-有告警交换机-云栖-01',
+      classification: 'ne.category.switch',
+    });
+    builder.addAlarm(alarmLswOther, {
+      name: '设备温度过高',
+      occurOffsetMs: -2 * hour,
+      severity: 3,
+      acked: 1,
+      cleared: 0,
+    });
   },
 
   registerWitnesses(w, sql) {
@@ -253,6 +267,29 @@ export default {
     // 极值锚钉到卷专属 OLT，避免共享基线华为档背景波形偶然 >=88 使反例失效
     w.extra(d5(31), `SELECT d.id ${alarmUnreachable} AND d.name='D5-OLT-告警-01' GROUP BY d.id HAVING MAX(k.neContrlableRate)>=88`, 1);
     w.extra(d5(31), `SELECT d.id FROM ${PON} d WHERE d.name='D5-OLT-告警-01' AND d.classification='ne.category.olt'`, 1);
+
+    // H #27-14 异常物理链路按站点计数（032）。共享基座已有 linkStatus=2，不另钉 build
+    const linkEnds = `(SELECT id, projectId FROM ${NET} UNION ALL SELECT id, projectId FROM ${SRV} UNION ALL SELECT id, projectId FROM ${STO} UNION ALL SELECT id, projectId FROM ${PON} UNION ALL SELECT id, projectId FROM ${FC})`;
+    w.add(d5(32), `SELECT s.NAME, COUNT(DISTINCT l.id) AS n FROM EnterprisePhysicalLink l JOIN ${linkEnds} d ON (l.aNeResId=d.id OR l.zNeResId=d.id) JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE l.linkStatus IN (2,3,4) GROUP BY s.SITE_ID, s.NAME`, 1, '按站点分组计数异常物理链路：linkStatus IN (2,3,4)，同一站点内按链路身份去重');
+
+    // I #27 表示过重回填（033–034）：只问台数时收敛输出形态；跨域台数勿五段手写拷贝
+    const twoTenantAlarmLsw = `SELECT d.id FROM ${NET} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID
+      WHERE t.TENANT_NAME IN ('江州市澄川精密制造有限公司','江南云栖数字科技有限公司')
+        AND ${sw}
+        AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`;
+    w.add(d5(33), twoTenantAlarmLsw, 2, '两客户有告警网络交换机：只报台数单值；不得拆主计数+明细+辅助总数多份同构远端查询');
+    w.extra(d5(33), `SELECT d.id FROM ${NET} d WHERE d.name='D5-有告警交换机-云栖-01' AND ${sw}
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`, 1);
+    w.extra(d5(33), `SELECT d.id FROM ${NET} d WHERE d.name='Core-SW-01' AND ${sw}
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`, 1);
+    const hqDeviceUnion = [
+      `SELECT d.id FROM ${NET} d WHERE ${hq}`,
+      `SELECT d.id FROM ${SRV} d WHERE ${hq}`,
+      `SELECT d.id FROM ${STO} d WHERE ${hq}`,
+      `SELECT d.id FROM ${FC} d WHERE ${hq}`,
+      `SELECT d.id FROM ${PON} d WHERE ${hq}`,
+    ].join(' UNION ALL ');
+    w.add(d5(34), `SELECT u.id FROM (${hqDeviceUnion}) u`, 5, '江州总部跨域设备台数单值：五域站点归属合并；协作无站点关系不纳入；勿按域手写五段答卷模板');
   },
 
   counterexamples: [
@@ -261,10 +298,12 @@ export default {
     { questionId: d5(11), checkIndex: 0, sql: `UPDATE ServerDeviceKPI SET averagePower=60 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D5-功率高-01')`, sharedFixture: false },
     { questionId: d5(12), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId='D5-BOARD-H2A'", sharedFixture: false },
     { questionId: d5(14), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId IN ('D5-BOARD-H1A','D5-BOARD-H1B')", sharedFixture: false },
-    { questionId: d5(16), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET MEDN=(SELECT id FROM ${NET} WHERE name='D5-零告警交换机-01'), MENAME='D5-零告警交换机-01' WHERE EXISTS (SELECT 1 FROM ${NET} d WHERE d.name='D5-有告警交换机-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: false },
+    // R050 转发 D5-016；同卷联跑时须 sharedFixture，避免 CE 击穿 R050
+    { questionId: d5(16), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET MEDN=(SELECT id FROM ${NET} WHERE name='D5-零告警交换机-01'), MENAME='D5-零告警交换机-01' WHERE EXISTS (SELECT 1 FROM ${NET} d WHERE d.name='D5-有告警交换机-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: true },
     { questionId: d5(18), checkIndex: 0, sql: `UPDATE PhysicalServerDisk SET parentResId=(SELECT oriResId FROM ${SRV} WHERE name='D5-无盘服务器-01') WHERE name='D5-固态盘-01'`, sharedFixture: false },
     { questionId: d5(21), checkIndex: 0, sql: `UPDATE ${NET} SET tenantId='V_TENANT-D5-EMPTY' WHERE name='D5-零告警交换机-01'`, sharedFixture: false },
     { questionId: d5(24), checkIndex: 2, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-不可达率低-01')`, sharedFixture: false },
     { questionId: d5(29), checkIndex: 0, sql: "UPDATE EnterpriseSlot SET functionType='PWR' WHERE name LIKE 'D5-风扇插槽-%'", sharedFixture: false },
+    { questionId: d5(33), checkIndex: 1, sql: `UPDATE T_CURRENT_ALARM SET CLEARED=1 WHERE MENAME='D5-有告警交换机-云栖-01' AND CLEARED=0`, sharedFixture: false },
   ],
 };

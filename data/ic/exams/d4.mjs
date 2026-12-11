@@ -5,7 +5,7 @@ const d4 = n => `D4-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D4',
-  questionCount: 32,
+  questionCount: 33,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -300,6 +300,9 @@ export default {
     w.extra(d4(32), critCount, 1);
     w.extra(d4(32), `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${PON} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.name='D4-单紧急OLT-01' AND a.SEVERITY=1 AND a.CLEARED=0 GROUP BY d.id HAVING COUNT(*)=1`, 1);
     w.extra(d4(32), `SELECT u.ts FROM (${unreachableSamples(multiCritDev, recent(3))}) u WHERE u.rate>0`, 1);
+
+    // K #27-7 Core-SW-01 GigabitEthernet0/0/1 近 7 天 ifOutBandRate（033）。端口由生成器 1 起编，共享基座已有采样
+    w.add(d4(33), `SELECT k.ts, k.ifOutBandRate FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${NET} d ON p.refParentNE=d.id WHERE d.name='Core-SW-01' AND p.name='GigabitEthernet0/0/1' AND k.ifOutBandRate IS NOT NULL AND ${window(end - 7 * dayMs, end)}`, 24, '具名交换机指定接口近 7 天流出带宽利用率时间序列：ifOutBandRate，滚动 7 天');
   },
 
   counterexamples: [
