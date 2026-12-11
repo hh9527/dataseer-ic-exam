@@ -561,6 +561,7 @@ export default {
 
     // 054 — ref: D6-016 昨天窗口各网络设备在线率降序
     w.add(r(54), `SELECT d.id, AVG(k.onlineRate) AS rate FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE k.onlineRate IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)} GROUP BY d.id ORDER BY rate DESC, d.id ASC`, 5, 'ref: D6-016');
+    w.extra(r(54), `SELECT d.id FROM ${NET} d WHERE NOT EXISTS (SELECT 1 FROM DeviceOnlineKPI k WHERE k.resId=d.id AND k.onlineRate IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)})`, 1);
 
     // 055 — ref: D5-033 两客户有告警网络交换机只报台数
     const twoTenantAlarmLsw = `SELECT d.id FROM ${NET} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID

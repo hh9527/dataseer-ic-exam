@@ -91,6 +91,8 @@ export default {
     // 10. BottomN 人群：零 CPU 交换机（D6-009 升序置顶）。
     const zeroCpu = builder.addDevice(NET, 'zero-cpu-01', { ...swBase, name: 'D6-零CPU-01' });
     builder.overrideMetric(zeroCpu, 'NetworkDeviceKPI', 'cpuUsage', () => 0);
+    // D6-016 和 R054 需要一台在昨天窗口内没有在线率采样的设备。
+    builder.addMetricGap(zeroCpu, 'DeviceOnlineKPI', anchorMs - 2 * day, anchorMs);
 
     // 9. 告警清除类别人群：D6 站点 3 条告警构成 >2 分组；恰好 2 / <2 的阈值边界由卷专属反例
     //    （删 1 条降到恰好 2）演示。CLEARCATEGORY 由背景模板继承（引擎不支持逐条指定），
@@ -192,6 +194,7 @@ export default {
 
     // H #27-25 昨天窗口各网络设备在线率降序（016）。共享基座网络设备已有 onlineRate，不另钉 build
     w.add(d6(16), `SELECT d.id, AVG(k.onlineRate) AS rate FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE k.onlineRate IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)} GROUP BY d.id ORDER BY rate DESC, d.id ASC`, 5, '各网络设备昨天窗口在线率降序：DeviceOnlineKPI.onlineRate 设备级窗口均值，方向降序');
+    w.extra(d6(16), `SELECT d.id FROM ${NET} d WHERE NOT EXISTS (SELECT 1 FROM DeviceOnlineKPI k WHERE k.resId=d.id AND k.onlineRate IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)})`, 1);
   },
 
   counterexamples: [
