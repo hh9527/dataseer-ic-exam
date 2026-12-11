@@ -6,10 +6,12 @@ const hour = 3600000;
 /**
  * 首周 R 系回归卷：001–014 引用 D/C；015–028 承接 #12/#14；029–038 选取 #21；
  * 039–049 选取 #24 超时类必要缺口入卷。
+ * 050–054 选取 #27 必要缺口入卷。051/052/054 回填后改引 D5-032、D4-033、D6-016。
+ * 055–056 选取 #27 表示过重缺口入卷，引 D5-033、D5-034。
  */
 export default {
   id: 'R20261207',
-  questionCount: 49,
+  questionCount: 56,
   dependsOn: ['shared-baseline', 'C3', 'D1', 'D2', 'D4', 'D5', 'D6'],
 
   build(ctx) {
@@ -541,6 +543,43 @@ export default {
     // 049 — 最近 30 天 Core-SW-01 CPU 利用率趋势
     w.add(r(49), `SELECT k.ts, k.cpuUsage FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id
       WHERE d.name='Core-SW-01' AND k.cpuUsage IS NOT NULL AND ${window(end - 30 * day, end)}`, 24, '#24-28');
+
+    // 050 — ref: D5-016 交换机当前告警零填充
+    w.add(r(50), `SELECT d.id FROM ${NET} d WHERE d.name='D5-零告警交换机-01' AND ${sw} AND NOT EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`, 1, 'ref: D5-016');
+    w.extra(r(50), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.name='D5-有告警交换机-01' AND a.CLEARED=0 GROUP BY d.id`);
+    w.extra(r(50), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${sw} AND a.CLEARED=0 GROUP BY d.id`);
+
+    // 051 — ref: D5-032 异常物理链路按站点计数
+    const linkEnds = `(SELECT id, projectId FROM ${NET} UNION ALL SELECT id, projectId FROM ${SRV} UNION ALL SELECT id, projectId FROM ${STO} UNION ALL SELECT id, projectId FROM ${PON} UNION ALL SELECT id, projectId FROM ${FC})`;
+    w.add(r(51), `SELECT s.NAME, COUNT(DISTINCT l.id) AS n FROM EnterprisePhysicalLink l JOIN ${linkEnds} d ON (l.aNeResId=d.id OR l.zNeResId=d.id) JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE l.linkStatus IN (2,3,4) GROUP BY s.SITE_ID, s.NAME`, 1, 'ref: D5-032');
+
+    // 052 — ref: D4-033 Core-SW-01 GigabitEthernet0/0/1 近 7 天 ifOutBandRate
+    w.add(r(52), `SELECT k.ts, k.ifOutBandRate FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${NET} d ON p.refParentNE=d.id WHERE d.name='Core-SW-01' AND p.name='GigabitEthernet0/0/1' AND k.ifOutBandRate IS NOT NULL AND ${window(end - 7 * day, end)}`, 24, 'ref: D4-033');
+
+    // 053 — 昨天 06:30–14:30 接收速率 Top10 端口
+    w.add(r(53), `SELECT k.resId, AVG(k.ifHCInOctetsSpeed) AS rx FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE k.ifHCInOctetsSpeed IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)} GROUP BY k.resId ORDER BY rx DESC, k.resId ASC LIMIT 10`, 10, 'ref: D6-008');
+
+    // 054 — ref: D6-016 昨天窗口各网络设备在线率降序
+    w.add(r(54), `SELECT d.id, AVG(k.onlineRate) AS rate FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE k.onlineRate IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)} GROUP BY d.id ORDER BY rate DESC, d.id ASC`, 5, 'ref: D6-016');
+
+    // 055 — ref: D5-033 两客户有告警网络交换机只报台数
+    const twoTenantAlarmLsw = `SELECT d.id FROM ${NET} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID
+      WHERE t.TENANT_NAME IN ('江州市澄川精密制造有限公司','江南云栖数字科技有限公司')
+        AND ${sw}
+        AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`;
+    w.add(r(55), twoTenantAlarmLsw, 2, 'ref: D5-033');
+    w.extra(r(55), `SELECT d.id FROM ${NET} d WHERE d.name='D5-有告警交换机-云栖-01' AND ${sw}
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`, 1);
+
+    // 056 — ref: D5-034 江州总部跨域设备台数
+    const hqDeviceUnion = [
+      `SELECT d.id FROM ${NET} d WHERE ${hq}`,
+      `SELECT d.id FROM ${SRV} d WHERE ${hq}`,
+      `SELECT d.id FROM ${STO} d WHERE ${hq}`,
+      `SELECT d.id FROM ${FC} d WHERE ${hq}`,
+      `SELECT d.id FROM ${PON} d WHERE ${hq}`,
+    ].join(' UNION ALL ');
+    w.add(r(56), `SELECT u.id FROM (${hqDeviceUnion}) u`, 5, 'ref: D5-034');
   },
 
   counterexamples: [
