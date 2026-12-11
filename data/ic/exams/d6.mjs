@@ -1,4 +1,5 @@
 import { NET, PON, SRV } from '../engine/device-domains.mjs';
+import { registerPromotedRWitnesses } from './r-week-fixtures.mjs';
 const day = 86400000;
 const d6 = n => `D6-${String(n).padStart(3, '0')}`;
 
@@ -6,7 +7,7 @@ const d6 = n => `D6-${String(n).padStart(3, '0')}`;
 // 稳定/抖动等分层跨种子与锚点确定。
 export default {
   id: 'D6',
-  questionCount: 16,
+  questionCount: 19,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -195,10 +196,12 @@ export default {
     // H #27-25 昨天窗口各网络设备在线率降序（016）。共享基座网络设备已有 onlineRate，不另钉 build
     w.add(d6(16), `SELECT d.id, AVG(k.onlineRate) AS rate FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE k.onlineRate IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)} GROUP BY d.id ORDER BY rate DESC, d.id ASC`, 5, '各网络设备昨天窗口在线率降序：DeviceOnlineKPI.onlineRate 设备级窗口均值，方向降序');
     w.extra(d6(16), `SELECT d.id FROM ${NET} d WHERE NOT EXISTS (SELECT 1 FROM DeviceOnlineKPI k WHERE k.resId=d.id AND k.onlineRate IS NOT NULL AND ${window(yesterdayMorning, yesterdayAfternoon)})`, 1);
+
+    // R20261207 收口升格题（017–019）
+    registerPromotedRWitnesses(w, sql, 'D6');
   },
 
   counterexamples: [
-    // R009 转发 D6-004 型号人群
     { questionId: d6(4), checkIndex: 0, sql: `UPDATE ${PON} SET productName='MA5600' WHERE name='D6-型号-04'`, sharedFixture: true },
     { questionId: d6(5), checkIndex: 0, sql: anchor => {
       const start = new Date(Date.parse(anchor) - 30 * day).toISOString();
@@ -209,7 +212,6 @@ export default {
     { questionId: d6(12), checkIndex: 0, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0.5 WHERE resId IN (SELECT id FROM ${PON} WHERE name IN ('D6-稳定-01','D6-稳定-02'))`, sharedFixture: false },
     { questionId: d6(13), checkIndex: 1, sql: `DELETE FROM T_CURRENT_ALARM WHERE STREXT13 IN (SELECT SITE_ID FROM V_SITE WHERE NAME='D6-选取测试站点') AND ALARMNAME='SNMP 采集超时'`, sharedFixture: false },
     { questionId: d6(11), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifHCInOctetsSpeed=1000000 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D6-接口-01') AND (id LIKE '%-p2' OR id LIKE '%-p3' OR id LIKE '%-p4'))`, sharedFixture: false },
-    // 空答/错列带：R012 同人群转发，两反例均 sharedFixture
     { questionId: d6(15), checkIndex: 0, sql: `UPDATE ServerDeviceKPI SET systemPower=NULL WHERE resId IN (SELECT id FROM ${SRV} WHERE name LIKE 'D6-功率%')`, sharedFixture: true },
     { questionId: d6(15), checkIndex: 1, sql: `UPDATE ServerDeviceKPI SET systemPower=100 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D6-功率高-01')`, sharedFixture: true },
   ],

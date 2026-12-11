@@ -1,11 +1,12 @@
 import { NET, SRV, STO, PON, FC, COL, six, fiveVendor } from '../engine/device-domains.mjs';
+import { registerPromotedRWitnesses, promotedRCounterexamples } from './r-week-fixtures.mjs';
 const day = 86400000;
 const hour = 3600000;
 const d5 = n => `D5-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D5',
-  questionCount: 34,
+  questionCount: 45,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -290,6 +291,9 @@ export default {
       `SELECT d.id FROM ${PON} d WHERE ${hq}`,
     ].join(' UNION ALL ');
     w.add(d5(34), `SELECT u.id FROM (${hqDeviceUnion}) u`, 5, '江州总部跨域设备台数单值：五域站点归属合并；协作无站点关系不纳入；勿按域手写五段答卷模板');
+
+    // R20261207 收口升格题（035–045）
+    registerPromotedRWitnesses(w, sql, 'D5');
   },
 
   counterexamples: [
@@ -305,5 +309,6 @@ export default {
     { questionId: d5(24), checkIndex: 2, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-不可达率低-01')`, sharedFixture: false },
     { questionId: d5(29), checkIndex: 0, sql: "UPDATE EnterpriseSlot SET functionType='PWR' WHERE name LIKE 'D5-风扇插槽-%'", sharedFixture: false },
     { questionId: d5(33), checkIndex: 1, sql: `UPDATE T_CURRENT_ALARM SET CLEARED=1 WHERE MENAME='D5-有告警交换机-云栖-01' AND CLEARED=0`, sharedFixture: false },
+    ...promotedRCounterexamples.filter(c => c.questionId.startsWith('D5-')),
   ],
 };

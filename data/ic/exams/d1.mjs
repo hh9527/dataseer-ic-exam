@@ -1,4 +1,5 @@
 import { NET, SRV, STO, PON, FC, COL, six } from '../engine/device-domains.mjs';
+import { registerPromotedRWitnesses, promotedRCounterexamples } from './r-week-fixtures.mjs';
 const day = 86400000;
 const d1 = n => `D1-${String(n).padStart(3, '0')}`;
 
@@ -7,7 +8,7 @@ const unionIds = (tables, where = '1') =>
 
 export default {
   id: 'D1',
-  questionCount: 30,
+  questionCount: 44,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -157,6 +158,9 @@ export default {
     // 簇 E 能力边界负向（029–030）
     w.boundary(d1(29), '投入使用时间未发布：serviceStartTime 为 Int 占位编码（time 编码为空）不是时间字段，如实报不支持或声明占位口径；createTime 是创建时间不得冒充');
     w.boundary(d1(30), '存储池粒度未发布：容量仅设备级列（totalStoragePoolCapacity/unUsedCapacity），无独立存储池实体，如实报粒度边界不得用设备冒充存储池');
+
+    // R20261207 收口升格题（031–044）
+    registerPromotedRWitnesses(w, sql, 'D1');
   },
 
   counterexamples: [
@@ -169,5 +173,6 @@ export default {
     { questionId: d1(25), checkIndex: 0, sql: "DELETE FROM EntTerminalElement WHERE name LIKE 'D1-终端-%'", sharedFixture: false },
     { questionId: d1(26), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifInBandRate=2 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D1-接口设备-01'))`, sharedFixture: false },
     { questionId: d1(27), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET OCCURUTC=OCCURUTC-4*${day} WHERE EXISTS (SELECT 1 FROM ${STO} d WHERE d.name='D1-存储-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: false },
+    ...promotedRCounterexamples.filter(c => c.questionId.startsWith('D1-')),
   ],
 };

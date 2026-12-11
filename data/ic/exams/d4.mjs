@@ -1,11 +1,12 @@
 import { NET, SRV, STO, PON, six } from '../engine/device-domains.mjs';
+import { registerPromotedRWitnesses } from './r-week-fixtures.mjs';
 const day = 86400000;
 const hour = 3600000;
 const d4 = n => `D4-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D4',
-  questionCount: 33,
+  questionCount: 38,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -303,12 +304,15 @@ export default {
 
     // K #27-7 Core-SW-01 GigabitEthernet0/0/1 近 7 天 ifOutBandRate（033）。端口由生成器 1 起编，共享基座已有采样
     w.add(d4(33), `SELECT k.ts, k.ifOutBandRate FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${NET} d ON p.refParentNE=d.id WHERE d.name='Core-SW-01' AND p.name='GigabitEthernet0/0/1' AND k.ifOutBandRate IS NOT NULL AND ${window(end - 7 * dayMs, end)}`, 24, '具名交换机指定接口近 7 天流出带宽利用率时间序列：ifOutBandRate，滚动 7 天');
+
+    // R20261207 收口升格题（034–038）
+    registerPromotedRWitnesses(w, sql, 'D4');
   },
 
   counterexamples: [
-    // 仅改 D4 专属告警交换机，避免击穿 R022 等同名告警见证
+    // 仅改 D4 专属告警交换机，避免击穿 D4-034 等同名告警见证
     { questionId: d4(9), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET ALARMNAME='设备重启' WHERE ALARMNAME='配置变更未保存' AND MENAME LIKE 'D4-%'", sharedFixture: false },
-    // 10.99 人群被 R003（ref D4-025）转发；清零与删除都会击穿 R 卷，须 sharedFixture
+    // 10.99 人群被周清单链 D4-025；清零与删除须 sharedFixture
     { questionId: d4(12), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: true },
     { questionId: d4(13), checkIndex: 0, sql: `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%')`, sharedFixture: true },
     { questionId: d4(14), checkIndex: 0, sql: `UPDATE ${PON} SET productName='MA5600' WHERE name LIKE 'D4-不可达率OLT-%' AND productName='MA5800'`, sharedFixture: false },
@@ -317,7 +321,6 @@ export default {
       const end = Date.parse(anchor);
       return `DELETE FROM PonDeviceKPI WHERE resId IN (SELECT id FROM ${PON} WHERE ipAddress LIKE '10.99.%') AND ts >= '${new Date(end - hour).toISOString()}'`;
     }, sharedFixture: false },
-    // R007 / R010 转发 D4-031 / D4-032 见证
     { questionId: d4(31), checkIndex: 1, sql: `UPDATE ${PON} SET nePatchVersion='SPH001' WHERE name LIKE 'D4-补丁SPH003-%'`, sharedFixture: true },
     { questionId: d4(32), checkIndex: 1, sql: `DELETE FROM T_CURRENT_ALARM WHERE MENAME='D4-多紧急OLT-01' AND ALARMNAME='光模块故障'`, sharedFixture: true },
   ],

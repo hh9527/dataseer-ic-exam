@@ -1,5 +1,6 @@
 import { networkDevicePresentation } from '../icloud-category-profiles.mjs';
 import { NET, SRV, STO, PON, FC, COL } from '../engine/device-domains.mjs';
+import { buildRWeekFixtures } from './r-week-fixtures.mjs';
 
 const day = 86400000;
 
@@ -527,7 +528,7 @@ export default {
       builder.addExtraTimes(table, ms => [15, 45, 90].map(m => ms - m * 60000));
     }
 
-    return Object.freeze({
+    const sharedOut = Object.freeze({
       company,
       otherTenant,
       hq,
@@ -545,5 +546,9 @@ export default {
       olts,
       onus,
     });
+    // 周回归升格题场景钉依赖 shared；在返回前挂上再构建
+    ctx.shared = sharedOut;
+    buildRWeekFixtures(ctx);
+    return sharedOut;
   },
 };
