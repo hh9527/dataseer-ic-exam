@@ -21,6 +21,8 @@ test('题库 README 的各卷题号数及合计与目录和 registry 一致', ()
   const fileCounts = new Map();
   const taskTexts = new Set();
   for (const entry of readdirSync(questions, { withFileTypes: true }).filter(entry => entry.isDirectory())) {
+    // R/ 为周回归清单目录（无 ## 任务 题文件），不计题号
+    if (entry.name === 'R') continue;
     const directory = new URL(`${entry.name}/`, questions);
     const files = readdirSync(directory, { withFileTypes: true }).filter(file =>
       file.isFile() && /\.md$/i.test(file.name) && file.name.toUpperCase() !== 'README.MD');

@@ -47,7 +47,8 @@ export function checkExamCoverage(db, directory, {
     const registeredIds = new Set(registry.map(v => v.id));
     const dirEntries = readdirSync(directory, { withFileTypes: true }).filter(x => x.isDirectory());
     const extraDirs = dirEntries
-      .filter(x => !registeredIds.has(x.name) && listQuestionFiles(join(directory, x.name)).length > 0)
+      // R/ 为周回归清单，不是考题卷
+      .filter(x => x.name !== 'R' && !registeredIds.has(x.name) && listQuestionFiles(join(directory, x.name)).length > 0)
       .map(x => x.name);
     if (extraDirs.length) {
       throw new ExamCoverageError(
