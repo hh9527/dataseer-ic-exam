@@ -68,6 +68,15 @@ export default {
     const ipOlt = builder.addDevice(PON, 'ip-name-olt', { ...place, name: '10.88.0.91', ipAddress: '10.88.1.91', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0' });
     builder.addDevice(PON, 'ip-name-onu-01', { ...place, name: 'D2-同子网ONU-01', classification: 'ne.category.pon.onu', parentOltResId: ipOlt.id, manufacturer: '华为', unifiedStatus: '0' });
     builder.addDevice(PON, 'ip-name-onu-02', { ...place, name: 'D2-同子网ONU-02', classification: 'ne.category.pon.onu', parentOltResId: ipOlt.id, manufacturer: '华为', unifiedStatus: '0' });
+
+    const rankingDevice = { ...place, classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0' };
+    const ranked = builder.addDevice(NET, 'inbound-ranked', { ...rankingDevice, name: 'D2-流入排名设备-01', ports: 6 });
+    for (let port = 1; port <= 6; port++) {
+      builder.overrideMetric({ id: `EnterpriseNetworkLTP-${ranked.id}-p${port}` }, 'NetworkDeviceInterfaceKPI', 'ifInBandRate', () => port === 1 ? null : 100);
+    }
+    const outside = builder.addDevice(NET, 'inbound-outside', { ...rankingDevice, name: 'D2-流入榜外设备-01', ports: 1 });
+    builder.overrideMetric({ id: `EnterpriseNetworkLTP-${outside.id}-p1` }, 'NetworkDeviceInterfaceKPI', 'ifInBandRate', () => 0);
+
   },
 
   registerWitnesses(w, sql) {
@@ -118,9 +127,21 @@ export default {
     w.add(d2(22), `SELECT u.projectId FROM (${offlineUnion}) u GROUP BY u.projectId ORDER BY COUNT(*) DESC, u.projectId ASC LIMIT 5`, 5);
     if (end === todayStart) w.boundary(d2(23), "客户端当地今日零点的当天窗口为空");
     else w.add(d2(23), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND ${todayWindow} ORDER BY k.ifOutBandRate DESC LIMIT 1`, end - todayStart < 3600000 ? 0 : 1);
-    const devTop5 = `SELECT p.refParentNE AS id FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id WHERE ${recent(7)} GROUP BY p.refParentNE ORDER BY AVG(k.ifInBandRate) DESC LIMIT 5`;
+    const devTop5 = `SELECT p.refParentNE AS id FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id WHERE ${recent(7)} AND k.ifInBandRate IS NOT NULL GROUP BY p.refParentNE ORDER BY AVG(k.ifInBandRate) DESC, p.refParentNE LIMIT 5`;
     w.add(d2(24), devTop5, 5);
     w.extra(d2(24), `SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.refParentNE IN (${devTop5})`, 5);
+    w.extra(d2(24), `WITH ranked AS (${devTop5}), shown AS (
+      SELECT p.id, p.name, p.refParentNE, COUNT(*) OVER (PARTITION BY p.refParentNE) AS total,
+        ROW_NUMBER() OVER (PARTITION BY p.refParentNE ORDER BY p.name, p.id) AS position
+      FROM EnterpriseNetworkLTP p JOIN ranked r ON p.refParentNE=r.id
+    )
+    SELECT s.id FROM shown s JOIN ${NET} d ON s.refParentNE=d.id
+    WHERE d.name='D2-流入排名设备-01' AND s.total=6 AND s.position=1 AND s.name='GigabitEthernet0/0/1'
+      AND NOT EXISTS (SELECT 1 FROM NetworkDeviceInterfaceKPI k WHERE k.resId=s.id AND ${recent(7)} AND k.ifInBandRate IS NOT NULL)`);
+    w.extra(d2(24), `SELECT DISTINCT d.id FROM ${NET} d
+      JOIN EnterpriseNetworkLTP p ON p.refParentNE=d.id JOIN NetworkDeviceInterfaceKPI k ON k.resId=p.id
+      WHERE d.name='D2-流入榜外设备-01' AND ${recent(7)} AND k.ifInBandRate IS NOT NULL
+        AND d.id NOT IN (${devTop5})`);
     w.add(d2(25), `SELECT t.accessDeviceId, COUNT(*) AS cnt FROM EntTerminalElement t JOIN ${NET} d ON t.accessDeviceId=d.id GROUP BY t.accessDeviceId`, 2);
 
     // E 阈值交集与窗口（026–028）

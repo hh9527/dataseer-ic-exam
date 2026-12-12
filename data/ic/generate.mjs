@@ -997,6 +997,10 @@ function generateDatabase(options, model, buildingBase = false) {
           for (const { plan, field, position, shape } of cells) {
             let number = opticalValues?.[field.column] ?? cellValue(plan, shape, ctx);
             if (applyHooks) number = applyMetricHooks(tableOverrides, table, field.column, resId, sampleTime, number);
+            if (number === null && field.nullable) {
+              values[position] = null;
+              continue;
+            }
             if (field.scalar === 'Int') number = Math.round(number);
             if (field.scalar === 'Float') number = Number(number.toFixed(3));
             if (field.scalar === 'Int' || field.scalar === 'Float') values[position] = number;
@@ -1038,6 +1042,10 @@ function generateDatabase(options, model, buildingBase = false) {
                   table, field.column, seriesIdx, Math.floor((time - startMs) / interval), interval, rng, samples, startMs, waves, online, time,
                 );
                 n = applyMetricHooks(tableOverrides, table, field.column, row.resId, time, n);
+                if (n === null && field.nullable) {
+                  row[field.column] = null;
+                  continue;
+                }
                 if (field.scalar === 'Int') row[field.column] = Math.round(n);
                 if (field.scalar === 'Float') row[field.column] = Number(n.toFixed(3));
               }
