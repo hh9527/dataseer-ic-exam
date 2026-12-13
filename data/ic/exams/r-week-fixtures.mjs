@@ -126,15 +126,15 @@ export function buildRWeekFixtures(ctx) {
       unifiedHealthStatus: 1,
     });
 
-    // 021：故障/非正常电源 → 父设备（网络 PWR + 服务器 PSU）
+    // 021：异常电源 → 父设备（网络 PWR + 服务器 PSU；健康非 0/1，样例种离线 8）
     builder.addComponent('EnterpriseSlot', v32a, 'r-pwr-01', {
-      name: 'R-故障电源插槽-01',
+      name: 'R-异常电源插槽-01',
       slotNativeId: 'R-PWR-SLOT-01',
       functionType: 'PWR',
       unifiedHealthStatus: 8,
     });
     builder.addComponent('PhysicalServerPSU', rack, 'r-psu-fault', {
-      name: 'R-故障电源-01',
+      name: 'R-异常电源-01',
       ratedPower: 500,
       unifiedHealthStatus: 8,
     });
@@ -425,7 +425,7 @@ export function registerPromotedRWitnesses(w, sql, volId) {
     // 020 — ref: C3-033 江州总部存储端口
     add(20, component('SYS_StoragePort', STO, 'id', hq), 1, 'ref: C3-033');
 
-    // 021 — 故障/非正常电源所在设备列表
+    // 021 — 异常电源所在设备列表（健康 NOT IN (0,1)；存储另或 runningStatus=28）
     const faultPsu = [
       `SELECT DISTINCT d.id FROM PhysicalServerPSU c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE c.unifiedHealthStatus NOT IN (0,1)`,
       `SELECT DISTINCT d.id FROM SYS_PowerSupply c JOIN ${STO} d ON c.parentResId=d.id WHERE c.runningStatus='28' OR c.unifiedHealthStatus NOT IN (0,1)`,
