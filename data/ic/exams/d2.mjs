@@ -9,7 +9,7 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared } = ctx;
+    const { builder, shared, anchorMs } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
     const hq = shared.hq;
 
@@ -36,6 +36,13 @@ export default {
     const stoHot = builder.addDevice(STO, 'hot-mem-store-01', { ...place, name: 'D2-高内存存储-01', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0' });
     builder.overrideMetric(stoHot, 'StorageDeviceKPI', 'memoryusage', () => 85);
     builder.addComponent('SYS_Fan', stoHot, 'store-fan-01', { name: 'D2-存储风扇-01', unifiedHealthStatus: 1 });
+
+    // 最新采样缺失，之前的有效采样均超过阈值。固定末点，避免依赖随机波形。
+    const stale = builder.addDevice(SRV, 'stale-mem', {
+      ...place, name: 'D2-末次缺测服务器', classification: 'ne.category.server.rack', unifiedStatus: '0',
+    });
+    builder.addComponent('PhysicalServerFan', stale, 'stale-fan', { name: 'D2-末次缺测风扇', unifiedHealthStatus: 1 });
+    builder.overrideMetric(stale, 'ServerDeviceKPI', 'memUsage', (_, time) => time >= anchorMs - 15 * 60000 ? null : 90);
 
     // 3c. 公司租户告警档网络设备（D2-019 租户存在性见证自足，不依赖 C6）
     builder.addDevice(NET, 'company-alarm-01', {
@@ -95,6 +102,10 @@ export default {
     w.extra(d2(1), metric('ServerDeviceKPI', SRV, "d.name='D2-高内存服务器-01' AND k.memUsage>80", lastDay));
     w.extra(d2(1), `SELECT c.id FROM SYS_Fan c JOIN ${STO} d ON c.parentResId=d.id WHERE d.name='D2-高内存存储-01'`);
     w.extra(d2(1), metric('StorageDeviceKPI', STO, "d.name='D2-高内存存储-01' AND k.memoryusage>80", lastDay));
+    w.extra(d2(1), `SELECT f.id FROM PhysicalServerFan f JOIN ${SRV} d ON f.parentResId=d.oriResId
+      WHERE d.name='D2-末次缺测服务器'
+      AND (SELECT memUsage FROM ServerDeviceKPI WHERE resId=d.id ORDER BY ts DESC LIMIT 1) IS NULL
+      AND (SELECT memUsage FROM ServerDeviceKPI WHERE resId=d.id AND memUsage IS NOT NULL ORDER BY ts DESC LIMIT 1)>80`);
     w.add(d2(2), `SELECT p.id FROM PhysicalServerPSU p JOIN ${SRV} d ON p.parentResId=d.oriResId WHERE d.name LIKE '%江州计算%' AND p.ratedPower>300`);
     w.add(d2(3), `SELECT d.id FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id WHERE ${hq} AND s.unifiedHealthStatus=1`);
     w.add(d2(4), `SELECT k.ts FROM NetworkDeviceBoardKPI k JOIN EnterpriseSlot s ON k.resId=s.slotNativeId AND k.parentId=s.refParentNE JOIN ${NET} d ON s.refParentNE=d.id WHERE ${hq} AND ${lastDay}`, 3);
