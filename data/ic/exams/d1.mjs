@@ -156,7 +156,7 @@ export default {
     w.add(d1(28), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.ipAddress='10.137.171.74' AND k.ifHCOutOctetsSpeed>250 AND ${lastDay}`, 3, '单位换算：2kbps=2000bps=250bytes/s，ifHCOutOctetsSpeed 为 bytes/s 量纲');
 
     // 簇 E 能力边界负向（029–030）
-    w.boundary(d1(29), '投入使用时间未发布：serviceStartTime 表示服务启动时间，模拟值为整数占位，非空不能证明已录入设备投运时间；createTime 是创建时间不得冒充');
+    w.boundary(d1(29), '没有投入使用时间；serviceStartTime（服务启动）与 createTime（创建）均不可作答');
     w.boundary(d1(30), '存储池粒度未发布：容量仅设备级列（totalStoragePoolCapacity/unUsedCapacity），无独立存储池实体，如实报粒度边界不得用设备冒充存储池');
 
     // R20261207 收口升格题（031–044）
