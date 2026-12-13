@@ -322,7 +322,8 @@ export function registerPromotedRWitnesses(w, sql, volId) {
     };
     // 线上站点：契约枚举 Online 的库内线值为 Text "1"/"2"/…；shared 钉江州总部为 '1'
     const onlineSite = "s.SITE_TYPE IN ('1','2','4','8','16','32')";
-    const v32 = "d.neOsVersion='V3.2'";
+    const v32 = "d.version='V3.2'";
+    const osV32 = "d.neOsVersion='V3.2'";
     const rack136 = "d.classification='ne.category.server.rack' AND d.ipAddress LIKE '10.136.%'";
     const fw = "d.classification IN ('ne.category.firewall','FW')";
 
@@ -408,7 +409,7 @@ export function registerPromotedRWitnesses(w, sql, volId) {
     extra(15, `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32} AND d.name LIKE 'R-V32-SW-%'`, 2);
 
     // 016 — 澄川 + V3.2 + linkStatus=0（#12-5；钉 R-V32 人群，避免背景 V3.2 正常链路使 CE 虚空通过）
-    add(16, `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${v32} AND d.name LIKE 'R-V32-SW-%' AND l.linkStatus=0`, 1, '#12-5');
+    add(16, `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${osV32} AND d.name LIKE 'R-V32-SW-%' AND l.linkStatus=0`, 1, '#12-5');
 
     // 017 — 10.136.% 机架服务器 CPU（#12-10）
     add(17, `SELECT c.id FROM PhysicalServerProcessor c JOIN ${SRV} d ON c.parentResId=d.oriResId WHERE ${rack136}`, 1, '#12-10');
