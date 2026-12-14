@@ -5,7 +5,7 @@ const d2 = n => `D2-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D2',
-  questionCount: 28,
+  questionCount: 29,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -84,6 +84,46 @@ export default {
     const outside = builder.addDevice(NET, 'inbound-outside', { ...rankingDevice, name: 'D2-流入榜外设备-01', ports: 1 });
     builder.overrideMetric({ id: `EnterpriseNetworkLTP-${outside.id}-p1` }, 'NetworkDeviceInterfaceKPI', 'ifInBandRate', () => 0);
 
+    // 8. #40-6：故障电源 ∩ 在线华为 → 接口流量总和；离线故障、在线警告与非华为在线故障作对照
+    const trafficHost = builder.addDevice(NET, 'fault-psu-traffic-01', {
+      ...place, name: 'D2-故障电源流量-01', classification: 'LSW', typeId: 'Lsw',
+      manufacturer: '华为', unifiedStatus: '0', ports: 2,
+    });
+    builder.addComponent('EnterpriseSlot', trafficHost, 'fault-pwr-01', {
+      name: 'D2-故障电源插槽-01', slotNativeId: 'D2-PWR-FAULT-01',
+      functionType: 'PWR', unifiedHealthStatus: 2,
+    });
+    const trafficPrefix = `EnterpriseNetworkLTP-${trafficHost.id}-`;
+    for (const port of [1, 2]) {
+      builder.overrideMetric({ id: `${trafficPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
+        'ifHCInOctetsSpeed', () => 100000);
+      builder.overrideMetric({ id: `${trafficPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
+        'ifHCOutOctetsSpeed', () => 200000);
+    }
+    const offlineFault = builder.addDevice(NET, 'fault-psu-offline-01', {
+      ...place, name: 'D2-故障电源离线-01', classification: 'LSW', typeId: 'Lsw',
+      manufacturer: '华为', unifiedStatus: '3', ports: 1,
+    });
+    builder.addComponent('EnterpriseSlot', offlineFault, 'fault-pwr-off', {
+      name: 'D2-故障电源离线插槽-01', slotNativeId: 'D2-PWR-OFF-01',
+      functionType: 'PWR', unifiedHealthStatus: 2,
+    });
+    const warnOnline = builder.addDevice(NET, 'warn-psu-online-01', {
+      ...place, name: 'D2-警告电源在线-01', classification: 'LSW', typeId: 'Lsw',
+      manufacturer: '华为', unifiedStatus: '0', ports: 1,
+    });
+    builder.addComponent('EnterpriseSlot', warnOnline, 'warn-pwr-01', {
+      name: 'D2-警告电源插槽-01', slotNativeId: 'D2-PWR-WARN-01',
+      functionType: 'PWR', unifiedHealthStatus: 3,
+    });
+    const nonHuaweiFault = builder.addDevice(NET, 'fault-psu-nonhw-01', {
+      ...place, name: 'D2-故障电源非华为-01', classification: 'LSW', typeId: 'Lsw',
+      manufacturer: '新华三', unifiedStatus: '0', ports: 1,
+    });
+    builder.addComponent('EnterpriseSlot', nonHuaweiFault, 'fault-pwr-nonhw', {
+      name: 'D2-故障电源非华为插槽-01', slotNativeId: 'D2-PWR-NONHW-01',
+      functionType: 'PWR', unifiedHealthStatus: 2,
+    });
   },
 
   registerWitnesses(w, sql) {
@@ -167,6 +207,23 @@ export default {
         AND (SELECT COUNT(*) ${samples} AND k.ifOutBandRate>98) >= MIN(3, (SELECT COUNT(*) ${samples}))`, end - todayStart < 900000 ? 0 : 1);
     }
     w.add(d2(28), `SELECT DISTINCT d.id FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='D2-流出设备-01' AND ${window(yesterdayMorning, yesterdayAfternoon)} AND k.ifOutBandRate>98`);
+
+    // 029：故障电源 ∩ 在线华为 → 接口流量总和（#40-6）
+    w.add(d2(29), `SELECT d.id FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id
+      WHERE s.name='D2-故障电源插槽-01' AND s.functionType='PWR' AND s.unifiedHealthStatus=2
+        AND d.unifiedStatus='0' AND d.manufacturer='华为' AND d.name='D2-故障电源流量-01'`, 1,
+      '故障档 unifiedHealthStatus=2 ∩ 在线 ∩ 华为后再加总接口最新接收+发送速率');
+    w.extra(d2(29), `SELECT p.id FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id WHERE d.name='D2-故障电源流量-01'`, 2);
+    w.extra(d2(29), `SELECT DISTINCT k.resId FROM NetworkDeviceInterfaceKPI k
+      JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${NET} d ON p.refParentNE=d.id
+      WHERE d.name='D2-故障电源流量-01' AND k.ifHCInOctetsSpeed=100000 AND k.ifHCOutOctetsSpeed=200000`, 2);
+    w.extra(d2(29), `SELECT d.id FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id
+      WHERE s.name='D2-故障电源离线插槽-01' AND d.unifiedStatus='3'`);
+    w.extra(d2(29), `SELECT d.id FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id
+      WHERE s.name='D2-警告电源插槽-01' AND s.unifiedHealthStatus=3 AND d.unifiedStatus='0'`);
+    w.extra(d2(29), `SELECT d.id FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id
+      WHERE s.name='D2-故障电源非华为插槽-01' AND s.functionType='PWR' AND s.unifiedHealthStatus=2
+        AND d.unifiedStatus='0' AND d.manufacturer='新华三'`);
   },
 
   counterexamples: [
@@ -178,5 +235,6 @@ export default {
       const calendar = createZonedCalendar(Date.parse(anchor), timeZone);
       return `UPDATE NetworkDeviceInterfaceKPI SET ifOutBandRate=1 WHERE ts >= '${new Date(calendar.todayStart).toISOString()}' AND resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D2-流出设备-01'))`;
     }, sharedFixture: false },
+    { questionId: d2(29), checkIndex: 0, sql: "UPDATE EnterpriseSlot SET unifiedHealthStatus=1 WHERE name='D2-故障电源插槽-01'", sharedFixture: false },
   ],
 };
