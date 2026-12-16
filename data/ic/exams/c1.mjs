@@ -7,9 +7,7 @@ const domLabel = {
   [NET]: '网络', [SRV]: '服务器', [STO]: '存储', [PON]: '光接入',
   [COL]: '协作',
 };
-const domExpr = t => t === STO
-  ? "CASE WHEN d.deviceType='fcswitch' THEN '光纤交换' ELSE '存储' END"
-  : `'${domLabel[t]}'`;
+const domExpr = table => `'${domLabel[table]}'`;
 const unionIds = (tables, where = '1') =>
   tables.map(t => `SELECT d.id AS id, d.projectId, d.tenantId FROM ${t} d WHERE ${where}`).join(' UNION ALL ');
 const unionDom = (tables, where = '1') =>
@@ -67,7 +65,7 @@ export default {
 
     // A 设备级跨域合并（001–008）
     w.add(c1(1), unionIds(primaryDomains), 500);
-    w.add(c1(2), `SELECT dom FROM (${unionDom(primaryDomains)}) GROUP BY dom`, 6);
+    w.add(c1(2), `SELECT dom FROM (${unionDom(primaryDomains)}) GROUP BY dom`, primaryDomains.length);
     w.add(c1(3), unionIds(primaryDomains, `${company} AND ${online}`), 40);
     w.add(c1(4), `SELECT projectId FROM (${unionIds(siteDomains)}) GROUP BY projectId`, 10);
     w.add(c1(5), `SELECT name FROM (SELECT name FROM ${SRV} WHERE name='C1-同名设备-01' UNION ALL SELECT name FROM ${STO} WHERE name='C1-同名设备-01')`, 2);
@@ -94,10 +92,10 @@ export default {
 
     // C 跨域设备台账与分域小计守恒（014–018，不含接入终端）
     w.add(c1(14), primaryDomains.map(t => `SELECT d.id AS id, d.name, d.projectId FROM ${t} d WHERE ${company}`).join(' UNION ALL '), 40);
-    w.add(c1(15), `SELECT dom FROM (${unionDom(primaryDomains)}) GROUP BY dom`, 6);
+    w.add(c1(15), `SELECT dom FROM (${unionDom(primaryDomains)}) GROUP BY dom`, primaryDomains.length);
     w.add(c1(16), unionIds(siteDomains, `${hq} AND ${online}`), 10);
     w.add(c1(17), unionIds(primaryDomains, company), 40);
-    w.add(c1(18), `SELECT dom, unifiedStatus FROM (${primaryDomains.map(t => `SELECT ${domExpr(t)} AS dom, d.unifiedStatus FROM ${t} d`).join(' UNION ALL ')}) GROUP BY dom, unifiedStatus`, 12);
+    w.add(c1(18), `SELECT dom, unifiedStatus FROM (${primaryDomains.map(t => `SELECT ${domExpr(t)} AS dom, d.unifiedStatus FROM ${t} d`).join(' UNION ALL ')}) GROUP BY dom, unifiedStatus`, 2 * primaryDomains.length);
 
     // D 跨域同名 KPI 合并统计/对比（019–023）
     const cpu3 = `SELECT k.resId, k.cpuUsage AS cpu FROM NetworkDeviceKPI k WHERE ${recent(7)} UNION ALL SELECT k.resId, k.cpuUsage FROM ServerDeviceKPI k WHERE ${recent(7)} UNION ALL SELECT k.resId, k.cpuusage FROM StorageDeviceKPI k WHERE ${recent(7)}`;
@@ -135,8 +133,8 @@ export default {
     w.add(c1(35), `SELECT d.tenantId FROM ${TERM} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID GROUP BY d.tenantId`, 5);
     w.add(c1(36), `SELECT dom FROM (SELECT '服务器' AS dom, d.id FROM ${SRV} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部' UNION ALL SELECT '存储', d.id FROM ${STO} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部' UNION ALL SELECT '光接入', d.id FROM ${PON} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE d.ipAddress='192.0.2.1' AND s.NAME='江州总部')`, 3, `协作设备 ${COL} 模型未声明到站点关系，projectId 为项目 ID 非站点外键，归属站点无法确定；服务器/存储/PON 三域确认江州总部，协作如实报未知，结论为无法判定四台全部一致，不得臆断协作 projectId 为站点 ID`);
     w.extra(c1(36), resources(COL, "d.ipAddress='192.0.2.1'"), 1);
-    w.add(c1(37), `SELECT projectId, dom FROM (${unionDom(siteDomains)}) GROUP BY projectId, dom`, 50);
-    w.add(c1(38), `SELECT tenantId, dom FROM (${unionDom(primaryDomains)}) GROUP BY tenantId, dom`, 30);
+    w.add(c1(37), `SELECT projectId, dom FROM (${unionDom(siteDomains)}) GROUP BY projectId, dom`, 10 * siteDomains.length);
+    w.add(c1(38), `SELECT tenantId, dom FROM (${unionDom(primaryDomains)}) GROUP BY tenantId, dom`, 5 * primaryDomains.length);
   },
 
   counterexamples: [

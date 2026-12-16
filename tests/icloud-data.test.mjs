@@ -270,7 +270,7 @@ test('采样窗口、粒度与跨表资源关联', () => {
     > db.prepare(`SELECT count(*) n FROM EntPonElement WHERE classification='ne.category.olt'`).get().n);
   const assetUnion = primaryDomains
     .flatMap(t => [`SELECT id FROM "${t}"`, `SELECT sn FROM "${t}"`]).join(' UNION ALL ');
-  assert.equal(db.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a WHERE NOT EXISTS (SELECT 1 FROM (${assetUnion}) d WHERE d.id=a.MEDN)`).get().n, 0);
+  assert.equal(db.prepare(`SELECT count(*) n FROM T_CURRENT_ALARM a WHERE a.MEDN IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (${assetUnion}) d WHERE d.id=a.MEDN)`).get().n, 0);
   assert.equal(db.prepare('SELECT max(ts) t FROM NetworkDeviceKPI').get().t, '2026-10-03T11:00:00.000Z');
   const fcCount = db.prepare(`SELECT count(*) n FROM "${FC}"`).get().n;
   for (const [family, expectedCount] of [[STO, options.resources], [FC, fcCount]]) {
@@ -459,6 +459,14 @@ test('重复 ID、重复序列号及 ID 与序列号冲突均定位到设备', (
   });
   assert.ok(checks.invalidAlarmProfiles.includes(fcAlarm.CSN));
   assert.equal(hasValidationFailures({ ...first.checks, duplicateDeviceIdentifiers: checks.duplicateDeviceIdentifiers }), true);
+});
+
+test('系统告警按契约覆盖两种来源编码，均无主设备', () => {
+  const rows = db.prepare(`SELECT MECATEGORY, MEDN, METYPE FROM T_CURRENT_ALARM WHERE MEDN IS NULL ORDER BY MECATEGORY`).all();
+  assert.deepEqual(rows.map(row => row.MECATEGORY), ['SystemService','system']);
+  assert.ok(rows.every(row => row.METYPE === null));
+  const {CSN} = db.prepare(`UPDATE T_CURRENT_ALARM SET MEDN='fake' WHERE MECATEGORY='system' RETURNING CSN`).get();
+  assert.ok(validate(db, model, first.tables).invalidAlarmProfiles.includes(CSN));
 });
 
 test('校验器定位 FC 设备与站点的租户差异', () => {

@@ -46,8 +46,9 @@ API 可使用 `generate({contract, catalog, output, seed, resources, tenants, da
 - 容量以 MB 生成，总量等于已用加未用，比率等于已用除总量；比率与百分数保留各自量纲
 - ONU 光功率包含 OLT、路径与 ONU 的层次差异，避免父设备聚合后的排名失去区分度
 - 在线率由设备身份和停机事件计算，按区间并集与实际采样窗口重叠确定；改变采样粒度仍使用同一批事件。物理表保留小时级原始采样，D 系列的设备-日统计按客户端当地日期聚合有效原始样本，不使用 UTC 文本日期截断代替当地日界
-- 通信状态和告警场景使用同一资源画像；告警对象、名称、租户、站点、分类和厂商从资产派生
-- 主设备表覆盖网络、服务器、存储（含 1:1 映射至 `FCSwitchDevice` 扩展表的 FC 交换机子集）、PON 与协作五类资源表；FC 交换机在 `HuaweiStorageDevice` 中标记为 `deviceType='fcswitch'`、`subClassName='FCSwitchDevice'`，与 `FCSwitchDevice` 共享同一 ID、SN 及 24 个公共列，且 5 个容量列均为 `NULL`。统计设备台数时先关联主设备并按设备 ID 去重；统计告警条数时按 CSN 计数
+- 通信状态和设备告警场景使用同一资源画像；告警对象、名称、租户、站点、分类和厂商从资产派生
+- 主设备表覆盖网络、服务器、存储（含 1:1 映射至 `FCSwitchDevice` 扩展表的 FC 交换机子集）、PON 与协作五类资源表；FC 交换机在 `HuaweiStorageDevice` 中标记为 `deviceType='fcswitch'`、`subClassName='FCSwitchDevice'`，与 `FCSwitchDevice` 共享同一 ID、SN 及 24 个公共列，且 5 个容量列均为 `NULL`。设备 ID 全局唯一。统计设备台数时先关联主设备并按设备 ID 去重；统计告警条数时按 CSN 计数
+- 系统告警覆盖契约中的两种来源编码，均无主设备，参与告警总数统计。按设备统计时只纳入匹配到设备的告警。
 - 告警覆盖全部 UTC 日期、网络/服务器/存储（含 FC 交换机）/PON/协作五类资产、四种严重度及确认/清除组合；FC 交换机告警归入存储大类 `HuaweiStorageDevice` 并通过 `METYPE` 区分专属事件，无源分光器不生成 CPU、内存或掉电类告警
 - 所有数据均为测评场景，不增加模型未声明的字段或业务事实
 

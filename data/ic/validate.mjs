@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import { alarmDeviceMatch } from './engine/sql-helpers.mjs';
 import { NET, SRV, STO, PON, FC, COL, primaryDomains, siteDomains, alarmMednColumns } from './engine/device-domains.mjs';
-import { alarmFields, alarmProfile } from './icloud-alarm-profiles.mjs';
+import { alarmFields, alarmProfile, systemAlarmProfile } from './icloud-alarm-profiles.mjs';
 import { ipv4Fields, ipv6Fields, iso, quote, storageFcCommonColumns, wire } from './engine/schema.mjs';
 
 function scopeSQL(dataset, alias, bindings, model) {
@@ -136,7 +136,7 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
   }
 
   const metypeDataset = model.datasets.find(d => d.table === 'T_CURRENT_ALARM');
-  const metypeDim = metypeDataset ? model.dimensions.find(d => d.dataset === metypeDataset.id && d.column === 'METYPE') : null;
+  const metypeDim = metypeDataset ? model.dimensions.find(d => d.dataset === metypeDataset.id && d.column === 'METYPE' && d.values.length) : null;
   const metypeValues = metypeDim ? metypeDim.values.map(v => wire(v.wires[0])) : [];
 
   const commonCols = storageFcCommonColumns(model);
@@ -196,15 +196,12 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
   }
 
   const ports = db.prepare('SELECT * FROM EnterpriseNetworkLTP').all();
-  const stoFcLogicalMap = new Map();
+  // FC 扩展记录已逐项核对，只用五张主设备表建立全局索引。
   const assets = new Map();
   for (const family of primaryDomains) {
     for (const owner of db.prepare(`SELECT * FROM ${quote(family)}`).iterate()) {
       const profile = alarmProfile(family, owner, ports, { metypeValues });
       const device = { table: family, id: owner.id, sn: owner.sn };
-      if (family === STO && owner.deviceType === 'fcswitch' && owner.subClassName === FC && !stoFcLogicalMap.has(owner.id)) {
-        stoFcLogicalMap.set(owner.id, owner);
-      }
       for (const identifier of new Set([owner.id, owner.sn])) {
         if (identifier == null || identifier === '') continue;
         if (!assets.has(identifier)) assets.set(identifier, []);
@@ -212,31 +209,22 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
       }
     }
   }
-  const seenStoFcIds = new Set();
-  for (const fcOwner of fcRows) {
-    const pairedSto = stoFcLogicalMap.get(fcOwner.id);
-    if (pairedSto && pairedSto.sn === fcOwner.sn && !seenStoFcIds.has(fcOwner.id)) {
-      seenStoFcIds.add(fcOwner.id);
-      continue;
-    }
-    const profile = alarmProfile(FC, fcOwner, ports, { metypeValues });
-    const device = { table: FC, id: fcOwner.id, sn: fcOwner.sn };
-    for (const identifier of new Set([fcOwner.id, fcOwner.sn])) {
-      if (identifier == null || identifier === '') continue;
-      if (!assets.has(identifier)) assets.set(identifier, []);
-      assets.get(identifier).push({ device, profile });
-    }
-  }
   for (const [value, matches] of assets) {
     if (matches.length > 1) {
       checks.duplicateDeviceIdentifiers.push({ value, devices: matches.map(({ device }) => device) });
     }
   }
+  const systemCategories = model.dimensions.find(d => d.column === 'MECATEGORY' && d.computed)
+    ?.values.find(v => v.id === 'System')?.wires.map(wire) ?? [];
   for (const alarm of db.prepare('SELECT * FROM T_CURRENT_ALARM').all()) {
     const matches = assets.get(alarm.MEDN);
     const match = matches?.length === 1 ? matches[0] : undefined;
-    const expected = match && alarmMednColumns[match.device.table].some(column => match.device[column] === alarm.MEDN)
-      ? match.profile : undefined;
+    let expected;
+    if (systemCategories.includes(alarm.MECATEGORY) && alarm.MEDN == null) {
+      expected = systemAlarmProfile(alarm.MECATEGORY);
+    } else if (match && alarmMednColumns[match.device.table].some(column => match.device[column] === alarm.MEDN)) {
+      expected = match.profile;
+    }
     if (alarm.EVENTTYPE !== alarmFields(alarm.ALARMNAME).EVENTTYPE || !expected
       || Object.entries(expected).some(([key, value]) => key !== 'ports' && key !== 'MEDN' && value !== undefined && alarm[key] !== value)
       || (alarm.MOI && !expected.ports.some(port => alarm.MOI === `Port ID=${port.portIndex}`))

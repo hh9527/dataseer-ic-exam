@@ -37,7 +37,15 @@ export function alarmProfile(family, owner, ports, { metypeValues } = {}) {
     STREXT13: owner.projectId,
     PRODUCTNAME: owner.productName ?? owner.productmodel ?? '',
     MECATEGORY: alarmFamilies[family], METYPE: type,
-    ports: ports.filter(port => port.refParentNE === owner.id) };
+    ports: family === NET ? ports.filter(port => port.refParentNE === owner.id) : [] };
+}
+
+export function systemAlarmProfile(category) {
+  return {
+    MECATEGORY: category, MEDN: null, MENAME: null, METYPE: null, PRODUCTNAME: null,
+    STREXT8: null, STREXT13: null, LOCATION: '管理系统', MOI: '',
+    ...alarmFields('系统服务响应超时'), ports: [],
+  };
 }
 
 // Device-level monitoring scenarios; these names are synthetic alarm definitions,
@@ -107,6 +115,7 @@ const eventTypes = new Map([
   ['链路质量下降', 4],
   ['端口错误率升高', 4],
   ['SNMP 采集超时', 1],
+  ['系统服务响应超时', 1],
   ['服务器管理接口不可达', 1],
   ['OLT 管理通道异常', 1],
   ['存储缓存使用率过高', 18],

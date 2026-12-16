@@ -20,10 +20,11 @@ import {
   loadCatalog,
   loadModel,
   quote,
+  wire,
   validateOptions,
 } from './engine/schema.mjs';
 import { resolveVolumes, sharedBaseline } from './exams/registry.mjs';
-import { alarmEvent, alarmFamilies, alarmFields, alarmProfile } from './icloud-alarm-profiles.mjs';
+import { alarmEvent, alarmFamilies, alarmFields, alarmProfile, systemAlarmProfile } from './icloud-alarm-profiles.mjs';
 import { createAvailability } from './icloud-availability.mjs';
 import { categoryRandom } from './icloud-category-profiles.mjs';
 import { createKpiWaves } from './kpi-waveforms.mjs';
@@ -813,6 +814,17 @@ function generateDatabase(options, model, buildingBase = false) {
       row.ENDUTC = row.CLEARUTC;
       row.COMMENTUTC = row.ACKUTC;
       alarms.push(row);
+    }
+  }
+
+  // Keep device events intact. Use the existing event clock and tenant for
+  // one independent system event per published spelling.
+  const system = schemaCtx.enumDefinitions.get('T_CURRENT_ALARM.MECATEGORY')?.find(v => v.id === 'System');
+  if (alarms.length && system) {
+    const source = alarms.at(-1);
+    for (const category of system.wires.map(wire)) {
+      const { ports, ...profile } = systemAlarmProfile(category);
+      alarms.push({ ...source, ...profile, CSN: alarms.length + 1 });
     }
   }
 
