@@ -1,4 +1,4 @@
-import { NET, SRV, STO, PON, FC, COL, six, fiveVendor } from '../engine/device-domains.mjs';
+import { NET, SRV, STO, PON, COL, primaryDomains, siteDomains, vendorDomains } from '../engine/device-domains.mjs';
 import { registerPromotedRWitnesses, promotedRCounterexamples } from './r-week-fixtures.mjs';
 const day = 86400000;
 const hour = 3600000;
@@ -167,8 +167,8 @@ export default {
     const seg136 = "d.ipAddress LIKE '10.136.%'";
 
     // A 去重计数口语（001–006）
-    const vendorUnion = fiveVendor.map(t => `SELECT d.manufacturer FROM ${t} d`).join(' UNION ALL ');
-    w.add(d5(1), `SELECT u.manufacturer FROM (${vendorUnion}) u GROUP BY u.manufacturer`, 4, '口语基数词还原：「有那几个」数厂商个数不是设备台数；协作域无厂商字段不参与去重，五域并集口径须声明');
+    const vendorUnion = vendorDomains.map(t => `SELECT d.manufacturer FROM ${t} d`).join(' UNION ALL ');
+    w.add(d5(1), `SELECT u.manufacturer FROM (${vendorUnion}) u GROUP BY u.manufacturer`, 4, '口语基数词还原：「有那几个」数厂商个数不是设备台数；协作域无厂商字段不参与去重，主设备四表并集口径须声明');
     w.extra(d5(1), resources(COL, '1'), 5);
     w.add(d5(2), `SELECT d.classification FROM ${NET} d WHERE ${hq} AND d.unifiedStatus='0' GROUP BY d.classification`, 2);
     const typeUnion = [
@@ -176,10 +176,9 @@ export default {
       `SELECT d.classification AS type FROM ${SRV} d WHERE ${company} AND d.unifiedStatus='0'`,
       `SELECT d.subClassName AS type FROM ${STO} d WHERE ${company} AND d.unifiedStatus='0'`,
       `SELECT d.classification AS type FROM ${PON} d WHERE ${company} AND d.unifiedStatus='0'`,
-      `SELECT 'FcSwitch' AS type FROM ${FC} d WHERE ${company} AND d.unifiedStatus='0'`,
       `SELECT d.classification AS type FROM ${COL} d WHERE ${company} AND d.unifiedStatus='0'`,
     ].join(' UNION ALL ');
-    w.add(d5(3), `SELECT u.type FROM (${typeUnion}) u GROUP BY u.type`, 4, '跨域类别去重：网络/光接入/协作/服务器用 classification，存储用 subClassName，光纤交换无分类列按常量档；接入终端不计入设备，口径须声明');
+    w.add(d5(3), `SELECT u.type FROM (${typeUnion}) u GROUP BY u.type`, 4, '跨域类别去重：网络/光接入/协作/服务器用 classification，存储（含作为其子集的 FC 交换机）用 subClassName；接入终端不计入设备，口径须声明');
     w.add(d5(4), `SELECT DISTINCT t.vendor FROM EntTerminalElement t JOIN ${NET} d ON t.accessDeviceId=d.id WHERE d.name='Acc-SW-01'`, 2);
     w.add(d5(5), 'SELECT manufacturer FROM PhysicalServerDisk GROUP BY manufacturer', 2);
     w.extra(d5(5), 'SELECT 1 WHERE (SELECT count(DISTINCT manufacturer) FROM PhysicalServerDisk) < (SELECT count(*) FROM PhysicalServerDisk)');
@@ -229,9 +228,9 @@ export default {
     w.extra(d5(19), `SELECT d.id FROM ${NET} d JOIN EnterpriseNetworkLTP p ON p.refParentNE=d.id WHERE d.name='D5-有接口网络设备-01' GROUP BY d.id HAVING count(*)>=2`);
     w.add(d5(20), `SELECT o.id FROM ${PON} o WHERE o.name='D5-空挂OLT-01' AND o.classification='ne.category.olt' AND NOT EXISTS (SELECT 1 FROM ${PON} u WHERE u.parentOltResId=o.id AND u.classification='ne.category.pon.onu')`);
     w.extra(d5(20), `SELECT o.id FROM ${PON} o JOIN ${PON} u ON u.parentOltResId=o.id WHERE o.name='光接入设备-01' AND u.classification='ne.category.pon.onu' GROUP BY o.id HAVING count(*)>=3`);
-    const sixTenantUnion = six.map(t => `SELECT d.tenantId FROM ${t} d`).join(' UNION ALL ');
-    w.add(d5(21), `SELECT t.REL_TENANT_ID FROM V_TENANT t WHERE t.TENANT_NAME='D5-空载租户' AND NOT EXISTS (SELECT 1 FROM (${sixTenantUnion}) u WHERE u.tenantId=t.REL_TENANT_ID)`);
-    w.extra(d5(21), `SELECT u.tenantId FROM (${sixTenantUnion}) u WHERE u.tenantId=${tenant} GROUP BY u.tenantId HAVING count(*)>=30`);
+    const primaryTenantUnion = primaryDomains.map(t => `SELECT d.tenantId FROM ${t} d`).join(' UNION ALL ');
+    w.add(d5(21), `SELECT t.REL_TENANT_ID FROM V_TENANT t WHERE t.TENANT_NAME='D5-空载租户' AND NOT EXISTS (SELECT 1 FROM (${primaryTenantUnion}) u WHERE u.tenantId=t.REL_TENANT_ID)`);
+    w.extra(d5(21), `SELECT u.tenantId FROM (${primaryTenantUnion}) u WHERE u.tenantId=${tenant} GROUP BY u.tenantId HAVING count(*)>=30`);
 
     // E 极值存在口径（022–027）
     const coreWindow = `FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`;
@@ -270,7 +269,7 @@ export default {
     w.extra(d5(31), `SELECT d.id FROM ${PON} d WHERE d.name='D5-OLT-告警-01' AND d.classification='ne.category.olt'`, 1);
 
     // H #27-14 异常物理链路按站点计数（032）。共享基座已有 linkStatus=2，不另钉 build
-    const linkEnds = `(SELECT id, projectId FROM ${NET} UNION ALL SELECT id, projectId FROM ${SRV} UNION ALL SELECT id, projectId FROM ${STO} UNION ALL SELECT id, projectId FROM ${PON} UNION ALL SELECT id, projectId FROM ${FC})`;
+    const linkEnds = `(${siteDomains.map(t => `SELECT id, projectId FROM ${t}`).join(' UNION ALL ')})`;
     w.add(d5(32), `SELECT s.NAME, COUNT(DISTINCT l.id) AS n FROM EnterprisePhysicalLink l JOIN ${linkEnds} d ON (l.aNeResId=d.id OR l.zNeResId=d.id) JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE l.linkStatus IN (2,3,4) GROUP BY s.SITE_ID, s.NAME`, 1, '按站点分组计数异常物理链路：linkStatus IN (2,3,4)，同一站点内按链路身份去重');
 
     // I #27 表示过重回填（033–034）：只问台数时收敛输出形态；跨域台数勿五段手写拷贝
@@ -283,14 +282,8 @@ export default {
       AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`, 1);
     w.extra(d5(33), `SELECT d.id FROM ${NET} d WHERE d.name='Core-SW-01' AND ${sw}
       AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`, 1);
-    const hqDeviceUnion = [
-      `SELECT d.id FROM ${NET} d WHERE ${hq}`,
-      `SELECT d.id FROM ${SRV} d WHERE ${hq}`,
-      `SELECT d.id FROM ${STO} d WHERE ${hq}`,
-      `SELECT d.id FROM ${FC} d WHERE ${hq}`,
-      `SELECT d.id FROM ${PON} d WHERE ${hq}`,
-    ].join(' UNION ALL ');
-    w.add(d5(34), `SELECT u.id FROM (${hqDeviceUnion}) u`, 5, '江州总部跨域设备台数单值：五域站点归属合并；协作无站点关系不纳入；勿按域手写五段答卷模板');
+    const hqDeviceUnion = siteDomains.map(t => `SELECT d.id FROM ${t} d WHERE ${hq}`).join(' UNION ALL ');
+    w.add(d5(34), `SELECT u.id FROM (${hqDeviceUnion}) u`, 5, '江州总部跨域设备台数单值：主设备站点归属合并（含 FC 交换机，协作无站点关系不纳入）；勿按域手写五段答卷模板');
 
     // R20261207 收口升格题（035–045）
     registerPromotedRWitnesses(w, sql, 'D5');
