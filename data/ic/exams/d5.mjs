@@ -6,7 +6,7 @@ const d5 = n => `D5-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D5',
-  questionCount: 45,
+  questionCount: 50,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -157,6 +157,67 @@ export default {
       acked: 1,
       cleared: 0,
     });
+
+    // 16. #43-10：最近 30 天平均发送带宽利用率超过 10% 的 ONU 与低档对照
+    const onuOutOlt = builder.addDevice(PON, 'onu-out-olt-01', {
+      ...place, name: 'D5-ONU发送OLT-01', classification: 'ne.category.olt', manufacturer: '华为', productName: 'MA5600', unifiedStatus: '0',
+    });
+    const onuOutHigh = builder.addDevice(PON, 'onu-out-high-01', {
+      ...place, name: 'D5-发送ONU高-01', classification: 'ne.category.pon.onu', parentOltResId: onuOutOlt.id, manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.overrideMetric(onuOutHigh, 'PonDeviceOnuKPI', 'ifOutBandRate', () => 25);
+    const onuOutLow = builder.addDevice(PON, 'onu-out-low-01', {
+      ...place, name: 'D5-发送ONU低-01', classification: 'ne.category.pon.onu', parentOltResId: onuOutOlt.id, manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.overrideMetric(onuOutLow, 'PonDeviceOnuKPI', 'ifOutBandRate', () => 5);
+
+    // 17. #43-17：江州总部 V3.2 OLT（非 MA5800、避开 10.136/10.99、不挂管理通道异常）+ OMCI 链路与 SBS/V2.8 对照
+    const hqPlace = { tenantId: shared.hq.TENANT_ID, projectId: shared.hq.SITE_ID };
+    const oltV32 = builder.addDevice(PON, 'hq-v32-olt-01', {
+      ...hqPlace, name: 'D5-V32-OLT-01', classification: 'ne.category.olt', manufacturer: '华为',
+      productName: 'MA5600', neOsVersion: 'V3.2', version: 'V3.2', ipAddress: '172.16.50.1', unifiedStatus: '0',
+    });
+    const onuV32 = builder.addDevice(PON, 'hq-v32-onu-01', {
+      ...hqPlace, name: 'D5-V32-ONU-01', classification: 'ne.category.pon.onu', parentOltResId: oltV32.id,
+      manufacturer: '华为', unifiedStatus: '0',
+    });
+    const oltV28 = builder.addDevice(PON, 'hq-v28-olt-01', {
+      ...hqPlace, name: 'D5-V28-OLT-01', classification: 'ne.category.olt', manufacturer: '华为',
+      productName: 'MA5600', neOsVersion: 'V2.8', version: 'V2.8', ipAddress: '172.16.50.2', unifiedStatus: '0',
+    });
+    builder.addLink(oltV32, onuV32, 'v32-omci-01', { name: 'D5-V32-OMCI链路-01', linkStatus: 0, linkType: 13 });
+    builder.addLink(oltV32, oltV28, 'v32-sbs-ctrl-01', { name: 'D5-V32-SBS对照链路-01', linkStatus: 0, linkType: 2 });
+
+    // 18. #43-18：江州总部 MAC 9E-CB-73-D5-00-48 网络设备万兆链路（speed='10000'）与千兆对照
+    const mac48Dev = builder.addDevice(NET, 'hq-mac48-01', {
+      ...hqPlace, name: 'D5-万兆MAC设备-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为',
+      mac: '9E-CB-73-D5-00-48', ipAddress: '172.16.51.1', unifiedStatus: '0',
+    });
+    const mac48Peer = builder.addDevice(NET, 'hq-mac48-peer-01', {
+      ...hqPlace, name: 'D5-万兆MAC对端-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为',
+      mac: '9E-CB-73-D5-00-49', ipAddress: '172.16.51.2', unifiedStatus: '0',
+    });
+    builder.addLink(mac48Dev, mac48Peer, 'mac48-10g-01', { name: 'D5-万兆链路-01', linkStatus: 0, linkType: 2, speed: '10000' });
+    builder.addLink(mac48Dev, mac48Peer, 'mac48-1g-01', { name: 'D5-千兆对照链路-01', linkStatus: 0, linkType: 2, speed: '1000' });
+
+    // 19. #43-20：专属告警 OLT 均值人群（样本数不均，反例只清除专属人群，避免击穿 D5-031）
+    const avgOlt1 = builder.addDevice(PON, 'avg-alarm-olt-01', {
+      ...place, name: 'D5-OLT-均值告警-01', classification: 'ne.category.olt', manufacturer: '华为', productName: 'MA5600', unifiedStatus: '0',
+    });
+    builder.addAlarm(avgOlt1, { name: 'OLT 管理通道异常', occurOffsetMs: -3 * hour, severity: 1, acked: 1, cleared: 0 });
+    builder.overrideMetric(avgOlt1, 'PonDeviceKPI', 'neContrlableRate', () => 30);
+
+    const avgOlt2 = builder.addDevice(PON, 'avg-alarm-olt-02', {
+      ...place, name: 'D5-OLT-均值告警-02', classification: 'ne.category.olt', manufacturer: '华为', productName: 'MA5600', unifiedStatus: '0',
+    });
+    builder.addAlarm(avgOlt2, { name: 'OLT 管理通道异常', occurOffsetMs: -4 * hour, severity: 1, acked: 1, cleared: 0 });
+    builder.overrideMetric(avgOlt2, 'PonDeviceKPI', 'neContrlableRate', () => 60);
+    builder.addMetricGap(avgOlt2, 'PonDeviceKPI', anchorMs - 20 * day, anchorMs - 10 * day);
+
+    // 20. #43-22：江州总部补充专属 SPL，确保 OLT/ONU/SPL 三类 PON 光设备齐全
+    builder.addDevice(PON, 'hq-spl-01', {
+      ...hqPlace, name: 'D5-总部SPL-01', classification: 'ne.category.pon.spl', parentOltResId: shared.olts[0].id, unifiedStatus: '0',
+    });
   },
 
   registerWitnesses(w, sql) {
@@ -294,6 +355,45 @@ export default {
 
     // R20261207 收口升格题（035–045）
     registerPromotedRWitnesses(w, sql, 'D5');
+
+    // J #43 补题（046–050）
+    w.add(d5(46), `SELECT d.id FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.classification='ne.category.pon.onu' AND d.name='D5-发送ONU高-01' AND ${recent(30)}
+      GROUP BY d.id HAVING AVG(k.ifOutBandRate)>10`, 1);
+    w.extra(d5(46), `SELECT d.id FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.classification='ne.category.pon.onu' AND d.name='D5-发送ONU低-01' AND ${recent(30)}
+      GROUP BY d.id HAVING AVG(k.ifOutBandRate)<=10`, 1);
+
+    w.add(d5(47), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l
+      JOIN ${PON} d ON (l.aNeResId=d.id OR l.zNeResId=d.id)
+      JOIN V_SITE s ON d.projectId=s.SITE_ID
+      WHERE s.NAME='江州总部' AND d.classification='ne.category.olt' AND d.neOsVersion='V3.2' AND l.linkType=13`, 1);
+    w.extra(d5(47), `SELECT l.id FROM EnterprisePhysicalLink l WHERE l.name='D5-V32-SBS对照链路-01' AND l.linkType=2`, 1);
+    w.extra(d5(47), `SELECT d.id FROM ${PON} d WHERE d.name='D5-V28-OLT-01' AND d.neOsVersion='V2.8'`, 1);
+
+    w.add(d5(48), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l
+      JOIN ${NET} d ON (l.aNeResId=d.id OR l.zNeResId=d.id)
+      JOIN V_SITE s ON d.projectId=s.SITE_ID
+      WHERE s.NAME='江州总部' AND d.mac='9E-CB-73-D5-00-48' AND l.speed='10000'`, 1);
+    w.extra(d5(48), `SELECT l.id FROM EnterprisePhysicalLink l WHERE l.name='D5-千兆对照链路-01' AND l.speed='1000'`, 1);
+
+    const avgAlarmWhere = `d.name IN ('D5-OLT-均值告警-01','D5-OLT-均值告警-02') AND d.classification='ne.category.olt'
+      AND k.neContrlableRate IS NOT NULL AND ${recent(30)}
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0)`;
+    w.add(d5(49), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${avgAlarmWhere} GROUP BY d.id`, 2,
+      '先以 OLT 管理通道异常（CLEARED=0）限定 OLT 人群，再取近 30 天实际采样均值（缺样不补零）；样本数不均时样本合并均值与两级设备均值不等，须声明聚合层级');
+    w.extra(d5(49), `SELECT 1 WHERE (SELECT COUNT(DISTINCT cnt) FROM (
+      SELECT COUNT(*) AS cnt FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${avgAlarmWhere} GROUP BY d.id
+    )) > 1`);
+    w.extra(d5(49), `SELECT AVG(k.neContrlableRate) AS rate FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.classification='ne.category.olt' AND k.neContrlableRate IS NOT NULL AND ${recent(30)}
+        AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0)`, 1);
+
+    w.add(d5(50), `SELECT d.classification FROM ${PON} d WHERE ${hq}
+      AND d.classification IN ('ne.category.olt','ne.category.pon.onu','ne.category.pon.spl')
+      GROUP BY d.classification`, 3);
+    w.extra(d5(50), `SELECT d.id FROM ${PON} d WHERE ${hq} AND d.name='D5-总部SPL-01' AND d.classification='ne.category.pon.spl'`, 1);
+    w.extra(d5(50), `SELECT d.id FROM ${PON} d WHERE ${hq}`, 5);
   },
 
   counterexamples: [
@@ -309,6 +409,11 @@ export default {
     { questionId: d5(24), checkIndex: 2, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-不可达率低-01')`, sharedFixture: false },
     { questionId: d5(29), checkIndex: 0, sql: "UPDATE EnterpriseSlot SET functionType='PWR' WHERE name LIKE 'D5-风扇插槽-%'", sharedFixture: false },
     { questionId: d5(33), checkIndex: 1, sql: `UPDATE T_CURRENT_ALARM SET CLEARED=1 WHERE MENAME='D5-有告警交换机-云栖-01' AND CLEARED=0`, sharedFixture: false },
+    { questionId: d5(46), checkIndex: 0, sql: `UPDATE PonDeviceOnuKPI SET ifOutBandRate=5 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-发送ONU高-01')`, sharedFixture: false },
+    { questionId: d5(47), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET linkType=2 WHERE name='D5-V32-OMCI链路-01'", sharedFixture: false },
+    { questionId: d5(48), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET speed='1000' WHERE name='D5-万兆链路-01'", sharedFixture: false },
+    { questionId: d5(49), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D5-OLT-均值告警-01','D5-OLT-均值告警-02') AND CLEARED=0", sharedFixture: false },
+    { questionId: d5(50), checkIndex: 1, sql: `UPDATE ${PON} SET projectId=(SELECT SITE_ID FROM V_SITE WHERE NAME='D5-统计口径测试站点'), tenantId=(SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江南云栖数字科技有限公司') WHERE name='D5-总部SPL-01'`, sharedFixture: false },
     ...promotedRCounterexamples.filter(c => c.questionId.startsWith('D5-')),
   ],
 };
