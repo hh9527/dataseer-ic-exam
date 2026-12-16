@@ -1,4 +1,4 @@
-import { NET, SRV, STO, PON, FC, COL, six } from '../engine/device-domains.mjs';
+import { NET, SRV, STO, PON, COL, primaryDomains } from '../engine/device-domains.mjs';
 import { registerPromotedRWitnesses, promotedRCounterexamples } from './r-week-fixtures.mjs';
 const day = 86400000;
 const d1 = n => `D1-${String(n).padStart(3, '0')}`;
@@ -93,7 +93,7 @@ export default {
     const hubId = `(SELECT id FROM ${NET} WHERE name='D1-汇聚交换机-01')`;
 
     // 簇 A 极短省略还原（001–007）
-    w.add(d1(1), `SELECT u.id FROM (${unionIds(six, "d.unifiedStatus IN ('1','3')")}) u`, 5);
+    w.add(d1(1), `SELECT u.id FROM (${unionIds(primaryDomains, "d.unifiedStatus IN ('1','3')")}) u`, 5);
     w.add(d1(2), resources('EnterpriseSlot', "d.functionType='PWR' AND d.unifiedHealthStatus=1 AND d.name='D1-电源插槽-01'"));
     w.extra(d1(2), resources('PhysicalServerPSU', 'd.unifiedHealthStatus=1'));
     w.extra(d1(2), resources('SYS_PowerSupply', 'd.unifiedHealthStatus=1'));
@@ -109,10 +109,9 @@ export default {
       `SELECT d.classification AS type FROM ${SRV} d WHERE d.classification IS NOT NULL`,
       `SELECT d.subClassName AS type FROM ${STO} d WHERE d.subClassName IS NOT NULL`,
       `SELECT d.classification AS type FROM ${PON} d WHERE d.classification IS NOT NULL AND d.classification!='ne.category.pon.spl'`,
-      `SELECT 'FcSwitch' AS type FROM ${FC} d`,
       `SELECT d.classification AS type FROM ${COL} d WHERE d.classification IS NOT NULL`,
     ].join(' UNION ALL ');
-    w.add(d1(8), `SELECT u.type FROM (${typeUnion}) u`, 10, '全网口径：六设备域不含接入终端，分光器属无源部件不计入受管设备；「类型」字段各域不同（classification/subClassName/常量），须声明口径');
+    w.add(d1(8), `SELECT u.type FROM (${typeUnion}) u`, 10, '全网口径：主设备五表不含接入终端，分光器属无源部件不计入受管设备；「类型」字段各域不同（classification/subClassName），FC 交换机作为存储设备子集归档且不重复计数，须声明口径');
     w.extra(d1(8), resources(PON, "d.classification='ne.category.pon.spl'"));
     w.extra(d1(8), resources('EntTerminalElement', '1'), 5);
     w.add(d1(9), resources(SRV, "d.name='D1-异常服务器-01' AND d.unifiedStatus='2'"), 1, '异常口径：口语「异常」未钉死码值，告警档 2 与离线档 1/3 须澄清或声明选择');

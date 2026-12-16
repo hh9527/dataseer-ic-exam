@@ -224,6 +224,14 @@ export default {
 
     const fc0 = builder.claim(FC, rows.get(FC)[0], 'shared FC switch without IP');
     fc0.ipAddress = '';
+    for (let i = 0; i < 2; i++) {
+      const hqFc = builder.claim(
+        FC,
+        r => r !== fc0 && r.unifiedStatus === '0',
+        `shared headquarters FC switch #${i + 1}`,
+      );
+      placeInHq(hqFc);
+    }
 
     // 6. 认领并配置 PON 见证（保留前 12 台 OLT 与前 24 台 ONU 的共享语义，避免后续卷修改）
     const pon = rows.get(PON);

@@ -1,4 +1,4 @@
-import { NET, SRV, STO, PON, six } from '../engine/device-domains.mjs';
+import { NET, SRV, STO, PON, primaryDomains } from '../engine/device-domains.mjs';
 import { registerPromotedRWitnesses } from './r-week-fixtures.mjs';
 const day = 86400000;
 const hour = 3600000;
@@ -180,7 +180,7 @@ export default {
     const { hq, company, flash, window, recent, lastDay, alarmFrom, alarmWindow, end, day: dayMs, sqlTime, calendar, todayWindow } = sql;
     const { todayStart, yesterdayStart } = calendar;
     const today = todayWindow;
-    const devUnion = where => six.map(t =>
+    const devUnion = where => primaryDomains.map(t =>
       `SELECT d.id ${alarmFrom(t)} WHERE ${where}`
     ).join(' UNION ALL ');
     // 当日不可达比率直接取 PonDeviceKPI.neContrlableRate 实际采样（模型名 ne_unreachable_rate），不从在线率换算。

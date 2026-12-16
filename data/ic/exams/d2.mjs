@@ -1,4 +1,4 @@
-import { NET, SRV, STO, PON, six } from '../engine/device-domains.mjs';
+import { NET, SRV, STO, PON, primaryDomains } from '../engine/device-domains.mjs';
 import { createZonedCalendar } from '../engine/time-zone.mjs';
 const day = 86400000;
 const d2 = n => `D2-${String(n).padStart(3, '0')}`;
@@ -93,7 +93,7 @@ export default {
     const yesterdayMorning = calendar.atDayOffset(-1, 6, 30);
     const yesterdayAfternoon = calendar.atDayOffset(-1, 14, 30);
     const coreId = `(SELECT id FROM ${NET} WHERE name='Core-SW-01')`;
-    const alarmDevUnion = where => six.map(t =>
+    const alarmDevUnion = where => primaryDomains.map(t =>
       `SELECT d.projectId ${alarmFrom(t)} WHERE ${where}`
     ).join(' UNION ALL ');
 
@@ -129,12 +129,12 @@ export default {
     w.add(d2(16), `SELECT l.id FROM EnterprisePhysicalLink l WHERE (l.aNeResId=${coreId} AND l.aPortName='GigabitEthernet0/0/1') OR (l.zNeResId=${coreId} AND l.zPortName='GigabitEthernet0/0/1')`, 3);
     w.add(d2(17), `SELECT t.accessDeviceId, t.accessIfName FROM EntTerminalElement t WHERE t.mac='9E-CB-73-D2-00-17'`, 2, '同 MAC 多命中：至少两台终端共享该 MAC，接入设备不同，如实列出全部，不得静默取首条');
     w.add(d2(18), `SELECT DISTINCT u.projectId FROM (${alarmDevUnion(`a.SEVERITY=1 AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart}`)}) u`, 3);
-    w.add(d2(19), `SELECT DISTINCT u.tenantId FROM (${six.map(t => `SELECT d.tenantId FROM ${t} d WHERE d.unifiedStatus='2'`).join(' UNION ALL ')}) u`, 2);
+    w.add(d2(19), `SELECT DISTINCT u.tenantId FROM (${primaryDomains.map(t => `SELECT d.tenantId FROM ${t} d WHERE d.unifiedStatus='2'`).join(' UNION ALL ')}) u`, 2);
     w.add(d2(20), `SELECT k.ts FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`, 3, '核心口径：「核心网络设备」无分类字段，澄清钉死 Core-SW-01');
     w.add(d2(21), `SELECT a.SEVERITY, COUNT(*) AS cnt FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.ipAddress LIKE '10.%' AND a.CLEARED=0 GROUP BY a.SEVERITY`, 3);
 
     // D 排名链（022–025）
-    const offlineUnion = six.map(t => `SELECT d.projectId FROM ${t} d WHERE d.unifiedStatus IN ('1','3')`).join(' UNION ALL ');
+    const offlineUnion = primaryDomains.map(t => `SELECT d.projectId FROM ${t} d WHERE d.unifiedStatus IN ('1','3')`).join(' UNION ALL ');
     w.add(d2(22), `SELECT u.projectId FROM (${offlineUnion}) u GROUP BY u.projectId ORDER BY COUNT(*) DESC, u.projectId ASC LIMIT 5`, 5);
     if (end === todayStart) w.boundary(d2(23), "客户端当地今日零点的当天窗口为空");
     else w.add(d2(23), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN ${NET} d ON k.parentId=d.id WHERE d.name='Core-SW-01' AND ${todayWindow} ORDER BY k.ifOutBandRate DESC LIMIT 1`, end - todayStart < 3600000 ? 0 : 1);

@@ -1,8 +1,8 @@
 import { isIP } from 'node:net';
 import { alarmDeviceMatch } from './engine/sql-helpers.mjs';
-import { NET, SRV, STO, PON, FC, COL, six, alarmMednColumns } from './engine/device-domains.mjs';
+import { NET, SRV, STO, PON, FC, COL, primaryDomains, siteDomains, alarmMednColumns } from './engine/device-domains.mjs';
 import { alarmFields, alarmProfile } from './icloud-alarm-profiles.mjs';
-import { ipv4Fields, ipv6Fields, iso, leaves, quote, wire } from './engine/schema.mjs';
+import { ipv4Fields, ipv6Fields, iso, quote, storageFcCommonColumns, wire } from './engine/schema.mjs';
 
 function scopeSQL(dataset, alias, bindings, model) {
   return dataset.scope.map(predicate => {
@@ -26,7 +26,7 @@ function relationSQL(key) {
   return `(${parts.map(relationSQL).join(operator === 'And' ? ' AND ' : ' OR ')})`;
 }
 
-const deviceFamiliesSQL = [NET, SRV, STO, PON, FC]
+const deviceFamiliesSQL = siteDomains
   .map(table => `SELECT id, name, ipAddress FROM ${quote(table)}`)
   .join(' UNION ALL ');
 
@@ -77,7 +77,8 @@ export function hasValidationFailures(checks) {
     || checks.invalidLinkRedundancy.length > 0
     || checks.invalidChildOwnership.length > 0
     || checks.invalidAlarmClearTimes.length > 0
-    || checks.invalidNonEthernetPorts.length > 0;
+    || checks.invalidNonEthernetPorts.length > 0
+    || (checks.invalidStorageFcSubset?.length ?? 0) > 0;
 }
 
 export function validate(db, model, counts, { anchor, start, examProfile = false, anomalies = [], integrity = 'full' } = {}) {
@@ -106,6 +107,7 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
     invalidChildOwnership: [],
     invalidAlarmClearTimes: [],
     invalidNonEthernetPorts: [],
+    invalidStorageFcSubset: [],
   };
 
   for (const [table, parentTable, key, predicate] of [
@@ -133,17 +135,96 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
     }
   }
 
+  const metypeDataset = model.datasets.find(d => d.table === 'T_CURRENT_ALARM');
+  const metypeDim = metypeDataset ? model.dimensions.find(d => d.dataset === metypeDataset.id && d.column === 'METYPE') : null;
+  const metypeValues = metypeDim ? metypeDim.values.map(v => wire(v.wires[0])) : [];
+
+  const commonCols = storageFcCommonColumns(model);
+  const stoFcRows = db.prepare(`SELECT * FROM ${quote(STO)} WHERE deviceType='fcswitch' OR subClassName=?`).all(FC);
+  const fcRows = db.prepare(`SELECT * FROM ${quote(FC)}`).all();
+  const stoFcById = new Map();
+  for (const row of stoFcRows) {
+    if (row.deviceType !== 'fcswitch' || row.subClassName !== FC) {
+      checks.invalidStorageFcSubset.push({ id: row.id, reason: 'inconsistent-fc-marker' });
+    }
+    if (stoFcById.has(row.id)) {
+      checks.invalidStorageFcSubset.push({ id: row.id, reason: 'duplicate-sto-fc-id' });
+    } else {
+      stoFcById.set(row.id, row);
+    }
+  }
+  const fcById = new Map();
+  for (const row of fcRows) {
+    if (fcById.has(row.id)) {
+      checks.invalidStorageFcSubset.push({ id: row.id, reason: 'duplicate-fc-id' });
+    } else {
+      fcById.set(row.id, row);
+    }
+    if (!stoFcById.has(row.id)) {
+      checks.invalidStorageFcSubset.push({ id: row.id, reason: 'orphan-fc-row' });
+    }
+  }
+  const fcCapacityCols = ['totalCapacity', 'totalStoragePoolCapacity', 'usedCapacity', 'unUsedCapacity', 'usedCapacityRate'];
+  for (const stoRow of stoFcRows) {
+    const fcRow = fcById.get(stoRow.id);
+    if (!fcRow) {
+      checks.invalidStorageFcSubset.push({ id: stoRow.id, reason: 'missing-fc-row' });
+      continue;
+    }
+    for (const col of commonCols) {
+      if (stoRow[col] !== fcRow[col]) {
+        checks.invalidStorageFcSubset.push({
+          id: stoRow.id,
+          reason: 'common-column-mismatch',
+          column: col,
+          stoValue: stoRow[col],
+          fcValue: fcRow[col],
+        });
+      }
+    }
+    for (const col of fcCapacityCols) {
+      if (stoRow[col] !== null || fcRow[col] !== null) {
+        checks.invalidStorageFcSubset.push({
+          id: stoRow.id,
+          reason: 'non-null-fc-capacity',
+          column: col,
+          stoValue: stoRow[col],
+          fcValue: fcRow[col],
+        });
+      }
+    }
+  }
+
   const ports = db.prepare('SELECT * FROM EnterpriseNetworkLTP').all();
+  const stoFcLogicalMap = new Map();
   const assets = new Map();
-  for (const family of six) {
+  for (const family of primaryDomains) {
     for (const owner of db.prepare(`SELECT * FROM ${quote(family)}`).iterate()) {
-      const profile = alarmProfile(family, owner, ports);
+      const profile = alarmProfile(family, owner, ports, { metypeValues });
       const device = { table: family, id: owner.id, sn: owner.sn };
+      if (family === STO && owner.deviceType === 'fcswitch' && owner.subClassName === FC && !stoFcLogicalMap.has(owner.id)) {
+        stoFcLogicalMap.set(owner.id, owner);
+      }
       for (const identifier of new Set([owner.id, owner.sn])) {
         if (identifier == null || identifier === '') continue;
         if (!assets.has(identifier)) assets.set(identifier, []);
         assets.get(identifier).push({ device, profile });
       }
+    }
+  }
+  const seenStoFcIds = new Set();
+  for (const fcOwner of fcRows) {
+    const pairedSto = stoFcLogicalMap.get(fcOwner.id);
+    if (pairedSto && pairedSto.sn === fcOwner.sn && !seenStoFcIds.has(fcOwner.id)) {
+      seenStoFcIds.add(fcOwner.id);
+      continue;
+    }
+    const profile = alarmProfile(FC, fcOwner, ports, { metypeValues });
+    const device = { table: FC, id: fcOwner.id, sn: fcOwner.sn };
+    for (const identifier of new Set([fcOwner.id, fcOwner.sn])) {
+      if (identifier == null || identifier === '') continue;
+      if (!assets.has(identifier)) assets.set(identifier, []);
+      assets.get(identifier).push({ device, profile });
     }
   }
   for (const [value, matches] of assets) {
@@ -172,8 +253,7 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
   }
 
   for (const [table, predicate] of [
-    ...[STO, FC].map(table => [table,
-      'totalCapacity <= 0 OR usedCapacity < 0 OR unUsedCapacity < 0 OR abs(totalCapacity-usedCapacity-unUsedCapacity)>0.001 OR abs(usedCapacityRate-usedCapacity/totalCapacity)>0.000001 OR usedCapacityRate < 0 OR usedCapacityRate > 1']),
+    [STO, "deviceType='storage' AND (totalCapacity IS NULL OR totalCapacity <= 0 OR usedCapacity IS NULL OR usedCapacity < 0 OR unUsedCapacity IS NULL OR unUsedCapacity < 0 OR usedCapacityRate IS NULL OR usedCapacityRate < 0 OR usedCapacityRate > 1 OR abs(totalCapacity-usedCapacity-unUsedCapacity)>0.001 OR abs(usedCapacityRate-usedCapacity/totalCapacity)>0.000001)"],
     ['ServerDeviceKPI', 'peakPower < averagePower OR systemPower < 0 OR averagePower < 0'],
     ['StorageHardDriveKPI', 'utility < 0 OR utility > 100 OR avgreadiosize < 0 OR avgwriteiosize < 0'],
     ['StorageDeviceKPI', 'cpuusage < 0 OR cpuusage > 100 OR memoryusage < 0 OR memoryusage > 100'],
@@ -266,6 +346,7 @@ export function validate(db, model, counts, { anchor, start, examProfile = false
   for (const [resource, metric] of Object.entries(cpuSources)) {
     const missing = db.prepare(`SELECT r.id FROM ${quote(resource)} r WHERE NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id)`).all();
     checks.missingCpuSeries.push(...missing.map(row => ({ resource, id: row.id, metric })));
+    if (resource === FC) continue;
     const missingAlarms = db.prepare(`SELECT a.CSN, a.MEDN FROM T_CURRENT_ALARM a JOIN ${quote(resource)} r ON ${alarmDeviceMatch(resource, 'r')}
       WHERE NOT EXISTS (SELECT 1 FROM ${quote(metric)} k WHERE k.resId=r.id AND k.ts >= strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch')
         AND k.ts < strftime('%Y-%m-%dT00:00:00.000Z', a.OCCURUTC / 1000, 'unixepoch', '+1 day'))`).all();

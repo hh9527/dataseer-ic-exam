@@ -61,7 +61,7 @@ C1 卷共 38 题（C1-001–C1-038），考察维度为「把多个数据域的�
 
 ## 契约核实与落地调整
 
-- 跨域设备口径 = 模型 `DeviceBase` 六设备域（网络/服务器/存储/光接入/光纤交换/协作，均发布 unifiedStatus）；接入终端 `EntTerminalElement` 无 device_cast，不属于跨域设备，仅 C1-035 单域归属题使用
+- 跨域设备口径 = 模型 `DeviceBase` 五张主设备表（网络/服务器/存储含 FC 交换机子集/光接入/协作，均发布 unifiedStatus）；FC 交换机是 `HuaweiStorageDevice` 的子集（`deviceType='fcswitch'`）并 1:1 对应 `FCSwitchDevice` 扩展表，按六类业务域汇总或分域统计时须避免重复计数；接入终端 `EntTerminalElement` 无 device_cast，不属于跨域设备，仅 C1-035 单域归属题使用
 - C1-007/021 将网络设备和 PON 设备已发布的 CPU 利用率度量对齐合并
 - 存储 KPI 列小写：`StorageDeviceKPI.cpuusage`/`memoryusage`，C1-019/020/022/023 如实引用
 - 协作域 `EntCollaborationElement` 未发布 manufacturer，C1-008 厂商分布取网络/服务器/存储/PON/FC 五域并显式声明排除协作域
