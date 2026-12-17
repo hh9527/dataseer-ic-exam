@@ -5,7 +5,7 @@ const d2 = n => `D2-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D2',
-  questionCount: 29,
+  questionCount: 34,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -124,6 +124,74 @@ export default {
       name: 'D2-故障电源非华为插槽-01', slotNativeId: 'D2-PWR-NONHW-01',
       functionType: 'PWR', unifiedHealthStatus: 2,
     });
+
+    // 9. #43-4：澄川客户非总部站点（智造园区）在线/离线接入交换机与终端，使全租户命中严格大于总部
+    const mfgPlace = { tenantId: shared.manufacturing.TENANT_ID, projectId: shared.manufacturing.SITE_ID };
+    const mfgOnlineSw = builder.addDevice(NET, 'mfg-hub-01', {
+      ...mfgPlace, name: 'D2-智造接入交换机-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.addTerminal(mfgOnlineSw, 'mfg-term-01', { name: 'D2-智造终端-01', status: 1 });
+    builder.addTerminal(mfgOnlineSw, 'mfg-term-02', { name: 'D2-智造终端-02', status: 1 });
+    const mfgOfflineSw = builder.addDevice(NET, 'mfg-off-hub-01', {
+      ...mfgPlace, name: 'D2-智造离线交换机-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '1',
+    });
+    builder.addTerminal(mfgOfflineSw, 'mfg-off-term-01', { name: 'D2-智造离线终端-01', status: 1 });
+
+    // 10. #43-13：澄川租户下专属网络设备与服务器未清除告警，另配已清除告警对照设备
+    const companyAlarmNet = builder.addDevice(NET, 'company-uncleared-net-01', {
+      ...mfgPlace, name: 'D2-澄川未清除网络-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.addAlarm(companyAlarmNet, { name: '设备重启', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
+    const companyAlarmSrv = builder.addDevice(SRV, 'company-uncleared-srv-01', {
+      ...mfgPlace, name: 'D2-澄川未清除服务器-01', classification: 'ne.category.server.rack', manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.addAlarm(companyAlarmSrv, { name: '系统负载过高', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
+    const companyClearedSrv = builder.addDevice(SRV, 'company-cleared-srv-01', {
+      ...mfgPlace, name: 'D2-澄川已清除对照-01', classification: 'ne.category.server.rack', manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.addAlarm(companyClearedSrv, { name: '系统负载过高', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -3 * day });
+
+    // 11. #43-19：指定创建时间（UTC 2026-06-15 07:13:44）站点 + MAC 交换机 + 不同 linkType 链路
+    const createTimeSite = builder.addSite('create-time-site', {
+      TENANT_ID: otherTenantId,
+      NAME: 'D2-创建时间测试站点',
+      ALIAS: 'D2-创建时间测试站点',
+      CREATE_TIME: Date.parse('2026-06-15T07:13:44.000Z'),
+    });
+    const ctPlace = { tenantId: otherTenantId, projectId: createTimeSite.SITE_ID };
+    const swMac32 = builder.addDevice(NET, 'mac32-sw-01', {
+      ...ctPlace, name: 'D2-MAC链路交换机-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0', mac: '9E-CB-73-D2-00-32',
+    });
+    const swMacPeer = builder.addDevice(NET, 'mac32-peer-01', {
+      ...ctPlace, name: 'D2-MAC链路对端-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0', mac: '9E-CB-73-D2-00-33',
+    });
+    builder.addLink(swMac32, swMacPeer, 'mac32-lldp', { name: 'D2-MAC32-LLDP链路', linkStatus: 0, linkType: 1 });
+    builder.addLink(swMacPeer, swMac32, 'mac32-sbs', { name: 'D2-MAC32-SBS链路', linkStatus: 0, linkType: 2 });
+
+    // 12. #43-21：江州总部 172.16.37.2 交换机上的双向与单向对照物理链路
+    const hqPlace = { tenantId: hq.TENANT_ID, projectId: hq.SITE_ID };
+    const dirSwA = builder.addDevice(NET, 'bidir-sw-a', {
+      ...hqPlace, name: 'D2-双向链路交换机-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0', ipAddress: '172.16.37.2',
+    });
+    const dirSwZ = builder.addDevice(NET, 'bidir-sw-z', {
+      ...hqPlace, name: 'D2-双向链路对端-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0', ipAddress: '172.16.37.3',
+    });
+    builder.addLink(dirSwA, dirSwZ, 'dir-bidir', { name: 'D2-双向链路-01', linkStatus: 0, linkType: 2, direction: 'bidirectional' });
+    builder.addLink(dirSwA, dirSwZ, 'dir-unidir', { name: 'D2-单向对照链路-01', linkStatus: 0, linkType: 2, direction: 'unidirectional' });
+
+    // 13. #43-23：江州总部三告警析取交换机（occurOffsetMs 设为 -3 天，避开 D4-034 今天配置变更未保存反例）
+    const orSwMgmt = builder.addDevice(NET, 'or-alarm-mgmt-01', {
+      ...hqPlace, name: 'D2-析取告警交换机-01', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.addAlarm(orSwMgmt, { name: '管理通道不可达', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
+    const orSwCfg = builder.addDevice(NET, 'or-alarm-cfg-01', {
+      ...hqPlace, name: 'D2-析取告警交换机-02', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.addAlarm(orSwCfg, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
+    const orSwCtrl = builder.addDevice(NET, 'or-alarm-ctrl-01', {
+      ...hqPlace, name: 'D2-析取对照交换机-03', classification: 'LSW', typeId: 'Lsw', manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.addAlarm(orSwCtrl, { name: '设备重启', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
   },
 
   registerWitnesses(w, sql) {
@@ -224,6 +292,52 @@ export default {
     w.extra(d2(29), `SELECT d.id FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id
       WHERE s.name='D2-故障电源非华为插槽-01' AND s.functionType='PWR' AND s.unifiedHealthStatus=2
         AND d.unifiedStatus='0' AND d.manufacturer='新华三'`);
+
+    // 030：澄川客户下接入在线设备的终端列表（#43-4，覆盖非总部站点，且租户命中 > 总部）
+    const onlineDevUnion = `SELECT id, tenantId, projectId, unifiedStatus, name FROM ${NET} UNION ALL SELECT id, tenantId, projectId, unifiedStatus, name FROM ${PON}`;
+    w.add(d2(30), `SELECT t.resId FROM EntTerminalElement t JOIN (${onlineDevUnion}) d ON t.accessDeviceId=d.id
+      JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+      WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司' AND d.unifiedStatus='0' AND d.name='D2-智造接入交换机-01'`, 2);
+    w.extra(d2(30), `SELECT 1 WHERE
+      (SELECT COUNT(*) FROM EntTerminalElement t JOIN (${onlineDevUnion}) d ON t.accessDeviceId=d.id JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+       WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司' AND d.unifiedStatus='0') >
+      (SELECT COUNT(*) FROM EntTerminalElement t JOIN (${onlineDevUnion}) d ON t.accessDeviceId=d.id JOIN V_SITE s ON d.projectId=s.SITE_ID
+       WHERE s.NAME='江州总部' AND d.unifiedStatus='0')`);
+    w.extra(d2(30), `SELECT t.resId FROM EntTerminalElement t JOIN ${NET} d ON t.accessDeviceId=d.id WHERE d.name='D2-智造离线交换机-01' AND d.unifiedStatus='1'`, 1);
+
+    // 031：澄川租户下当前有未清除告警的设备列表（#43-13，跨域去重上卷）
+    const companyUnclearedUnion = primaryDomains.map(t =>
+      `SELECT d.id, d.name ${alarmFrom(t)} JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+       WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司' AND a.CLEARED=0`
+    ).join(' UNION ALL ');
+    w.add(d2(31), `SELECT DISTINCT id FROM (${companyUnclearedUnion}) WHERE name IN ('D2-澄川未清除网络-01','D2-澄川未清除服务器-01')`, 2);
+    w.extra(d2(31), `SELECT DISTINCT id FROM (${companyUnclearedUnion})`, 2);
+    w.extra(d2(31), `SELECT d.id FROM ${SRV} d WHERE d.name='D2-澄川已清除对照-01'
+      AND NOT EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`);
+
+    // 032：站点创建时间 + MAC 匹配交换机 + 物理链路来源 linkType（#43-19）
+    const siteCreateMs = Date.parse('2026-06-15T07:13:44.000Z');
+    w.add(d2(32), `SELECT DISTINCT l.linkType FROM EnterprisePhysicalLink l
+      JOIN ${NET} d ON (l.aNeResId=d.id OR l.zNeResId=d.id)
+      JOIN V_SITE s ON d.projectId=s.SITE_ID
+      WHERE s.CREATE_TIME=${siteCreateMs} AND d.mac='9E-CB-73-D2-00-32' AND ${sw}`, 2);
+    w.extra(d2(32), `SELECT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON (l.aNeResId=d.id OR l.zNeResId=d.id)
+      JOIN V_SITE s ON d.projectId=s.SITE_ID
+      WHERE s.CREATE_TIME=${siteCreateMs} AND d.mac='9E-CB-73-D2-00-32' AND ${sw} AND l.linkType IN (1,2)`, 2);
+
+    // 033：江州总部 172.16.37.2 交换机上 bidirectional 链路 Z 端网元 IP（#43-21）
+    w.add(d2(33), `SELECT l.zNeIp FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id
+      WHERE ${hq} AND d.ipAddress='172.16.37.2' AND ${sw} AND l.direction='bidirectional' AND l.zNeIp='172.16.37.3'`, 1);
+    w.extra(d2(33), `SELECT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id
+      WHERE ${hq} AND d.ipAddress='172.16.37.2' AND ${sw} AND l.direction='unidirectional'`, 1);
+
+    // 034：江州总部三告警析取（管理通道不可达 OR 链路质量下降 OR 配置变更未保存）命中的 LSW（#43-23）
+    w.add(d2(34), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+      WHERE ${hq} AND ${sw} AND a.CLEARED=0
+        AND a.ALARMNAME IN ('管理通道不可达','链路质量下降','配置变更未保存')
+        AND d.name IN ('D2-析取告警交换机-01','D2-析取告警交换机-02')`, 2);
+    w.extra(d2(34), `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+      WHERE ${hq} AND ${sw} AND a.CLEARED=0 AND d.name='D2-析取对照交换机-03' AND a.ALARMNAME='设备重启'`, 1);
   },
 
   counterexamples: [
@@ -236,5 +350,10 @@ export default {
       return `UPDATE NetworkDeviceInterfaceKPI SET ifOutBandRate=1 WHERE ts >= '${new Date(calendar.todayStart).toISOString()}' AND resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D2-流出设备-01'))`;
     }, sharedFixture: false },
     { questionId: d2(29), checkIndex: 0, sql: "UPDATE EnterpriseSlot SET unifiedHealthStatus=1 WHERE name='D2-故障电源插槽-01'", sharedFixture: false },
+    { questionId: d2(30), checkIndex: 0, sql: `UPDATE ${NET} SET unifiedStatus='1' WHERE name='D2-智造接入交换机-01'`, sharedFixture: false },
+    { questionId: d2(31), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D2-澄川未清除网络-01','D2-澄川未清除服务器-01') AND CLEARED=0", sharedFixture: false },
+    { questionId: d2(32), checkIndex: 0, sql: "UPDATE V_SITE SET CREATE_TIME=1781507625000 WHERE NAME='D2-创建时间测试站点'", sharedFixture: false },
+    { questionId: d2(33), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET direction='unidirectional' WHERE name='D2-双向链路-01'", sharedFixture: false },
+    { questionId: d2(34), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D2-析取告警交换机-01','D2-析取告警交换机-02') AND CLEARED=0", sharedFixture: false },
   ],
 };
