@@ -223,8 +223,16 @@ export default {
 
     // 21. #47-S07/051：近 3 天多次达标的 OLT 人群近 7 天平均值（采样条数口径 + 滚动窗口 + 样本合并平均）
     //     多次达标/采样达标但日均不达标/仅 1 次/阈值下方/窗口外/样本数不均对照，全部相对锚点构造
+    //     使用独立租户与站点，避免进入江南云栖 D6-001 TOP5 等既有租户排名题
+    const rateLayerTenant = builder.addTenant('rate-layer-tenant', { TENANT_NAME: 'D5-不可达均值租户' });
+    const rateLayerSite = builder.addSite('rate-layer-site', {
+      TENANT_ID: rateLayerTenant.REL_TENANT_ID,
+      NAME: 'D5-不可达均值测试站点',
+      ALIAS: 'D5-不可达均值测试站点',
+    });
+    const ratePlace = { tenantId: rateLayerTenant.REL_TENANT_ID, projectId: rateLayerSite.SITE_ID };
     const rateOltBase = {
-      ...place, classification: 'ne.category.olt', manufacturer: '华为', productName: 'MA5600', unifiedStatus: '0',
+      ...ratePlace, classification: 'ne.category.olt', manufacturer: '华为', productName: 'MA5600', unifiedStatus: '0',
     };
     const rateMulti1 = builder.addDevice(PON, 'rate-multi-01', { ...rateOltBase, name: 'D5-多次达标OLT-01' });
     builder.overrideMetric(rateMulti1, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
@@ -550,9 +558,10 @@ export default {
     const rateGlobal7 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
       WHERE d.classification='ne.category.olt' AND k.neContrlableRate IS NOT NULL
         AND ${recent(7)} AND d.id IN (${rateGlobalHits})`;
-    w.add(d5(51), `SELECT d.id, AVG(k.neContrlableRate) AS av ${rateGlobal7} GROUP BY d.id`, 5,
-      '全局 OLT 人群（不限站点/租户/型号）：近 3 天滚动窗口内 neContrlableRate>=99 的采样条数严格大于 1（非达标日数），再取这些 OLT 近 7 天全部非空实际采样合并平均（缺样不补零）；与 D4-037 共享人群与窗口，统计量由最大值换为样本合并平均，须声明与日均值平均/逐台先均值再平均的口径差异');
+    w.add(d5(51), `SELECT AVG(k.neContrlableRate) AS av ${rateGlobal7}`, 1,
+      '全局 OLT 人群（不限站点/租户/型号）：近 3 天滚动窗口内 neContrlableRate>=99 的采样条数严格大于 1（非达标日数），再取这些 OLT 近 7 天全部非空实际采样合并平均（缺样不补零），输出单一全局样本合并平均值；与 D4-037 共享人群与窗口，统计量由逐台最大值换为全局平均值，日均值平均/逐台先均值再平均均为错误做法');
     // 全局人群包含共享基座、D5 夹具与全卷 D6 合格 OLT，不能退回 D5 专属子集
+    w.extra(d5(51), `SELECT 1 WHERE (SELECT COUNT(*) FROM (${rateGlobalHits})) >= 5`, 1);
     w.extra(d5(51), `SELECT d.id FROM ${PON} d WHERE d.name='D5-多次达标OLT-01' AND d.id IN (${rateGlobalHits})`, 1);
     w.extra(d5(51), `SELECT d.id FROM ${PON} d WHERE d.name='R-不可达99-OLT' AND d.id IN (${rateGlobalHits})`, 1);
     w.extra(d5(51), `SELECT d.id FROM ${PON} d WHERE d.name IN ('D5-多次达标OLT-01','D5-多次达标OLT-02','D5-采样达标日均对照-01','D5-多日均值分层-01') AND d.id IN (${rateGlobalHits})`, 4);
@@ -679,7 +688,7 @@ export default {
     { questionId: d5(48), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET speed='1000' WHERE name='D5-万兆链路-01'", sharedFixture: false },
     { questionId: d5(49), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D5-OLT-均值告警-01','D5-OLT-均值告警-02') AND CLEARED=0", sharedFixture: false },
     { questionId: d5(50), checkIndex: 1, sql: `UPDATE ${PON} SET projectId=(SELECT SITE_ID FROM V_SITE WHERE NAME='D5-统计口径测试站点'), tenantId=(SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江南云栖数字科技有限公司') WHERE name='D5-总部SPL-01'`, sharedFixture: false },
-    { questionId: d5(51), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=10 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-多次达标OLT-01')`, sharedFixture: false },
+    { questionId: d5(51), checkIndex: 2, sql: `UPDATE PonDeviceKPI SET neContrlableRate=10 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-多次达标OLT-01')`, sharedFixture: false },
     { questionId: d5(52), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D5-闪存-管理通道-01','D5-闪存-控制服务-02','D5-闪存-复制链路-03','D5-闪存-多告警-04') AND CLEARED=0`, sharedFixture: false },
     { questionId: d5(53), checkIndex: 0, sql: "UPDATE V_SITE SET REF_PARENT_SUBNET=NULL WHERE NAME='D5-下级站点-02'", sharedFixture: false },
     { questionId: d5(54), checkIndex: 0, sql: `UPDATE ${NET} SET productName='X-Other-01' WHERE name='D5-S系列交换机-01'`, sharedFixture: false },

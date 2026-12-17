@@ -124,8 +124,8 @@ export default {
       unifiedStatus: '0',
       ports: 0,
     });
-    builder.addAlarm(serialLsw, { name: '时间同步异常', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
-    builder.addAlarm(serialLsw, { name: '日志存储空间不足', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -4 * day, serial: true });
+    builder.addAlarm(serialLsw, { name: '时间同步异常', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -3 * day, clearOffsetMs: -3 * day + 60000 });
+    builder.addAlarm(serialLsw, { name: '日志存储空间不足', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -4 * day, clearOffsetMs: -4 * day + 60000, serial: true });
     const decoyLsw1 = builder.addDevice(NET, 'serial-decoy-lsw-01', {
       ...companyPlace,
       name: 'D1-流水号干扰交换机-01',
@@ -137,7 +137,7 @@ export default {
       ports: 0,
     });
     builder.addAlarm(decoyLsw1, {
-      name: '时间同步异常', severity: 3, acked: 0, cleared: 0, occurOffsetMs: -5 * day, csn: 1622910001,
+      name: '时间同步异常', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -8 * day, clearOffsetMs: -8 * day + 60000, csn: 1622910001,
     });
     const decoyLsw2 = builder.addDevice(NET, 'serial-decoy-lsw-02', {
       ...companyPlace,
@@ -150,7 +150,7 @@ export default {
       ports: 0,
     });
     builder.addAlarm(decoyLsw2, {
-      name: '日志存储空间不足', severity: 3, acked: 0, cleared: 0, occurOffsetMs: -6 * day, csn: 1622910002,
+      name: '日志存储空间不足', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -9 * day, clearOffsetMs: -9 * day + 60000, csn: 1622910002,
     });
     const serialRouter = builder.addDevice(NET, 'serial-router-01', {
       ...companyPlace,
@@ -163,7 +163,7 @@ export default {
       unifiedStatus: '0',
       ports: 0,
     });
-    builder.addAlarm(serialRouter, { name: '时间同步异常', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
+    builder.addAlarm(serialRouter, { name: '时间同步异常', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -3 * day, clearOffsetMs: -3 * day + 60000 });
 
     // 12. #47-S06：公司租户闪存存储精确容量 7760896.0；对照容量差 1 的闪存设备与同容量第三方存储（METYPE=ThirdPartyStorage）
     // 本题相关告警落在最近 30 天窗内、但不在最近 7 天窗内（-10d/-20d 等），减少对旧题近 7 天窗口答案的扰动；

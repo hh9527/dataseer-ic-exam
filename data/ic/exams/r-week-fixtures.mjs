@@ -69,7 +69,7 @@ export function buildRWeekFixtures(ctx) {
       typeId: 'Lsw',
       manufacturer: '华为',
       version: 'V3.2',
-      neOsVersion: 'V5.0',
+      neOsVersion: 'V3.2',
       unifiedStatus: '0',
       ports: 2,
     });
@@ -81,6 +81,18 @@ export function buildRWeekFixtures(ctx) {
       manufacturer: '华为',
       version: 'V3.2',
       neOsVersion: 'V3.2',
+      unifiedStatus: '0',
+      ports: 2,
+    });
+    // D1-032 字段区分对照：仅设备登记版本为 V3.2、操作系统版本为 V5.0 的设备及其链路
+    const v32VerOnly = builder.addDevice(NET, 'v32-veronly', {
+      ...place,
+      name: 'R-V32-VERONLY-01',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      version: 'V3.2',
+      neOsVersion: 'V5.0',
       unifiedStatus: '0',
       ports: 2,
     });
@@ -108,7 +120,8 @@ export function buildRWeekFixtures(ctx) {
       ports: 2,
     });
     builder.addLink(v32a, v32b, 'v32-link', { linkStatus: 0 });
-    builder.addLink(v32OsOnly, v32Other, 'v32-os-only-link', { linkStatus: 0 });
+    builder.addLink(v32VerOnly, v32Other, 'v32-veronly-link', { name: 'v32-veronly-link', linkStatus: 0 });
+    builder.addLink(v32OsOnly, v32Other, 'v32-os-only-link', { name: 'v32-os-only-link', linkStatus: 0 });
     builder.addComponent('EnterpriseOpticalModule', v32a, 'opt-01', {
       vendorName: '华为',
       ifName: 'GigabitEthernet0/0/1',
@@ -434,6 +447,9 @@ export function registerPromotedRWitnesses(w, sql, volId) {
     add(15, `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32}`, 1, '#12-4');
     extra(15, `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32} AND d.name LIKE 'R-V32-SW-%'`, 2);
     extra(15, `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND d.name='R-V32-OS-ONLY-01' AND d.neOsVersion='V3.2' AND d.version<>'V3.2'`, 1);
+    extra(15, `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND d.name='R-V32-VERONLY-01' AND d.version='V3.2' AND d.neOsVersion<>'V3.2'`, 1);
+    extra(15, `SELECT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${v32} AND l.name='v32-veronly-link'`, 1);
+    extra(15, `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${osV32} AND l.name='v32-veronly-link')`, 1);
     extra(15, `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${v32} AND l.name='v32-os-only-link')`, 1);
 
     // 016 — 澄川 + V3.2 + linkStatus=0（#12-5；钉 R-V32 人群，避免背景 V3.2 正常链路使 CE 虚空通过）

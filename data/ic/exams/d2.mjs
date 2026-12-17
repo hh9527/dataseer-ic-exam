@@ -239,8 +239,8 @@ export default {
       const cleared = i < RANK_ALARM_COUNT - 2 ? 1 : 0;
       builder.addAlarm(rankTrafficDev, {
         name: i % 2 === 0 ? '设备重启' : '配置保存失败',
-        severity: i % 5 === 0 ? 4 : 3,
-        acked: i % 3 === 0 ? 0 : 1,
+        severity: 3,
+        acked: 1,
         cleared,
         occurOffsetMs,
         ...(cleared ? { clearOffsetMs: occurOffsetMs + 60000 } : {}),
@@ -359,6 +359,15 @@ export default {
     builder.addComponent('SYS_Fan', acOffStore, 'ac-off-fan-03', {
       name: 'D2-交流断电风扇-03', runningStatus: '28', unifiedHealthStatus: 8, runLevel: '0', type: '定速风扇',
     });
+    const acOffStore2 = builder.addDevice(STO, 'ac-off-store-02', {
+      ...place, name: 'D2-交流断电存储-02', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0',
+    });
+    builder.addComponent('SYS_PowerSupply', acOffStore2, 'ac-off-psu-02', {
+      name: 'D2-交流断电电源-02', powerType: '1', runningStatus: '28', unifiedHealthStatus: 2, powerMode: 1,
+    });
+    builder.addComponent('SYS_Fan', acOffStore2, 'ac-off-fan-04', {
+      name: 'D2-交流断电风扇-04', runningStatus: '1', unifiedHealthStatus: 1, runLevel: '1', type: '定速风扇',
+    });
     const dcOffStore = builder.addDevice(STO, 'dc-off-store-01', {
       ...place, name: 'D2-直流断电存储-01', subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0',
     });
@@ -378,8 +387,8 @@ export default {
       name: 'D2-交流在线风扇-01', runningStatus: '2', unifiedHealthStatus: 1, runLevel: '0', type: '调速风扇',
     });
 
-    // 17. #47-M09（R385）：站点创建时间点锚（UTC 与 Asia/Shanghai 对应站点并存）+ 路由器分类 + 华为本地化 + 接口 IP
-    const routerSiteCreateMs = Date.parse('2026-10-27T14:07:36.000Z');
+    // 17. #47-M09（R385）：站点创建时间点锚（Asia/Shanghai 14:07:36 = 06:07:36Z）+ 路由器分类 + 华为本地化 + 接口 IP
+    const routerSiteCreateMs = Date.parse('2026-10-27T06:07:36.000Z');
     const routerSite = builder.addSite('router-site', {
       TENANT_ID: otherTenantId,
       NAME: 'D2-路由器站点',
@@ -407,7 +416,7 @@ export default {
       TENANT_ID: otherTenantId,
       NAME: 'D2-路由器时区对照站点',
       ALIAS: 'D2-路由器时区对照站点',
-      CREATE_TIME: Date.parse('2026-10-27T06:07:36.000Z'),
+      CREATE_TIME: Date.parse('2026-10-27T14:07:36.000Z'),
     });
     const tzRouterPlace = { tenantId: otherTenantId, projectId: tzControlSite.SITE_ID };
     builder.addDevice(NET, 'router-tz-control-01', {
@@ -728,18 +737,21 @@ export default {
     w.add(d2(37), `SELECT f.id FROM SYS_PowerSupply c
       JOIN ${STO} d ON c.parentResId=d.id
       JOIN SYS_Fan f ON f.parentResId=d.id
-      WHERE c.powerType='1' AND c.runningStatus='28'`, 4);
-    w.extra(d2(37), `SELECT 1 WHERE
-      (SELECT COUNT(*) FROM SYS_PowerSupply c JOIN ${STO} d ON c.parentResId=d.id JOIN SYS_Fan f ON f.parentResId=d.id
-        WHERE c.powerType='1' AND c.runningStatus='28')
-      > (SELECT COUNT(*) FROM SYS_PowerSupply c JOIN ${STO} d ON c.parentResId=d.id JOIN SYS_Fan f ON f.parentResId=d.id
-        WHERE c.powerType='1' AND c.runningStatus='28' AND d.name LIKE 'D2-%')`, 1);
+      WHERE c.powerType='1' AND c.runningStatus='28'
+        AND EXISTS (SELECT 1 FROM SYS_PowerSupply c0 JOIN ${STO} d0 ON c0.parentResId=d0.id JOIN SYS_Fan f0 ON f0.parentResId=d0.id
+          WHERE c0.powerType='1' AND c0.runningStatus='28'
+            AND d0.name='D2-交流断电存储-01' AND f0.name='D2-交流断电风扇-01')`, 4);
     w.extra(d2(37), `SELECT f.id FROM SYS_PowerSupply c
       JOIN ${STO} d ON c.parentResId=d.id
       JOIN SYS_Fan f ON f.parentResId=d.id
       WHERE c.powerType='1' AND c.runningStatus='28'
         AND d.name='D2-交流断电存储-01'
         AND f.name IN ('D2-交流断电风扇-01','D2-交流断电风扇-02','D2-交流断电风扇-03')`, 3);
+    w.extra(d2(37), `SELECT f.id FROM SYS_PowerSupply c
+      JOIN ${STO} d ON c.parentResId=d.id
+      JOIN SYS_Fan f ON f.parentResId=d.id
+      WHERE c.powerType='1' AND c.runningStatus='28'
+        AND d.name='D2-交流断电存储-02' AND f.name='D2-交流断电风扇-04'`, 1);
     w.extra(d2(37), `SELECT 1 WHERE
       EXISTS (SELECT 1 FROM SYS_PowerSupply c JOIN ${STO} d ON c.parentResId=d.id JOIN SYS_Fan f ON f.parentResId=d.id
         WHERE c.name='D2-直流断电电源-01' AND c.powerType='0' AND c.runningStatus='28'
@@ -755,8 +767,8 @@ export default {
     w.extra(d2(37), `SELECT f.id FROM SYS_Fan f
       WHERE f.name='D2-交流断电风扇-02' AND f.runningStatus='1' AND f.unifiedHealthStatus=3 AND f.runLevel='1' AND f.type='定速风扇'`, 1);
 
-    // 038：客户端时区站点创建时间点锚 + 路由器分类（覆盖两种线值）+ 华为本地化 → 接口 IP（R385）
-    const routerLocalCreateMs = calendar.atLocalTime('2026-10-27', 14, 7) + 36000;
+    // 038：Asia/Shanghai 固定站点创建时间点锚 + 路由器分类（覆盖两种线值）+ 华为本地化 → 接口 IP（R385）
+    const routerLocalCreateMs = Date.parse('2026-10-27T06:07:36.000Z');
     w.add(d2(38), `SELECT p.ipAddress FROM EnterpriseNetworkLTP p
       JOIN ${NET} d ON p.refParentNE=d.id
       JOIN V_SITE s ON d.projectId=s.SITE_ID
@@ -802,9 +814,9 @@ export default {
         AND d.manufacturer='华为' AND d.classification IN ('ne.category.router','AR')
         AND p.ipAddress=d.ipAddress)`);
     w.extra(d2(38), `SELECT v.SITE_ID FROM V_SITE v
-      WHERE v.NAME='D2-路由器站点' AND v.CREATE_TIME=${Date.parse('2026-10-27T14:07:36.000Z')}`, 1);
+      WHERE v.NAME='D2-路由器站点' AND v.CREATE_TIME=${Date.parse('2026-10-27T06:07:36.000Z')}`, 1);
     w.extra(d2(38), `SELECT v.SITE_ID FROM V_SITE v
-      WHERE v.NAME='D2-路由器时区对照站点' AND v.CREATE_TIME=${Date.parse('2026-10-27T06:07:36.000Z')}`, 1);
+      WHERE v.NAME='D2-路由器时区对照站点' AND v.CREATE_TIME=${Date.parse('2026-10-27T14:07:36.000Z')}`, 1);
   },
 
   counterexamples: [
