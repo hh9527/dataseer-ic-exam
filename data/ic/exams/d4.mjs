@@ -7,7 +7,7 @@ const d4 = n => `D4-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D4',
-  questionCount: 40,
+  questionCount: 41,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -199,6 +199,52 @@ export default {
     builder.overrideMetric(ap122, 'NetworkAPKPI', 'hwCurrAssStationCount', (_id, t) => (
       t >= anchorMs - hour ? 18 : 6
     ));
+
+    // 9. R47-S03：最近 7 天配置变更未保存告警的防火墙设备别名
+    // 设备 alias 与告警 STREXT8 不同值：告警工厂当前将增量告警 STREXT8 置空，alias 为非空专属别名。
+    // fw01 窗内已清除与未清除各有一条，fw02 窗内仅有已清除，fw01/fw03 另有窗外告警，交换机为非防火墙对照。
+    const cfgFw01 = builder.addDevice(NET, 'cfg-fw-01', {
+      ...place,
+      name: 'D4-防火墙-01',
+      alias: 'D4-防火墙别名-01',
+      classification: 'ne.category.firewall',
+      typeId: 'Firewall',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+    });
+    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -2 * hour });
+    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -5 * hour, clearOffsetMs: -4 * hour });
+    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -8 * day, clearOffsetMs: -8 * day + hour });
+    const cfgFw02 = builder.addDevice(NET, 'cfg-fw-02', {
+      ...place,
+      name: 'D4-防火墙-02',
+      alias: 'D4-防火墙别名-02',
+      classification: 'ne.category.firewall',
+      typeId: 'Firewall',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+    });
+    builder.addAlarm(cfgFw02, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -3 * day, clearOffsetMs: -3 * day + hour });
+    const cfgFw03 = builder.addDevice(NET, 'cfg-fw-03', {
+      ...place,
+      name: 'D4-防火墙-03',
+      alias: 'D4-防火墙别名-03',
+      classification: 'ne.category.firewall',
+      typeId: 'Firewall',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+    });
+    builder.addAlarm(cfgFw03, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -8 * day });
+    const cfgNonFw = builder.addDevice(NET, 'cfg-nonfw-01', {
+      ...place,
+      name: 'D4-非防火墙交换机-01',
+      alias: 'D4-非防火墙交换机别名-01',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+    });
+    builder.addAlarm(cfgNonFw, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -hour });
   },
 
   registerWitnesses(w, sql) {
@@ -352,6 +398,22 @@ export default {
     w.extra(d4(40), `SELECT k.resId FROM NetworkAPKPI k JOIN ${NET} d ON k.resId=d.id
       WHERE d.name='D4-AP-122' AND ${lastDay} AND k.hwCurrAssStationCount IS NOT NULL
       GROUP BY k.resId HAVING AVG(k.hwCurrAssStationCount) < 18 AND MAX(k.hwCurrAssStationCount) = 18`, 1);
+
+    // M R47-S03 补题（041）
+    const cfgFw = "d.classification IN ('ne.category.firewall','FW')";
+    const cfgFwAlarm = `T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+      WHERE ${cfgFw} AND a.ALARMNAME='配置变更未保存'`;
+    const cfg7 = `a.OCCURUTC >= ${end - 7 * dayMs} AND a.OCCURUTC < ${end}`;
+    w.add(d4(41), `SELECT DISTINCT d.alias FROM ${cfgFwAlarm} AND ${cfg7} AND d.alias IS NOT NULL AND d.alias <> ''`, 2,
+      '最近 7 天滚动半开窗内发生过配置变更未保存告警的网络防火墙（含已清除），别名只取设备 alias 并按设备去重；不得取告警扩展字段 STREXT8');
+    w.extra(d4(41), `SELECT a.CSN FROM ${cfgFwAlarm} AND ${cfg7} AND a.CLEARED=1`, 1);
+    w.extra(d4(41), `SELECT a.CSN FROM ${cfgFwAlarm} AND ${cfg7} AND a.CLEARED=0`, 1);
+    w.extra(d4(41), `SELECT d.id FROM ${cfgFwAlarm} AND ${cfg7} GROUP BY d.id
+      HAVING SUM(CASE WHEN a.CLEARED=1 THEN 1 ELSE 0 END)>0 AND SUM(CASE WHEN a.CLEARED=0 THEN 1 ELSE 0 END)>0`, 1);
+    w.extra(d4(41), `SELECT a.CSN FROM ${cfgFwAlarm} AND a.OCCURUTC < ${end - 7 * dayMs}`, 1);
+    w.extra(d4(41), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+      WHERE d.name='D4-非防火墙交换机-01' AND a.ALARMNAME='配置变更未保存' AND ${cfg7}`, 1);
+    w.extra(d4(41), `SELECT DISTINCT d.alias FROM ${cfgFwAlarm} AND ${cfg7} AND d.alias IS NOT NULL AND d.alias <> '' AND a.STREXT8 IS NOT d.alias`, 2);
   },
 
   counterexamples: [
@@ -373,5 +435,6 @@ export default {
       return `UPDATE PonDeviceOnuKPI SET ifOutBandRate=5 WHERE ts >= '${new Date(cal.todayStart).toISOString()}' AND resId=(SELECT id FROM ${PON} WHERE name='D4-发送ONU高-01')`;
     }, sharedFixture: false },
     { questionId: d4(40), checkIndex: 0, sql: anchor => `UPDATE NetworkAPKPI SET hwCurrAssStationCount=NULL WHERE resId=(SELECT id FROM ${NET} WHERE name='D4-AP-122') AND ts >= '${new Date(Date.parse(anchor) - hour).toISOString()}'`, sharedFixture: false },
+    { questionId: d4(41), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET ALARMNAME='设备重启' WHERE ALARMNAME='配置变更未保存' AND MENAME IN ('D4-防火墙-01','D4-防火墙-02')", sharedFixture: false },
   ],
 };

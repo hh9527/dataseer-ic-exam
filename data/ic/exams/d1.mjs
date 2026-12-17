@@ -8,7 +8,7 @@ const unionIds = (tables, where = '1') =>
 
 export default {
   id: 'D1',
-  questionCount: 45,
+  questionCount: 48,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -106,10 +106,101 @@ export default {
       linkStatus: 0,
       linkType: 13,
     });
+
+    // 11. #47-S04：公司租户 LSW 与路由器对照，设备 id/sn 互不相同且都含 162291；
+    // 目标 LSW 两条告警 MEDN 分别命中 id 与 sn，用于验证设备身份筛选与 LSW 去重计数。
+    // T_CURRENT_ALARM.CSN 由生成器按全局告警顺序自动编号，夹具无法指定其值。
+    const companyPlace = { tenantId: shared.company.REL_TENANT_ID, projectId: shared.hq.SITE_ID };
+    const serialLsw = builder.addDevice(NET, 'serial-lsw-01', {
+      ...companyPlace,
+      id: `${NET}-D1-162291`,
+      name: 'D1-流水号交换机-01',
+      sn: '162291',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+      ports: 0,
+    });
+    builder.addAlarm(serialLsw, { name: '管理通道不可达', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
+    builder.addAlarm(serialLsw, { name: '设备重启', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -4 * day, serial: true });
+    const serialRouter = builder.addDevice(NET, 'serial-router-01', {
+      ...companyPlace,
+      id: `${NET}-D1-162291-Router`,
+      name: 'D1-流水号路由器-01',
+      sn: 'D1-SN-162291-Router',
+      classification: 'ne.category.router',
+      typeId: 'Router',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+      ports: 0,
+    });
+    builder.addAlarm(serialRouter, { name: '管理通道不可达', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
+
+    // 12. #47-S06：公司租户闪存存储精确容量 7760896.0；对照容量差 1 的闪存设备与同容量第三方存储（METYPE=ThirdPartyStorage）
+    const capFlash = builder.addDevice(STO, 'capacity-flash-01', {
+      ...companyPlace,
+      name: 'D1-容量存储-01',
+      subClassName: 'EnterpriseStorage',
+      manufacturer: '华为',
+      version: 'V3.2',
+      unifiedStatus: '0',
+      totalCapacity: 10000000,
+      usedCapacity: 7760896,
+    });
+    builder.addAlarm(capFlash, { name: '存储缓存使用率过高', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -2 * day });
+    builder.addAlarm(capFlash, { name: '存储池容量不足', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -5 * day });
+    builder.addAlarm(capFlash, { name: '存储缓存使用率过高', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -(30 * day + 12 * 3600000) });
+    const approxFlash = builder.addDevice(STO, 'capacity-flash-02', {
+      ...companyPlace,
+      name: 'D1-容量近似-01',
+      subClassName: 'EnterpriseStorage',
+      manufacturer: '华为',
+      version: 'V3.2',
+      unifiedStatus: '0',
+      totalCapacity: 10000000,
+      usedCapacity: 7760897,
+    });
+    builder.addAlarm(approxFlash, { name: '存储池容量不足', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * day });
+    const thirdStore = builder.addDevice(STO, 'capacity-third-01', {
+      ...companyPlace,
+      name: 'D1-第三方存储-01',
+      subClassName: 'HPEStorageDevice',
+      manufacturer: 'HPE',
+      version: 'V3.2',
+      unifiedStatus: '0',
+      totalCapacity: 10000000,
+      usedCapacity: 7760896,
+    });
+    builder.addAlarm(thirdStore, { name: '存储池容量不足', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -4 * day });
+
+    // 13. #47-M08：同存储设备端口 speed（Mbit/s）与 bandwidth（bit/s）匹配、不匹配、跨量纲数值相等陷阱与空值对照
+    const rateSto = builder.addDevice(STO, 'port-rate-01', {
+      ...place,
+      name: 'D1-速率存储-01',
+      subClassName: 'EnterpriseStorage',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+    });
+    builder.addComponent('SYS_StoragePort', rateSto, 'match', {
+      name: 'D1-速率端口-匹配', portId: '1', speed: 10000, bandwidth: 10000000000,
+    });
+    builder.addComponent('SYS_StoragePort', rateSto, 'mismatch', {
+      name: 'D1-速率端口-不匹配', portId: '2', speed: 10000, bandwidth: 8000000000,
+    });
+    builder.addComponent('SYS_StoragePort', rateSto, 'numeric-trap', {
+      name: 'D1-速率端口-跨量纲陷阱', portId: '3', speed: 25, bandwidth: 25,
+    });
+    builder.addComponent('SYS_StoragePort', rateSto, 'speed-null', {
+      name: 'D1-速率端口-速率空', portId: '4', speed: null, bandwidth: 10000000000,
+    });
+    builder.addComponent('SYS_StoragePort', rateSto, 'bandwidth-null', {
+      name: 'D1-速率端口-带宽空', portId: '5', speed: 10000, bandwidth: null,
+    });
   },
 
   registerWitnesses(w, sql) {
-    const { resources, metric, component, alarmFrom, alarm, ports, company, flash, lastDay, alarmWindow, calendar } = sql;
+    const { end, resources, metric, component, alarmFrom, alarm, ports, company, flash, lastDay, alarmWindow, calendar, sw } = sql;
     const { todayStart, yesterdayStart } = calendar;
     const hubId = `(SELECT id FROM ${NET} WHERE name='D1-汇聚交换机-01')`;
 
@@ -189,6 +280,49 @@ export default {
         AND d.classification IN ('LSW','ne.category.switch') AND l.linkType=1`;
     w.add(d1(45), accLldp, 1, '口语「来源为 1」→ linkType=1（LLDP）；按链路身份去重，不混 OMCI=13');
     w.extra(d1(45), `SELECT l.id FROM EnterprisePhysicalLink l WHERE l.name='D1-OMCI链路-01' AND l.linkType=13`);
+
+    // 046–048：#47 回填
+    w.add(d1(46), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+      WHERE ${company} AND ${sw}
+        AND (d.id LIKE '%162291%' OR d.sn LIKE '%162291%')`, 1,
+      '字段口径澄清：「告警设备流水号」按设备身份标识（设备 id/sn，告警 MEDN 关联对象）筛选，不是告警流水号 T_CURRENT_ALARM.CSN；按命中的 LSW 去重计数，不得按告警条数重复计数');
+    w.extra(d1(46), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON a.MEDN=d.id
+      WHERE d.name='D1-流水号交换机-01' AND d.id LIKE '%162291%'`, 1);
+    w.extra(d1(46), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON a.MEDN=d.sn
+      WHERE d.name='D1-流水号交换机-01' AND d.sn LIKE '%162291%'`, 1);
+    w.extra(d1(46), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id OR a.MEDN=d.sn)
+      WHERE ${company} AND d.name='D1-流水号路由器-01' AND d.classification='ne.category.router'
+        AND (d.id LIKE '%162291%' OR d.sn LIKE '%162291%')`, 1);
+
+    const monthWindow = `a.OCCURUTC >= ${end - 30 * day} AND a.OCCURUTC < ${end}`;
+    w.add(d1(47), `SELECT a.CSN ${alarmFrom(STO)} JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+      WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司'
+        AND d.subClassName='EnterpriseStorage' AND d.usedCapacity=7760896
+        AND a.METYPE='HuaweiStorage' AND ${monthWindow}`, 1,
+      '网元类别值域与窗口口径：网元类别映射 T_CURRENT_ALARM.METYPE，当前存储值域为 HuaweiStorage / ThirdPartyStorage / FcSwitch；EnterpriseStorage 是设备 subClassName 不是有效 METYPE，本题换为 HuaweiStorage；最近一个月为滚动 30 天半开窗 [end-30d, end)，usedCapacity=7760896.0 为精确浮点等值（依赖夹具整数化容量）');
+    w.extra(d1(47), `SELECT a.CSN ${alarmFrom(STO)} JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+      WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司'
+        AND d.usedCapacity=7760896 AND a.METYPE='ThirdPartyStorage'`, 1);
+    w.extra(d1(47), `SELECT a.CSN ${alarmFrom(STO)} JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+      WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司'
+        AND d.name='D1-容量近似-01' AND d.usedCapacity!=7760896
+        AND a.METYPE='HuaweiStorage' AND ${monthWindow}`, 1);
+    w.extra(d1(47), `SELECT a.CSN ${alarmFrom(STO)} JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+      WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司'
+        AND d.name='D1-容量存储-01' AND a.OCCURUTC < ${end - 30 * day}`, 1);
+
+    w.add(d1(48), `SELECT DISTINCT d.id FROM SYS_StoragePort p JOIN ${STO} d ON p.parentResId=d.id
+      WHERE d.name='D1-速率存储-01' AND p.speed IS NOT NULL AND p.bandwidth IS NOT NULL
+        AND p.speed * 1000000 != p.bandwidth`, 1,
+      '单位/口径决策：存储端口 SYS_StoragePort.speed 单位为 Mbit/s（IntegerMegabitsPerSecond），bandwidth 单位为 bit/s（BitsPerSecond），须按 1 Mbps=1,000,000 bit/s 换算后比较；任一侧为空不判为不匹配，按命中的存储设备/端口去重');
+    w.extra(d1(48), `SELECT p.id FROM SYS_StoragePort p JOIN ${STO} d ON p.parentResId=d.id
+      WHERE d.name='D1-速率存储-01' AND p.speed IS NOT NULL AND p.bandwidth IS NOT NULL
+        AND p.speed * 1000000 != p.bandwidth`, 2);
+    w.extra(d1(48), `SELECT p.id FROM SYS_StoragePort p JOIN ${STO} d ON p.parentResId=d.id
+      WHERE d.name='D1-速率存储-01' AND p.speed IS NOT NULL AND p.bandwidth IS NOT NULL
+        AND p.speed * 1000000 = p.bandwidth`, 1);
+    w.extra(d1(48), `SELECT p.id FROM SYS_StoragePort p JOIN ${STO} d ON p.parentResId=d.id
+      WHERE d.name='D1-速率存储-01' AND (p.speed IS NULL OR p.bandwidth IS NULL)`, 2);
   },
 
   counterexamples: [
@@ -202,6 +336,9 @@ export default {
     { questionId: d1(26), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifInBandRate=2 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D1-接口设备-01'))`, sharedFixture: false },
     { questionId: d1(27), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET OCCURUTC=OCCURUTC-4*${day} WHERE EXISTS (SELECT 1 FROM ${STO} d WHERE d.name='D1-存储-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: false },
     { questionId: d1(45), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET linkType=13 WHERE linkType=1 AND (aNeIp='10.136.253.12' OR zNeIp='10.136.253.12')", sharedFixture: false },
+    { questionId: d1(46), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET MEDN='D1-流水号交换机-01' WHERE MENAME='D1-流水号交换机-01'", sharedFixture: false },
+    { questionId: d1(47), checkIndex: 0, sql: `UPDATE ${STO} SET usedCapacity=7760897 WHERE name='D1-容量存储-01'`, sharedFixture: false },
+    { questionId: d1(48), checkIndex: 0, sql: `UPDATE SYS_StoragePort SET bandwidth=speed*1000000 WHERE parentResId=(SELECT id FROM ${STO} WHERE name='D1-速率存储-01') AND speed IS NOT NULL AND bandwidth IS NOT NULL`, sharedFixture: false },
     ...promotedRCounterexamples.filter(c => c.questionId.startsWith('D1-')),
   ],
 };

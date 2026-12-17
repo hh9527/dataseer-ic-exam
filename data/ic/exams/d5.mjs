@@ -6,7 +6,7 @@ const d5 = n => `D5-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D5',
-  questionCount: 50,
+  questionCount: 54,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -218,10 +218,134 @@ export default {
     builder.addDevice(PON, 'hq-spl-01', {
       ...hqPlace, name: 'D5-总部SPL-01', classification: 'ne.category.pon.spl', parentOltResId: shared.olts[0].id, unifiedStatus: '0',
     });
+
+    // 21. #47-S07/051：近 3 天多次达标的 OLT 人群近 7 天平均值（采样条数口径 + 滚动窗口 + 样本合并平均）
+    //     多次达标/采样达标但日均不达标/仅 1 次/阈值下方/窗口外/样本数不均对照，全部相对锚点构造
+    const rateOltBase = {
+      ...place, classification: 'ne.category.olt', manufacturer: '华为', productName: 'MA5600', unifiedStatus: '0',
+    };
+    const rateMulti1 = builder.addDevice(PON, 'rate-multi-01', { ...rateOltBase, name: 'D5-多次达标OLT-01' });
+    builder.overrideMetric(rateMulti1, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+      if (t >= anchorMs - 60 * hour && t < anchorMs - 54 * hour) return 99.4;
+      if (t >= anchorMs - 7 * day) return 90;
+      return 10;
+    });
+    builder.addMetricGap(rateMulti1, 'PonDeviceKPI', anchorMs - 5 * day, anchorMs - 4 * day);
+    const rateMulti2 = builder.addDevice(PON, 'rate-multi-02', { ...rateOltBase, name: 'D5-多次达标OLT-02' });
+    builder.overrideMetric(rateMulti2, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+      if (t >= anchorMs - 40 * hour && t < anchorMs - 35 * hour) return 99.2;
+      if (t >= anchorMs - 7 * day) return 10;
+      return 5;
+    });
+    builder.addMetricGap(rateMulti2, 'PonDeviceKPI', anchorMs - 7 * day, anchorMs - 4 * day);
+    const rateSampleDay = builder.addDevice(PON, 'rate-sample-day-01', { ...rateOltBase, name: 'D5-采样达标日均对照-01' });
+    builder.overrideMetric(rateSampleDay, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+      const d15 = Math.abs(t - (anchorMs - 15 * 60000));
+      const d45 = Math.abs(t - (anchorMs - 45 * 60000));
+      if (d15 <= 5 * 60000 || d45 <= 5 * 60000) return 99.3;
+      if (t >= anchorMs - 7 * day) return 20;
+      return 5;
+    });
+    const rateSingle = builder.addDevice(PON, 'rate-single-01', { ...rateOltBase, name: 'D5-仅1次达标OLT-01' });
+    builder.overrideMetric(rateSingle, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+      if (Math.abs(t - (anchorMs - 15 * 60000)) <= 5 * 60000) return 99.4;
+      if (t >= anchorMs - 7 * day) return 25;
+      return 5;
+    });
+    const rateBelow = builder.addDevice(PON, 'rate-below-01', { ...rateOltBase, name: 'D5-阈值下方OLT-01' });
+    builder.overrideMetric(rateBelow, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => (t >= anchorMs - 7 * day ? 98.9 : 5));
+    const rateOutside = builder.addDevice(PON, 'rate-outside-01', { ...rateOltBase, name: 'D5-窗口外达标OLT-01' });
+    builder.overrideMetric(rateOutside, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+      if (t >= anchorMs - 5 * day && t < anchorMs - 4 * day) return 99.5;
+      if (t >= anchorMs - 7 * day) return 30;
+      return 5;
+    });
+
+    // 22. #47-S05/052 与 #47-M07/053：站点层级与闪存存储告警
+    //     D5-统计口径测试站点为父站点；新增直接下级、孙级与同前缀无父子引用对照站点
+    const childSite1 = builder.addSite('stats-child-01', {
+      TENANT_ID: otherTenantId,
+      NAME: 'D5-下级站点-01',
+      ALIAS: 'D5-下级站点-01',
+      REF_PARENT_SUBNET: site.SITE_ID,
+    });
+    builder.addSite('stats-child-02', {
+      TENANT_ID: otherTenantId,
+      NAME: 'D5-下级站点-02',
+      ALIAS: 'D5-下级站点-02',
+      REF_PARENT_SUBNET: site.SITE_ID,
+    });
+    builder.addSite('stats-grandchild-01', {
+      TENANT_ID: otherTenantId,
+      NAME: 'D5-下级站点-01-子站',
+      ALIAS: 'D5-下级站点-01-子站',
+      REF_PARENT_SUBNET: childSite1.SITE_ID,
+    });
+    const siblingSite = builder.addSite('stats-sibling', {
+      TENANT_ID: otherTenantId,
+      NAME: 'D5-统计口径测试站点-兄弟',
+      ALIAS: 'D5-统计口径测试站点-兄弟',
+    });
+
+    // 闪存存储告警（052）：三告警 OR 各命中、同时命中多类、仅已清除、非目标告警、非闪存子类、站点外对照
+    const flashBase = {
+      ...place, subClassName: 'EnterpriseStorage', manufacturer: '华为', unifiedStatus: '0',
+    };
+    const flashMgmt = builder.addDevice(STO, 'flash-alarm-mgmt', { ...flashBase, name: 'D5-闪存-管理通道-01' });
+    builder.addAlarm(flashMgmt, { name: '存储管理通道异常', occurOffsetMs: -2 * hour, severity: 2, acked: 1, cleared: 0 });
+    const flashCtrl = builder.addDevice(STO, 'flash-alarm-ctrl', { ...flashBase, name: 'D5-闪存-控制服务-02' });
+    builder.addAlarm(flashCtrl, { name: '存储控制服务异常', occurOffsetMs: -3 * hour, severity: 2, acked: 1, cleared: 0 });
+    const flashRepl = builder.addDevice(STO, 'flash-alarm-repl', { ...flashBase, name: 'D5-闪存-复制链路-03' });
+    builder.addAlarm(flashRepl, { name: '存储复制链路异常', occurOffsetMs: -4 * hour, severity: 2, acked: 1, cleared: 0 });
+    const flashMulti = builder.addDevice(STO, 'flash-alarm-multi', { ...flashBase, name: 'D5-闪存-多告警-04' });
+    builder.addAlarm(flashMulti, { name: '存储管理通道异常', occurOffsetMs: -5 * hour, severity: 2, acked: 1, cleared: 0 });
+    builder.addAlarm(flashMulti, { name: '存储控制服务异常', occurOffsetMs: -6 * hour, severity: 2, acked: 1, cleared: 0 });
+    const flashCleared = builder.addDevice(STO, 'flash-alarm-cleared', { ...flashBase, name: 'D5-闪存-仅已清除-05' });
+    builder.addAlarm(flashCleared, { name: '存储管理通道异常', occurOffsetMs: -2 * day, clearOffsetMs: -day, severity: 2, acked: 1, cleared: 1 });
+    const flashOtherAlarm = builder.addDevice(STO, 'flash-other-alarm', { ...flashBase, name: 'D5-闪存-非目标告警-06' });
+    builder.addAlarm(flashOtherAlarm, { name: '存储缓存使用率过高', occurOffsetMs: -7 * hour, severity: 2, acked: 1, cleared: 0 });
+    const nonFlash = builder.addDevice(STO, 'non-flash-subclass', {
+      ...place, subClassName: 'FusionStorageDevice', manufacturer: '华为', unifiedStatus: '0', name: 'D5-存储-非闪存子类-07',
+    });
+    builder.addAlarm(nonFlash, { name: '存储管理通道异常', occurOffsetMs: -8 * hour, severity: 2, acked: 1, cleared: 0 });
+    const flashOutside = builder.addDevice(STO, 'flash-site-outside', {
+      ...flashBase, tenantId: otherTenantId, projectId: siblingSite.SITE_ID, name: 'D5-闪存-站点外-08',
+    });
+    builder.addAlarm(flashOutside, { name: '存储复制链路异常', occurOffsetMs: -9 * hour, severity: 2, acked: 1, cleared: 0 });
+
+    // 23. #47-M06/054：productName 前缀分组计数（S/CE 交换机、非前缀、空/NULL、小写、非交换机对照）
+    builder.addDevice(NET, 'series-s-01', {
+      ...swBase, name: 'D5-S系列交换机-01', classification: 'LSW', typeId: 'Lsw', productName: 'S5735-L48T4S-A-V2',
+    });
+    builder.addDevice(NET, 'series-s-02', {
+      ...swBase, name: 'D5-S系列交换机-02', classification: 'ne.category.switch', productName: 'S12700E-8',
+    });
+    builder.addDevice(NET, 'series-ce-01', {
+      ...swBase, name: 'D5-CE系列交换机-01', classification: 'LSW', typeId: 'Lsw', productName: 'CE6865-48S8CQ',
+    });
+    builder.addDevice(NET, 'series-ce-02', {
+      ...swBase, name: 'D5-CE系列交换机-02', classification: 'ne.category.switch', productName: 'CE12800',
+    });
+    builder.addDevice(NET, 'series-other-01', {
+      ...swBase, name: 'D5-非前缀交换机-01', productName: '华为-园区交换机-系列A',
+    });
+    const emptyModel = builder.addDevice(NET, 'series-empty-01', { ...swBase, name: 'D5-空型号交换机-01' });
+    emptyModel.productName = '';
+    const nullModel = builder.addDevice(NET, 'series-null-01', { ...swBase, name: 'D5-NULL型号交换机-01' });
+    nullModel.productName = null;
+    builder.addDevice(NET, 'series-lower-s', {
+      ...swBase, name: 'D5-小写S交换机-01', productName: 's5735-lower',
+    });
+    builder.addDevice(NET, 'series-lower-ce', {
+      ...swBase, name: 'D5-小写CE交换机-01', productName: 'ce6865-lower',
+    });
+    builder.addDevice(NET, 'series-s-router', {
+      ...swBase, name: 'D5-S前缀路由器-01', classification: 'ne.category.router', typeId: 'Router', productName: 'S-Router-Control',
+    });
   },
 
   registerWitnesses(w, sql) {
-    const { resources, alarmFrom, hq, company, tenant, sw, recent, window, end, calendar, yesterdayWindow } = sql;
+    const { resources, alarmFrom, hq, company, tenant, sw, recent, window, end, calendar, yesterdayWindow, localDay } = sql;
     const yesterdayMorning = calendar.atDayOffset(-1, 6, 30);
     const yesterdayAfternoon = calendar.atDayOffset(-1, 14, 30);
     const yesterday = yesterdayWindow;
@@ -387,6 +511,94 @@ export default {
       GROUP BY d.classification`, 3);
     w.extra(d5(50), `SELECT d.id FROM ${PON} d WHERE ${hq} AND d.name='D5-总部SPL-01' AND d.classification='ne.category.pon.spl'`, 1);
     w.extra(d5(50), `SELECT d.id FROM ${PON} d WHERE ${hq}`, 5);
+
+    // K #47 补题（051–054）
+    const rateOltNames = "('D5-多次达标OLT-01','D5-多次达标OLT-02','D5-采样达标日均对照-01')";
+    const rateOltQual3 = where => `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.classification='ne.category.olt' AND k.neContrlableRate >= 99 AND ${recent(3)} AND ${where}
+      GROUP BY d.id HAVING COUNT(*) > 1`;
+    w.add(d5(51), rateOltQual3(`d.name IN ${rateOltNames}`), 3,
+      '超过 1 次=近 3 天滚动窗口内 neContrlableRate>=99 的采样条数严格大于 1（非达标日数）；近 3 天/近 7 天均为滚动半开窗非完整自然日；先选 OLT 人群再取近 7 天实际采样合并平均（缺样不补零），与逐台先均值再平均的两级口径差异须声明');
+    w.extra(d5(51), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.name='D5-仅1次达标OLT-01' AND d.classification='ne.category.olt' AND k.neContrlableRate >= 99 AND ${recent(3)}
+      GROUP BY d.id HAVING COUNT(*) = 1`, 1);
+    w.extra(d5(51), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.name='D5-阈值下方OLT-01' AND d.classification='ne.category.olt' AND ${recent(3)}
+      GROUP BY d.id HAVING MAX(k.neContrlableRate) < 99`, 1);
+    w.extra(d5(51), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.name='D5-窗口外达标OLT-01' AND d.classification='ne.category.olt' AND k.neContrlableRate >= 99 AND ${recent(7)}
+      GROUP BY d.id HAVING COUNT(*) > 1`, 1);
+    w.extra(d5(51), `SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.name='D5-窗口外达标OLT-01' AND d.classification='ne.category.olt' AND k.neContrlableRate >= 99 AND ${recent(3)}
+    )`, 1);
+    w.extra(d5(51), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.name='D5-采样达标日均对照-01' AND d.classification='ne.category.olt' AND k.neContrlableRate >= 99 AND ${recent(3)}
+      GROUP BY d.id HAVING COUNT(*) = 2`, 1);
+    const local3d = localDay('k.ts', end - 3 * day, end);
+    w.extra(d5(51), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.name='D5-采样达标日均对照-01' AND d.classification='ne.category.olt' AND k.neContrlableRate IS NOT NULL AND ${recent(3)}
+      GROUP BY d.id, ${local3d} HAVING AVG(k.neContrlableRate) < 99`, 1);
+    const rateOlt7 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.name IN ${rateOltNames} AND d.classification='ne.category.olt' AND k.neContrlableRate IS NOT NULL AND ${recent(7)}`;
+    w.extra(d5(51), `SELECT 1 WHERE (SELECT COUNT(DISTINCT cnt) FROM (
+      SELECT COUNT(*) AS cnt ${rateOlt7} GROUP BY d.id)) > 1`, 1);
+    w.extra(d5(51), `SELECT 1 WHERE (
+      (SELECT AVG(k.neContrlableRate) ${rateOlt7})
+      - (SELECT AVG(av) FROM (SELECT AVG(k.neContrlableRate) AS av ${rateOlt7} GROUP BY d.id))
+    ) > 1`, 1);
+
+    const flashAlarmNames = "('存储管理通道异常','存储控制服务异常','存储复制链路异常')";
+    const flashSite = "(SELECT SITE_ID FROM V_SITE WHERE NAME='D5-统计口径测试站点')";
+    w.add(d5(52), `SELECT d.id ${alarmFrom(STO)}
+      WHERE d.projectId=${flashSite} AND d.subClassName='EnterpriseStorage'
+        AND a.CLEARED=0 AND a.ALARMNAME IN ${flashAlarmNames}
+      GROUP BY d.id`, 4,
+      '站点 + 闪存存储（EnterpriseStorage）+ 三合法存储告警名 OR 析取当前未清除（CLEARED=0），按设备去重计数；告警名精确匹配，已清除历史告警不计，非目标子类/非目标告警/站点外设备不计；作为 #27-8 复发题目纳入跟踪');
+    w.extra(d5(52), `SELECT d.id ${alarmFrom(STO)}
+      WHERE d.name='D5-闪存-多告警-04' AND a.CLEARED=0 AND a.ALARMNAME IN ${flashAlarmNames}
+      GROUP BY d.id HAVING COUNT(*) >= 2`, 1);
+    w.extra(d5(52), `SELECT a.ALARMNAME ${alarmFrom(STO)}
+      WHERE d.projectId=${flashSite} AND d.subClassName='EnterpriseStorage' AND a.CLEARED=0 AND a.ALARMNAME IN ${flashAlarmNames}
+      GROUP BY a.ALARMNAME`, 3);
+    w.extra(d5(52), `SELECT d.id ${alarmFrom(STO)}
+      WHERE d.name='D5-闪存-仅已清除-05' AND a.CLEARED=1 AND a.ALARMNAME IN ${flashAlarmNames}`, 1);
+    w.extra(d5(52), `SELECT d.id ${alarmFrom(STO)}
+      WHERE d.name='D5-闪存-非目标告警-06' AND a.CLEARED=0 AND a.ALARMNAME='存储缓存使用率过高'`, 1);
+    w.extra(d5(52), `SELECT d.id ${alarmFrom(STO)}
+      WHERE d.name='D5-存储-非闪存子类-07' AND d.subClassName='FusionStorageDevice' AND a.CLEARED=0 AND a.ALARMNAME IN ${flashAlarmNames}`, 1);
+    w.extra(d5(52), `SELECT d.id ${alarmFrom(STO)}
+      WHERE d.name='D5-闪存-站点外-08' AND d.subClassName='EnterpriseStorage' AND a.CLEARED=0 AND a.ALARMNAME IN ${flashAlarmNames}
+        AND d.projectId=(SELECT SITE_ID FROM V_SITE WHERE NAME='D5-统计口径测试站点-兄弟')`, 1);
+
+    w.add(d5(53), `SELECT c.SITE_ID FROM V_SITE c JOIN V_SITE p ON c.REF_PARENT_SUBNET=p.SITE_ID
+      WHERE p.NAME='D5-统计口径测试站点' AND c.TENANT_ID=p.TENANT_ID`, 2,
+      '「下有几个站点」钉为直接下级口径：子站点 REF_PARENT_SUBNET=父站点 SITE_ID，不含父站点自身、更深后代与同租户无结构引用/同名前缀站点；输出下级站点数量单值');
+    w.extra(d5(53), `SELECT c.SITE_ID FROM V_SITE c JOIN V_SITE p ON c.REF_PARENT_SUBNET=p.SITE_ID
+      WHERE p.NAME='D5-统计口径测试站点' AND c.TENANT_ID=p.TENANT_ID AND c.NAME IN ('D5-下级站点-01','D5-下级站点-02')`, 2);
+    w.extra(d5(53), `SELECT s.SITE_ID FROM V_SITE s
+      WHERE s.NAME='D5-下级站点-01-子站'
+        AND s.REF_PARENT_SUBNET=(SELECT SITE_ID FROM V_SITE WHERE NAME='D5-下级站点-01')
+        AND s.TENANT_ID=(SELECT TENANT_ID FROM V_SITE WHERE NAME='D5-下级站点-01')`, 1);
+    w.extra(d5(53), `SELECT s.SITE_ID FROM V_SITE s JOIN V_SITE p ON p.NAME='D5-统计口径测试站点'
+      WHERE s.NAME='D5-统计口径测试站点-兄弟' AND s.TENANT_ID=p.TENANT_ID AND s.REF_PARENT_SUBNET IS NULL`, 1);
+
+    const seriesCase = "CASE WHEN substr(d.productName,1,2)='CE' THEN 'CE' WHEN substr(d.productName,1,1)='S' THEN 'S' END";
+    w.add(d5(54), `SELECT d.id, ${seriesCase} AS series FROM ${NET} d
+      WHERE ${sw} AND d.name LIKE 'D5-%'
+        AND (substr(d.productName,1,2)='CE' OR substr(d.productName,1,1)='S')`, 4,
+      '「分别有多少」按 productName 前缀分组计数：CE 开头为 CE 系列、S 开头为 S 系列，互斥且区分大小写；空值/NULL/小写/非交换机不归入任一系列，输出每系列一行数量而非总数');
+    w.extra(d5(54), `SELECT d.id FROM ${NET} d
+      WHERE ${sw} AND d.name LIKE 'D5-%' AND substr(d.productName,1,1)='S' AND substr(d.productName,1,2)<>'CE'`, 2);
+    w.extra(d5(54), `SELECT d.id FROM ${NET} d
+      WHERE ${sw} AND d.name LIKE 'D5-%' AND substr(d.productName,1,2)='CE'`, 2);
+    w.extra(d5(54), `SELECT d.id FROM ${NET} d
+      WHERE d.name IN ('D5-非前缀交换机-01','D5-空型号交换机-01','D5-NULL型号交换机-01','D5-小写S交换机-01','D5-小写CE交换机-01','D5-S前缀路由器-01')`, 6);
+    w.extra(d5(54), `SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM ${NET} d
+      WHERE d.name IN ('D5-非前缀交换机-01','D5-空型号交换机-01','D5-NULL型号交换机-01','D5-小写S交换机-01','D5-小写CE交换机-01','D5-S前缀路由器-01')
+        AND ${sw} AND (substr(d.productName,1,1)='S' OR substr(d.productName,1,2)='CE')
+    )`, 1);
   },
 
   counterexamples: [
@@ -407,6 +619,10 @@ export default {
     { questionId: d5(48), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET speed='1000' WHERE name='D5-万兆链路-01'", sharedFixture: false },
     { questionId: d5(49), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D5-OLT-均值告警-01','D5-OLT-均值告警-02') AND CLEARED=0", sharedFixture: false },
     { questionId: d5(50), checkIndex: 1, sql: `UPDATE ${PON} SET projectId=(SELECT SITE_ID FROM V_SITE WHERE NAME='D5-统计口径测试站点'), tenantId=(SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江南云栖数字科技有限公司') WHERE name='D5-总部SPL-01'`, sharedFixture: false },
+    { questionId: d5(51), checkIndex: 0, sql: `UPDATE PonDeviceKPI SET neContrlableRate=10 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-多次达标OLT-01')`, sharedFixture: false },
+    { questionId: d5(52), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D5-闪存-管理通道-01','D5-闪存-控制服务-02','D5-闪存-复制链路-03','D5-闪存-多告警-04') AND CLEARED=0`, sharedFixture: false },
+    { questionId: d5(53), checkIndex: 0, sql: "UPDATE V_SITE SET REF_PARENT_SUBNET=NULL WHERE NAME='D5-下级站点-02'", sharedFixture: false },
+    { questionId: d5(54), checkIndex: 0, sql: `UPDATE ${NET} SET productName='X-Other-01' WHERE name='D5-S系列交换机-01'`, sharedFixture: false },
     ...promotedRCounterexamples.filter(c => c.questionId.startsWith('D5-')),
   ],
 };
