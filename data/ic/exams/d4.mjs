@@ -201,8 +201,9 @@ export default {
     ));
 
     // 9. R47-S03：最近 7 天配置变更未保存告警的防火墙设备别名
-    // 设备 alias 与告警 STREXT8 不同值：告警工厂当前将增量告警 STREXT8 置空，alias 为非空专属别名。
+    // 设备 alias 与告警 STREXT8 不同值：每条防火墙告警写入非空且互异的 STREXT8，确保取告警扩展字段会使答案漂移。
     // fw01 窗内已清除与未清除各有一条，fw02 窗内仅有已清除，fw01/fw03 另有窗外告警，交换机为非防火墙对照。
+    // 窗内告警落在最近 7 天内但早于最近 24 小时（-2d/-3d/-4d），避免改变 D4-009 最近一天与 D4-034 今天的旧见证。
     const cfgFw01 = builder.addDevice(NET, 'cfg-fw-01', {
       ...place,
       name: 'D4-防火墙-01',
@@ -212,9 +213,9 @@ export default {
       manufacturer: '华为',
       unifiedStatus: '0',
     });
-    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -2 * hour });
-    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -5 * hour, clearOffsetMs: -4 * hour });
-    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -8 * day, clearOffsetMs: -8 * day + hour });
+    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -2 * day, strext8: 'D4-防火墙扩展-01-未清除' });
+    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -4 * day, clearOffsetMs: -4 * day + hour, strext8: 'D4-防火墙扩展-01-已清除' });
+    builder.addAlarm(cfgFw01, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -8 * day, clearOffsetMs: -8 * day + hour, strext8: 'D4-防火墙扩展-01-窗外' });
     const cfgFw02 = builder.addDevice(NET, 'cfg-fw-02', {
       ...place,
       name: 'D4-防火墙-02',
@@ -224,7 +225,7 @@ export default {
       manufacturer: '华为',
       unifiedStatus: '0',
     });
-    builder.addAlarm(cfgFw02, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -3 * day, clearOffsetMs: -3 * day + hour });
+    builder.addAlarm(cfgFw02, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -3 * day, clearOffsetMs: -3 * day + hour, strext8: 'D4-防火墙扩展-02-已清除' });
     const cfgFw03 = builder.addDevice(NET, 'cfg-fw-03', {
       ...place,
       name: 'D4-防火墙-03',
@@ -234,7 +235,7 @@ export default {
       manufacturer: '华为',
       unifiedStatus: '0',
     });
-    builder.addAlarm(cfgFw03, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -8 * day });
+    builder.addAlarm(cfgFw03, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -8 * day, strext8: 'D4-防火墙扩展-03-窗外' });
     const cfgNonFw = builder.addDevice(NET, 'cfg-nonfw-01', {
       ...place,
       name: 'D4-非防火墙交换机-01',
@@ -244,7 +245,7 @@ export default {
       manufacturer: '华为',
       unifiedStatus: '0',
     });
-    builder.addAlarm(cfgNonFw, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -hour });
+    builder.addAlarm(cfgNonFw, { name: '配置变更未保存', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -2 * day, strext8: 'D4-非防火墙扩展-01' });
   },
 
   registerWitnesses(w, sql) {
@@ -413,7 +414,13 @@ export default {
     w.extra(d4(41), `SELECT a.CSN FROM ${cfgFwAlarm} AND a.OCCURUTC < ${end - 7 * dayMs}`, 1);
     w.extra(d4(41), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
       WHERE d.name='D4-非防火墙交换机-01' AND a.ALARMNAME='配置变更未保存' AND ${cfg7}`, 1);
-    w.extra(d4(41), `SELECT DISTINCT d.alias FROM ${cfgFwAlarm} AND ${cfg7} AND d.alias IS NOT NULL AND d.alias <> '' AND a.STREXT8 IS NOT d.alias`, 2);
+    w.extra(d4(41), `SELECT DISTINCT d.alias FROM ${cfgFwAlarm} AND ${cfg7} AND d.alias IS NOT NULL AND d.alias <> ''
+      AND a.STREXT8 IS NOT NULL AND a.STREXT8 <> d.alias AND a.STREXT8 <> d.name
+      AND d.alias <> d.name AND d.alias <> a.STREXT8`, 2);
+    w.extra(d4(41), `SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM ${cfgFwAlarm} AND ${cfg7}
+      AND (a.STREXT8 IS NULL OR a.STREXT8 = d.alias OR a.STREXT8 = d.name OR d.alias IS NULL OR d.alias = d.name)
+    )`, 1);
   },
 
   counterexamples: [

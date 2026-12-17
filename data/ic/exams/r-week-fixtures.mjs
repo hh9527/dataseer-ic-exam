@@ -69,7 +69,7 @@ export function buildRWeekFixtures(ctx) {
       typeId: 'Lsw',
       manufacturer: '华为',
       version: 'V3.2',
-      neOsVersion: 'V3.2',
+      neOsVersion: 'V5.0',
       unifiedStatus: '0',
       ports: 2,
     });
@@ -84,7 +84,31 @@ export function buildRWeekFixtures(ctx) {
       unifiedStatus: '0',
       ports: 2,
     });
+    // D1-032 字段区分对照：仅操作系统版本为 V3.2、设备登记版本不是 V3.2 的另一台设备及其链路
+    const v32OsOnly = builder.addDevice(NET, 'v32-os-only', {
+      ...place,
+      name: 'R-V32-OS-ONLY-01',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      version: 'V5.0',
+      neOsVersion: 'V3.2',
+      unifiedStatus: '0',
+      ports: 2,
+    });
+    const v32Other = builder.addDevice(NET, 'v32-other', {
+      ...place,
+      name: 'R-V32-OTHER-01',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      version: 'V5.0',
+      neOsVersion: 'V5.0',
+      unifiedStatus: '0',
+      ports: 2,
+    });
     builder.addLink(v32a, v32b, 'v32-link', { linkStatus: 0 });
+    builder.addLink(v32OsOnly, v32Other, 'v32-os-only-link', { linkStatus: 0 });
     builder.addComponent('EnterpriseOpticalModule', v32a, 'opt-01', {
       vendorName: '华为',
       ifName: 'GigabitEthernet0/0/1',
@@ -409,6 +433,8 @@ export function registerPromotedRWitnesses(w, sql, volId) {
     // 015 — 线上站点 + V3.2 网络设备上的链路（#12-4）
     add(15, `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32}`, 1, '#12-4');
     extra(15, `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND ${v32} AND d.name LIKE 'R-V32-SW-%'`, 2);
+    extra(15, `SELECT d.id FROM ${NET} d JOIN V_SITE s ON d.projectId=s.SITE_ID WHERE ${onlineSite} AND d.name='R-V32-OS-ONLY-01' AND d.neOsVersion='V3.2' AND d.version<>'V3.2'`, 1);
+    extra(15, `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${v32} AND l.name='v32-os-only-link')`, 1);
 
     // 016 — 澄川 + V3.2 + linkStatus=0（#12-5；钉 R-V32 人群，避免背景 V3.2 正常链路使 CE 虚空通过）
     add(16, `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l JOIN ${NET} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE ${company} AND ${osV32} AND d.name LIKE 'R-V32-SW-%' AND l.linkStatus=0`, 1, '#12-5');
@@ -531,6 +557,8 @@ export function registerPromotedRWitnesses(w, sql, volId) {
     const rateHits = `SELECT d.id ${unreachable} WHERE k.neContrlableRate >= 99 AND ${window(end - 3 * day, end)} GROUP BY d.id HAVING COUNT(*)>1`;
     add(40, `SELECT d.id, MAX(k.neContrlableRate) AS mx ${unreachable} WHERE d.id IN (${rateHits}) AND ${window(end - 7 * day, end)} GROUP BY d.id`, 1, '#24-9');
     extra(40, `SELECT d.id FROM ${PON} d WHERE d.name='R-不可达99-OLT' AND d.id IN (${rateHits})`);
+    extra(40, `SELECT 1 WHERE (SELECT COUNT(*) FROM (${rateHits})) = (SELECT COUNT(*) FROM (
+      SELECT d.id, MAX(k.neContrlableRate) AS mx ${unreachable} WHERE d.id IN (${rateHits}) AND ${window(end - 7 * day, end)} GROUP BY d.id))`, 1);
 
     // 041 — 澄川客户三告警名交集设备台数
     const alarmNames = "('虚拟化服务异常','系统盘空间不足','设备温度过高')";

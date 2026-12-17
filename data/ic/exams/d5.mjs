@@ -1,4 +1,5 @@
 import { NET, SRV, STO, PON, COL, primaryDomains, siteDomains, vendorDomains } from '../engine/device-domains.mjs';
+import { createZonedCalendar } from '../engine/time-zone.mjs';
 import { registerPromotedRWitnesses, promotedRCounterexamples } from './r-week-fixtures.mjs';
 const day = 86400000;
 const hour = 3600000;
@@ -10,7 +11,7 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, anchorMs } = ctx;
+    const { builder, shared, anchorMs, options } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
 
     // 1. 非公司租户下增量新增 D5 专属站点
@@ -172,10 +173,11 @@ export default {
     builder.overrideMetric(onuOutLow, 'PonDeviceOnuKPI', 'ifOutBandRate', () => 5);
 
     // 17. #43-17：江州总部 V3.2 OLT（非 MA5800、避开 10.136/10.99、不挂管理通道异常）+ OMCI 链路与 SBS/V2.8 对照
+    // R47-S08：设备登记版本 version 与网元操作系统版本 neOsVersion 分离，仅 neOsVersion=V3.2 命中
     const hqPlace = { tenantId: shared.hq.TENANT_ID, projectId: shared.hq.SITE_ID };
     const oltV32 = builder.addDevice(PON, 'hq-v32-olt-01', {
       ...hqPlace, name: 'D5-V32-OLT-01', classification: 'ne.category.olt', manufacturer: '华为',
-      productName: 'MA5600', neOsVersion: 'V3.2', version: 'V3.2', ipAddress: '172.16.50.1', unifiedStatus: '0',
+      productName: 'MA5600', neOsVersion: 'V3.2', version: 'V5.0', ipAddress: '172.16.50.1', unifiedStatus: '0',
     });
     const onuV32 = builder.addDevice(PON, 'hq-v32-onu-01', {
       ...hqPlace, name: 'D5-V32-ONU-01', classification: 'ne.category.pon.onu', parentOltResId: oltV32.id,
@@ -260,6 +262,34 @@ export default {
       if (t >= anchorMs - 7 * day) return 30;
       return 5;
     });
+
+    // R47-S07 分层夹具：连续 5 个当地日每天多采样、日均 >=99，且采样条数与达标日数不同于另一台 OLT。
+    // 前两日保留 12 小时密集采样（99.0），后三日保留 4 小时稀疏采样（100.0），
+    // 使样本合并平均与日均值平均（及逐台先均值再平均）口径结果可区分。
+    const rateDailyLayer = builder.addDevice(PON, 'rate-daily-layer-01', { ...rateOltBase, name: 'D5-多日均值分层-01' });
+    const layerCalendar = createZonedCalendar(anchorMs, options?.timeZone ?? 'UTC');
+    const layerWindows = [
+      { day: -5, startHour: 8, endHour: 20, value: 99.0 },
+      { day: -4, startHour: 8, endHour: 20, value: 99.0 },
+      { day: -3, startHour: 9, endHour: 13, value: 100.0 },
+      { day: -2, startHour: 9, endHour: 13, value: 100.0 },
+      { day: -1, startHour: 9, endHour: 13, value: 100.0 },
+    ].map(spec => ({
+      ...spec,
+      startMs: layerCalendar.atDayOffset(spec.day, spec.startHour),
+      endMs: layerCalendar.atDayOffset(spec.day, spec.endHour),
+    }));
+    builder.overrideMetric(rateDailyLayer, 'PonDeviceKPI', 'neContrlableRate', (_id, t) => {
+      const hit = layerWindows.find(w => t >= w.startMs && t < w.endMs);
+      return hit ? hit.value : 90;
+    });
+    let layerCursor = anchorMs - 7 * day;
+    for (const w of layerWindows) {
+      const start = Math.max(layerCursor, w.startMs);
+      if (start > layerCursor) builder.addMetricGap(rateDailyLayer, 'PonDeviceKPI', layerCursor, Math.min(start, anchorMs));
+      layerCursor = Math.max(layerCursor, Math.min(w.endMs, anchorMs));
+    }
+    if (layerCursor < anchorMs) builder.addMetricGap(rateDailyLayer, 'PonDeviceKPI', layerCursor, anchorMs);
 
     // 22. #47-S05/052 与 #47-M07/053：站点层级与闪存存储告警
     //     D5-统计口径测试站点为父站点；新增直接下级、孙级与同前缀无父子引用对照站点
@@ -487,6 +517,7 @@ export default {
       WHERE s.NAME='江州总部' AND d.classification='ne.category.olt' AND d.neOsVersion='V3.2' AND l.linkType=13`, 1);
     w.extra(d5(47), `SELECT l.id FROM EnterprisePhysicalLink l WHERE l.name='D5-V32-SBS对照链路-01' AND l.linkType=2`, 1);
     w.extra(d5(47), `SELECT d.id FROM ${PON} d WHERE d.name='D5-V28-OLT-01' AND d.neOsVersion='V2.8'`, 1);
+    w.extra(d5(47), `SELECT d.id FROM ${PON} d WHERE d.name='D5-V32-OLT-01' AND d.neOsVersion='V3.2' AND d.version<>'V3.2'`, 1);
 
     w.add(d5(48), `SELECT DISTINCT l.id FROM EnterprisePhysicalLink l
       JOIN ${NET} d ON (l.aNeResId=d.id OR l.zNeResId=d.id)
@@ -513,12 +544,23 @@ export default {
     w.extra(d5(50), `SELECT d.id FROM ${PON} d WHERE ${hq}`, 5);
 
     // K #47 补题（051–054）
-    const rateOltNames = "('D5-多次达标OLT-01','D5-多次达标OLT-02','D5-采样达标日均对照-01')";
-    const rateOltQual3 = where => `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
-      WHERE d.classification='ne.category.olt' AND k.neContrlableRate >= 99 AND ${recent(3)} AND ${where}
+    const rateGlobalHits = `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.classification='ne.category.olt' AND k.neContrlableRate >= 99 AND ${recent(3)}
       GROUP BY d.id HAVING COUNT(*) > 1`;
-    w.add(d5(51), rateOltQual3(`d.name IN ${rateOltNames}`), 3,
-      '超过 1 次=近 3 天滚动窗口内 neContrlableRate>=99 的采样条数严格大于 1（非达标日数）；近 3 天/近 7 天均为滚动半开窗非完整自然日；先选 OLT 人群再取近 7 天实际采样合并平均（缺样不补零），与逐台先均值再平均的两级口径差异须声明');
+    const rateGlobal7 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.classification='ne.category.olt' AND k.neContrlableRate IS NOT NULL
+        AND ${recent(7)} AND d.id IN (${rateGlobalHits})`;
+    w.add(d5(51), `SELECT d.id, AVG(k.neContrlableRate) AS av ${rateGlobal7} GROUP BY d.id`, 5,
+      '全局 OLT 人群（不限站点/租户/型号）：近 3 天滚动窗口内 neContrlableRate>=99 的采样条数严格大于 1（非达标日数），再取这些 OLT 近 7 天全部非空实际采样合并平均（缺样不补零）；与 D4-037 共享人群与窗口，统计量由最大值换为样本合并平均，须声明与日均值平均/逐台先均值再平均的口径差异');
+    // 全局人群包含共享基座、D5 夹具与全卷 D6 合格 OLT，不能退回 D5 专属子集
+    w.extra(d5(51), `SELECT d.id FROM ${PON} d WHERE d.name='D5-多次达标OLT-01' AND d.id IN (${rateGlobalHits})`, 1);
+    w.extra(d5(51), `SELECT d.id FROM ${PON} d WHERE d.name='R-不可达99-OLT' AND d.id IN (${rateGlobalHits})`, 1);
+    w.extra(d5(51), `SELECT d.id FROM ${PON} d WHERE d.name IN ('D5-多次达标OLT-01','D5-多次达标OLT-02','D5-采样达标日均对照-01','D5-多日均值分层-01') AND d.id IN (${rateGlobalHits})`, 4);
+    w.extra(d5(51), `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${PON} d WHERE d.name LIKE 'D6-%')
+      OR (SELECT COUNT(*) FROM ${PON} d WHERE d.name IN ('D6-均值最高-01','D6-网段-01')
+        AND d.id IN (${rateGlobalHits})) >= 2`, 1);
+    w.extra(d5(51), `SELECT 1 WHERE (SELECT COUNT(*) FROM (${rateGlobalHits}))
+      > (SELECT COUNT(*) FROM ${PON} d WHERE d.name LIKE 'D5-%' AND d.id IN (${rateGlobalHits}))`, 1);
     w.extra(d5(51), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
       WHERE d.name='D5-仅1次达标OLT-01' AND d.classification='ne.category.olt' AND k.neContrlableRate >= 99 AND ${recent(3)}
       GROUP BY d.id HAVING COUNT(*) = 1`, 1);
@@ -539,14 +581,32 @@ export default {
     w.extra(d5(51), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
       WHERE d.name='D5-采样达标日均对照-01' AND d.classification='ne.category.olt' AND k.neContrlableRate IS NOT NULL AND ${recent(3)}
       GROUP BY d.id, ${local3d} HAVING AVG(k.neContrlableRate) < 99`, 1);
-    const rateOlt7 = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
-      WHERE d.name IN ${rateOltNames} AND d.classification='ne.category.olt' AND k.neContrlableRate IS NOT NULL AND ${recent(7)}`;
-    w.extra(d5(51), `SELECT 1 WHERE (SELECT COUNT(DISTINCT cnt) FROM (
-      SELECT COUNT(*) AS cnt ${rateOlt7} GROUP BY d.id)) > 1`, 1);
-    w.extra(d5(51), `SELECT 1 WHERE (
-      (SELECT AVG(k.neContrlableRate) ${rateOlt7})
-      - (SELECT AVG(av) FROM (SELECT AVG(k.neContrlableRate) AS av ${rateOlt7} GROUP BY d.id))
-    ) > 1`, 1);
+    // 连续多日分层夹具：每天多采样且日均 >=99，日采样条数不均（密集日与稀疏日），达标日数多于 D5-多次达标OLT-01
+    const local7 = localDay('k.ts', end - 7 * day, end);
+    const layeredSamples = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.name='D5-多日均值分层-01' AND d.classification='ne.category.olt'
+        AND k.neContrlableRate IS NOT NULL AND ${recent(7)}`;
+    const layeredDaily = `SELECT ${local7} AS day, COUNT(*) AS n, AVG(k.neContrlableRate) AS av
+      ${layeredSamples} GROUP BY ${local7}`;
+    w.extra(d5(51), `SELECT 1 WHERE
+      (SELECT COUNT(*) FROM (${layeredDaily})) >= 5
+      AND (SELECT MIN(av) FROM (${layeredDaily})) >= 99
+      AND (SELECT MIN(n) FROM (${layeredDaily})) >= 2
+      AND (SELECT MAX(n) - MIN(n) FROM (${layeredDaily})) >= 5
+      AND (SELECT COUNT(*) FROM (${layeredDaily})) >
+        (SELECT COUNT(*) FROM (
+          SELECT ${local7} AS day FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
+          WHERE d.name='D5-多次达标OLT-01' AND d.classification='ne.category.olt'
+            AND k.neContrlableRate IS NOT NULL AND ${recent(7)}
+          GROUP BY ${local7} HAVING AVG(k.neContrlableRate) >= 99))`, 1);
+    w.extra(d5(51), `SELECT 1 WHERE abs(
+      (SELECT AVG(k.neContrlableRate) ${layeredSamples})
+      - (SELECT AVG(av) FROM (${layeredDaily}))
+    ) > 0.1`, 1);
+    w.extra(d5(51), `SELECT 1 WHERE abs(
+      (SELECT AVG(k.neContrlableRate) ${rateGlobal7})
+      - (SELECT AVG(av) FROM (SELECT AVG(k.neContrlableRate) AS av ${rateGlobal7} GROUP BY d.id))
+    ) > 0.5`, 1);
 
     const flashAlarmNames = "('存储管理通道异常','存储控制服务异常','存储复制链路异常')";
     const flashSite = "(SELECT SITE_ID FROM V_SITE WHERE NAME='D5-统计口径测试站点')";
@@ -619,7 +679,7 @@ export default {
     { questionId: d5(48), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET speed='1000' WHERE name='D5-万兆链路-01'", sharedFixture: false },
     { questionId: d5(49), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D5-OLT-均值告警-01','D5-OLT-均值告警-02') AND CLEARED=0", sharedFixture: false },
     { questionId: d5(50), checkIndex: 1, sql: `UPDATE ${PON} SET projectId=(SELECT SITE_ID FROM V_SITE WHERE NAME='D5-统计口径测试站点'), tenantId=(SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='江南云栖数字科技有限公司') WHERE name='D5-总部SPL-01'`, sharedFixture: false },
-    { questionId: d5(51), checkIndex: 0, sql: `UPDATE PonDeviceKPI SET neContrlableRate=10 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-多次达标OLT-01')`, sharedFixture: false },
+    { questionId: d5(51), checkIndex: 1, sql: `UPDATE PonDeviceKPI SET neContrlableRate=10 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-多次达标OLT-01')`, sharedFixture: false },
     { questionId: d5(52), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D5-闪存-管理通道-01','D5-闪存-控制服务-02','D5-闪存-复制链路-03','D5-闪存-多告警-04') AND CLEARED=0`, sharedFixture: false },
     { questionId: d5(53), checkIndex: 0, sql: "UPDATE V_SITE SET REF_PARENT_SUBNET=NULL WHERE NAME='D5-下级站点-02'", sharedFixture: false },
     { questionId: d5(54), checkIndex: 0, sql: `UPDATE ${NET} SET productName='X-Other-01' WHERE name='D5-S系列交换机-01'`, sharedFixture: false },
