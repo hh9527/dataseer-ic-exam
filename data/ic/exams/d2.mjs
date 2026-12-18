@@ -1,7 +1,9 @@
 import { NET, SRV, STO, PON, primaryDomains } from '../engine/device-domains.mjs';
 import { createZonedCalendar } from '../engine/time-zone.mjs';
 const day = 86400000;
-const RANK_ALARM_COUNT = 5000;
+const RANK_ALARM_COUNT = 1400;
+const OTHER_SITE_ALARM_COUNT = 1300;
+const GLOBAL_SITE_ALARM_COUNT = 1500;
 const d2 = n => `D2-${String(n).padStart(3, '0')}`;
 
 export default {
@@ -10,7 +12,7 @@ export default {
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, anchorMs } = ctx;
+    const { builder, shared, anchorMs, options } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
     const hq = shared.hq;
 
@@ -221,6 +223,8 @@ export default {
 
     // 14. #47-S10（MT-34-01）：告警最多的客户 → 告警最多的站点 → 站点接口流量合计
     // 独立新租户 + 新站点，避免改变公司租户旧题答案；路由器非华为厂商，告警 severity 3/4 且避开敏感时间窗
+    const additionalAlarms = Math.max(0, (options.alarmsPerResourcePerDay ?? 2) - 2) * 400;
+    const rankSiteAlarmCount = RANK_ALARM_COUNT + additionalAlarms;
     const alarmRankTenant = builder.addTenant('alert-rank-tenant', { TENANT_NAME: 'D2-告警排名租户' });
     const rankTenantId = alarmRankTenant.REL_TENANT_ID;
     const rankSite = builder.addSite('alert-rank', {
@@ -233,10 +237,10 @@ export default {
       name: 'D2-流量排名设备-01', classification: 'ne.category.router', typeId: 'Router',
       manufacturer: '新华三', unifiedStatus: '0', ports: 2,
     });
-    for (let i = 0; i < RANK_ALARM_COUNT; i++) {
+    for (let i = 0; i < rankSiteAlarmCount; i++) {
       const daysAgo = 15 + (i % 15);
       const occurOffsetMs = -(daysAgo * day + ((i * 7) % 24) * 3600000 + (i % 60) * 60000 + 1000);
-      const cleared = i < RANK_ALARM_COUNT - 2 ? 1 : 0;
+      const cleared = i < rankSiteAlarmCount - 2 ? 1 : 0;
       builder.addAlarm(rankTrafficDev, {
         name: i % 2 === 0 ? '设备重启' : '配置保存失败',
         severity: 3,
@@ -252,9 +256,9 @@ export default {
     const rankTrafficPrefix = `EnterpriseNetworkLTP-${rankTrafficDev.id}-`;
     for (const port of [1, 2]) {
       builder.overrideMetric({ id: `${rankTrafficPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
-        'ifHCInOctetsSpeed', (_id, t) => (port === 1 ? 12000 : 8000) + (Math.floor(t / 3600000) % 24) * 100);
+        'ifHCInOctetsSpeed', (_id, t) => port === 2 && t === anchorMs - 3600000 ? null : (port === 1 ? 12000 : 8000) + (Math.floor(t / 3600000) % 24) * 100);
       builder.overrideMetric({ id: `${rankTrafficPrefix}p${port}` }, 'NetworkDeviceInterfaceKPI',
-        'ifHCOutOctetsSpeed', (_id, t) => (port === 1 ? 18000 : 9000) + (Math.floor(t / 3600000) % 24) * 150);
+        'ifHCOutOctetsSpeed', (_id, t) => port === 1 && t === anchorMs - 3600000 ? null : (port === 1 ? 18000 : 9000) + (Math.floor(t / 3600000) % 24) * 150);
     }
     const flowControlSite = builder.addSite('traffic-control', {
       TENANT_ID: rankTenantId,
@@ -266,8 +270,8 @@ export default {
       name: 'D2-对照流量设备-01', classification: 'ne.category.router', typeId: 'Router',
       manufacturer: '新华三', unifiedStatus: '0', ports: 2,
     });
-    for (let i = 0; i < 5; i++) {
-      const occurOffsetMs = -(16 * day + i * 3600000 + 1000);
+    for (let i = 0; i < OTHER_SITE_ALARM_COUNT + additionalAlarms; i++) {
+      const occurOffsetMs = -((15 + i % 15) * day + i % 24 * 3600000 + i % 60 * 60000 + 1000);
       builder.addAlarm(flowControlDev, {
         name: i % 2 === 0 ? '设备重启' : '配置保存失败', severity: 3, acked: 1, cleared: 1,
         occurOffsetMs, clearOffsetMs: occurOffsetMs + 60000,
@@ -294,7 +298,7 @@ export default {
       name: 'D2-对照告警设备-01', classification: 'ne.category.router', typeId: 'Router',
       manufacturer: '新华三', unifiedStatus: '0', ports: 2,
     });
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < GLOBAL_SITE_ALARM_COUNT + additionalAlarms; i++) {
       const daysAgo = 15 + (i % 15);
       const occurOffsetMs = -(daysAgo * day + ((i * 5) % 24) * 3600000 + (i % 60) * 60000 + 2000);
       builder.addAlarm(alarmControlDev, {
@@ -350,6 +354,9 @@ export default {
     builder.addComponent('SYS_PowerSupply', acOffStore, 'ac-off-psu-01', {
       name: 'D2-交流断电电源-01', powerType: '1', runningStatus: '28', unifiedHealthStatus: 2, powerMode: 1,
     });
+    builder.addComponent('SYS_PowerSupply', acOffStore, 'ac-offline-power-redundant', {
+      name: 'D2-交流断电备用电源-01', powerType: '1', runningStatus: '28', unifiedHealthStatus: 2, powerMode: 1,
+    });
     builder.addComponent('SYS_Fan', acOffStore, 'ac-off-fan-01', {
       name: 'D2-交流断电风扇-01', runningStatus: '3', unifiedHealthStatus: 2, runLevel: '2', type: '调速风扇',
     });
@@ -396,10 +403,12 @@ export default {
       CREATE_TIME: routerSiteCreateMs,
     });
     const routerPlace = { tenantId: otherTenantId, projectId: routerSite.SITE_ID };
-    builder.addDevice(NET, 'router-huawei-01', {
+    const router = builder.addDevice(NET, 'router-huawei-01', {
       ...routerPlace, name: 'D2-华为路由器-01', classification: 'ne.category.router', typeId: 'Router',
-      manufacturer: '华为', unifiedStatus: '0', ipAddress: '172.20.38.1', ports: 2,
+      manufacturer: '华为', unifiedStatus: '0', ipAddress: '172.20.38.1', ports: 0,
     });
+    builder.addComponent('EnterpriseNetworkLTP', router, 'router-ip-matches-management', {name: 'D2-同址接口', nativeId: 'D2-同址接口', portIndex: '1', ipAddress: router.ipAddress});
+    builder.addComponent('EnterpriseNetworkLTP', router, 'router-ip-differs', {name: 'D2-不同址接口', nativeId: 'D2-不同址接口', portIndex: '2', ipAddress: '172.20.38.11'});
     builder.addDevice(NET, 'router-huawei-ar-01', {
       ...routerPlace, name: 'D2-华为AR路由器-02', classification: 'AR', typeId: 'Router',
       manufacturer: '华为', unifiedStatus: '0', ipAddress: '172.20.38.5', ports: 2,
@@ -639,7 +648,7 @@ export default {
       JOIN ${NET} d ON d.projectId=s.SITE_ID AND d.tenantId=s.TENANT_ID
       JOIN EnterpriseNetworkLTP p ON p.refParentNE=d.id
       JOIN NetworkDeviceInterfaceKPI k ON k.resId=p.id
-      WHERE ${recent(7)} AND k.ifHCInOctetsSpeed IS NOT NULL AND k.ifHCOutOctetsSpeed IS NOT NULL
+      WHERE ${recent(7)}
       GROUP BY s.SITE_ID, s.NAME
       HAVING s.NAME='D2-告警排名站点'
         AND SUM(k.ifHCInOctetsSpeed)>0 AND SUM(k.ifHCOutOctetsSpeed)>0
@@ -660,8 +669,8 @@ export default {
     w.extra(d2(35), `WITH ${devAlarmCte} SELECT 1 WHERE
       (SELECT COALESCE(SUM(da.alarms),0) FROM dev_alarm da JOIN V_SITE s ON s.SITE_ID=da.site_id WHERE s.NAME='D2-告警排名站点') >
       (SELECT COALESCE(SUM(da.alarms),0) FROM dev_alarm da JOIN V_SITE s ON s.SITE_ID=da.site_id WHERE s.NAME='D2-流量对照站点')
-      AND (SELECT COALESCE(SUM(da.alarms),0) FROM dev_alarm da JOIN V_SITE s ON s.SITE_ID=da.site_id WHERE s.NAME='D2-告警排名站点') >
-      (SELECT COALESCE(SUM(da.alarms),0) FROM dev_alarm da JOIN V_SITE s ON s.SITE_ID=da.site_id WHERE s.NAME='江州总部')
+      AND (SELECT s.NAME FROM dev_alarm da JOIN V_SITE s ON s.SITE_ID=da.site_id
+        GROUP BY s.SITE_ID, s.NAME ORDER BY SUM(da.alarms) DESC, s.NAME LIMIT 1)='D2-告警对照站点'
       AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
         WHERE d.name='D2-流量排名设备-01' AND a.CLEARED=1)
       AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
@@ -674,7 +683,7 @@ export default {
         WHERE sys.csn IS NOT NULL)`);
     w.extra(d2(35), `WITH ${devAlarmCte} SELECT 1 WHERE
       (SELECT COALESCE(SUM(da.alarms),0) FROM dev_alarm da JOIN V_TENANT vt ON da.tenant_id=vt.REL_TENANT_ID
-       WHERE vt.TENANT_NAME='D2-告警对照租户') >= 300
+       WHERE vt.TENANT_NAME='D2-告警对照租户') >= ${GLOBAL_SITE_ALARM_COUNT}
       AND (SELECT COALESCE(SUM(da.alarms),0) FROM dev_alarm da JOIN V_TENANT vt ON da.tenant_id=vt.REL_TENANT_ID
        WHERE vt.TENANT_NAME='D2-告警对照租户') <
           (SELECT COALESCE(SUM(da.alarms),0) FROM dev_alarm da JOIN V_TENANT vt ON da.tenant_id=vt.REL_TENANT_ID
@@ -684,6 +693,11 @@ export default {
        WHERE d.name='D2-流量排名设备-01' AND ${recent(7)})
       = (SELECT COUNT(DISTINCT k.resId || '|' || k.tenantId || '|' || k.ts) FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${NET} d ON p.refParentNE=d.id
        WHERE d.name='D2-流量排名设备-01' AND ${recent(7)})`);
+    w.extra(d2(35), `SELECT COUNT(*) FROM NetworkDeviceInterfaceKPI k
+      JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${NET} d ON p.refParentNE=d.id
+      WHERE d.name='D2-流量排名设备-01' AND ${recent(7)}
+      HAVING SUM(CASE WHEN k.ifHCInOctetsSpeed IS NULL AND k.ifHCOutOctetsSpeed > 0 THEN 1 ELSE 0 END)=1
+        AND SUM(CASE WHEN k.ifHCOutOctetsSpeed IS NULL AND k.ifHCInOctetsSpeed > 0 THEN 1 ELSE 0 END)=1`, 1);
     w.extra(d2(35), `SELECT k.resId FROM NetworkDeviceInterfaceKPI k JOIN EnterpriseNetworkLTP p ON k.resId=p.id JOIN ${NET} d ON p.refParentNE=d.id
       WHERE d.name='D2-流量排名设备-01' AND ${recent(7)}
       GROUP BY k.resId HAVING COUNT(DISTINCT k.ts)>1 AND COUNT(DISTINCT k.ifHCInOctetsSpeed)>1`, 2);
@@ -734,24 +748,14 @@ export default {
     w.extra(d2(36), `SELECT DISTINCT resId FROM (${apTrendSql})`, 2);
 
     // 037：交流电源离线的存储设备 → 宿主存储设备 → 风扇状态（YS068），完整全局条件含共享基线风扇
-    w.add(d2(37), `SELECT f.id FROM SYS_PowerSupply c
-      JOIN ${STO} d ON c.parentResId=d.id
-      JOIN SYS_Fan f ON f.parentResId=d.id
-      WHERE c.powerType='1' AND c.runningStatus='28'
-        AND EXISTS (SELECT 1 FROM SYS_PowerSupply c0 JOIN ${STO} d0 ON c0.parentResId=d0.id JOIN SYS_Fan f0 ON f0.parentResId=d0.id
-          WHERE c0.powerType='1' AND c0.runningStatus='28'
-            AND d0.name='D2-交流断电存储-01' AND f0.name='D2-交流断电风扇-01')`, 4);
-    w.extra(d2(37), `SELECT f.id FROM SYS_PowerSupply c
-      JOIN ${STO} d ON c.parentResId=d.id
-      JOIN SYS_Fan f ON f.parentResId=d.id
-      WHERE c.powerType='1' AND c.runningStatus='28'
-        AND d.name='D2-交流断电存储-01'
-        AND f.name IN ('D2-交流断电风扇-01','D2-交流断电风扇-02','D2-交流断电风扇-03')`, 3);
-    w.extra(d2(37), `SELECT f.id FROM SYS_PowerSupply c
-      JOIN ${STO} d ON c.parentResId=d.id
-      JOIN SYS_Fan f ON f.parentResId=d.id
-      WHERE c.powerType='1' AND c.runningStatus='28'
-        AND d.name='D2-交流断电存储-02' AND f.name='D2-交流断电风扇-04'`, 1);
+    const offlineAcFans = `SELECT f.id FROM SYS_Fan f JOIN ${STO} d ON f.parentResId=d.id
+      WHERE EXISTS (SELECT 1 FROM SYS_PowerSupply c
+        WHERE c.parentResId=d.id AND c.powerType='1' AND c.runningStatus='28')`;
+    w.add(d2(37), offlineAcFans, 4);
+    w.extra(d2(37), `${offlineAcFans} AND d.name='D2-交流断电存储-01'`, 3);
+    w.extra(d2(37), `${offlineAcFans} AND d.name='D2-交流断电存储-02'`, 1);
+    w.extra(d2(37), `SELECT c.id FROM SYS_PowerSupply c JOIN ${STO} d ON c.parentResId=d.id
+      WHERE d.name='D2-交流断电存储-01' AND c.powerType='1' AND c.runningStatus='28'`, 2);
     w.extra(d2(37), `SELECT 1 WHERE
       EXISTS (SELECT 1 FROM SYS_PowerSupply c JOIN ${STO} d ON c.parentResId=d.id JOIN SYS_Fan f ON f.parentResId=d.id
         WHERE c.name='D2-直流断电电源-01' AND c.powerType='0' AND c.runningStatus='28'
@@ -775,19 +779,19 @@ export default {
       WHERE s.CREATE_TIME=${routerLocalCreateMs}
         AND d.classification IN ('ne.category.router','AR')
         AND d.manufacturer='华为'
-        AND p.ipAddress IS NOT NULL AND p.ipAddress<>'' AND p.ipAddress<>d.ipAddress`, 4);
+        AND p.ipAddress IS NOT NULL AND p.ipAddress<>''`, 4);
     w.extra(d2(38), `SELECT p.ipAddress FROM EnterpriseNetworkLTP p
       JOIN ${NET} d ON p.refParentNE=d.id
       JOIN V_SITE s ON d.projectId=s.SITE_ID
       WHERE s.CREATE_TIME=${routerLocalCreateMs}
         AND d.classification='ne.category.router' AND d.manufacturer='华为'
-        AND p.ipAddress IS NOT NULL AND p.ipAddress<>'' AND p.ipAddress<>d.ipAddress`, 2);
+        AND p.ipAddress IS NOT NULL AND p.ipAddress<>''`, 2);
     w.extra(d2(38), `SELECT p.ipAddress FROM EnterpriseNetworkLTP p
       JOIN ${NET} d ON p.refParentNE=d.id
       JOIN V_SITE s ON d.projectId=s.SITE_ID
       WHERE s.CREATE_TIME=${routerLocalCreateMs}
         AND d.classification='AR' AND d.manufacturer='华为'
-        AND p.ipAddress IS NOT NULL AND p.ipAddress<>'' AND p.ipAddress<>d.ipAddress`, 2);
+        AND p.ipAddress IS NOT NULL AND p.ipAddress<>''`, 2);
     w.extra(d2(38), `SELECT p.ipAddress FROM EnterpriseNetworkLTP p
       JOIN ${NET} d ON p.refParentNE=d.id
       JOIN V_SITE s ON d.projectId=s.SITE_ID
@@ -806,13 +810,12 @@ export default {
       WHERE s.CREATE_TIME=${routerLocalCreateMs}
         AND d.manufacturer='华为' AND d.classification IN ('ne.category.router','AR')
         AND d.name IN ('D2-非华为路由器-01','D2-时区对照非华为路由器-01','D2-路由器站点交换机-01','D2-时区对照交换机-01'))`);
-    w.extra(d2(38), `SELECT 1 WHERE NOT EXISTS (
-      SELECT 1 FROM EnterpriseNetworkLTP p
+    w.extra(d2(38), `SELECT p.id FROM EnterpriseNetworkLTP p
       JOIN ${NET} d ON p.refParentNE=d.id
       JOIN V_SITE s ON d.projectId=s.SITE_ID
       WHERE s.CREATE_TIME=${routerLocalCreateMs}
         AND d.manufacturer='华为' AND d.classification IN ('ne.category.router','AR')
-        AND p.ipAddress=d.ipAddress)`);
+        AND p.ipAddress=d.ipAddress`, 1);
     w.extra(d2(38), `SELECT v.SITE_ID FROM V_SITE v
       WHERE v.NAME='D2-路由器站点' AND v.CREATE_TIME=${Date.parse('2026-10-27T06:07:36.000Z')}`, 1);
     w.extra(d2(38), `SELECT v.SITE_ID FROM V_SITE v
@@ -836,7 +839,7 @@ export default {
     { questionId: d2(34), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D2-析取告警交换机-01','D2-析取告警交换机-02','D2-析取链路告警交换机-04','D2-析取多告警交换机-05') AND CLEARED=0", sharedFixture: false },
     { questionId: d2(35), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifHCInOctetsSpeed=0, ifHCOutOctetsSpeed=0 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D2-流量排名设备-01'))`, sharedFixture: false },
     { questionId: d2(36), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET zNeResId=aNeResId WHERE name='D2-AP上联链路'", sharedFixture: false },
-    { questionId: d2(37), checkIndex: 0, sql: "UPDATE SYS_PowerSupply SET runningStatus='2' WHERE name='D2-交流断电电源-01'", sharedFixture: false },
+    { questionId: d2(37), checkIndex: 1, sql: "UPDATE SYS_PowerSupply SET runningStatus='2' WHERE name IN ('D2-交流断电电源-01','D2-交流断电备用电源-01')", sharedFixture: false },
     { questionId: d2(38), checkIndex: 0, sql: "UPDATE V_SITE SET CREATE_TIME=CREATE_TIME+1000 WHERE NAME IN ('D2-路由器站点','D2-路由器时区对照站点')", sharedFixture: false },
   ],
 };

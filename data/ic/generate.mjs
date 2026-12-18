@@ -297,7 +297,8 @@ function deriveRelationsAndPorts({ model, schemaCtx, rows, tier0Counts, hooks, l
       nextLtp.push(portRow);
     }
   });
-  rows.set('EnterpriseNetworkLTP', nextLtp);
+  const explicitPorts = tier0LtpTemplate.filter(row => isExplicit('EnterpriseNetworkLTP', row));
+  rows.set('EnterpriseNetworkLTP', nextLtp.concat(explicitPorts));
 
   // 绑定网络光模块（跳过显式绑定的行，并避免同一端口被重复占用引发 Optional/One 基数越界）
   const portsByDevice = Map.groupBy(nextLtp, port => port.refParentNE);
