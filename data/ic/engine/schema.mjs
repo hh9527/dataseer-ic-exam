@@ -44,12 +44,19 @@ export function hashFile(path) {
 }
 
 /** 32 位 FNV-1a + Murmur3 finalizer，用于零全局状态的键控确定性采样。 */
-export function hash32(input) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
+function fnvUpdate(h, text) {
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
+  return h;
+}
+function fnvPart(h, part) {
+  h = Math.imul(h ^ 0, 0x01000193);
+  const text = typeof part === 'string' ? part : `${part}`;
+  return fnvUpdate(h, text);
+}
+function fnvFinalize(h) {
   h ^= h >>> 16;
   h = Math.imul(h, 0x85ebca6b);
   h ^= h >>> 13;
@@ -57,11 +64,27 @@ export function hash32(input) {
   h ^= h >>> 16;
   return h >>> 0;
 }
+export function hash32(input) {
+  return fnvFinalize(fnvUpdate(0x811c9dc5, input));
+}
 
 export function keyedRandom(seed, ...parts) {
-  let key = String(seed >>> 0);
-  for (let i = 0; i < parts.length; i++) key += `\0${parts[i]}`;
-  return hash32(key) / 4294967296;
+  let h = fnvUpdate(0x811c9dc5, String(seed >>> 0));
+  for (let i = 0; i < parts.length; i++) h = fnvPart(h, parts[i]);
+  return fnvFinalize(h) / 4294967296;
+}
+
+/** 增量 FNV 状态：先并入稳定前缀，再逐格并入时间与列名并 finalize，输出与 keyedRandom 一致。 */
+export function keyedRandomState(seed, ...parts) {
+  let h = fnvUpdate(0x811c9dc5, String(seed >>> 0));
+  for (let i = 0; i < parts.length; i++) h = fnvPart(h, parts[i]);
+  return h;
+}
+export function keyedRandomAdvance(state, part) {
+  return fnvPart(state, part);
+}
+export function keyedRandomFinish(state, part) {
+  return fnvFinalize(fnvPart(state, part)) / 4294967296;
 }
 
 export function loadModel(contractPath = process.env.IC_GENERATION_CONTRACT, catalogPath = process.env.IC_SOURCE_CATALOG) {
