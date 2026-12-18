@@ -492,7 +492,7 @@ export class ScenarioBuilder {
   }
 
   addAlarm(ownerHandle, spec) {
-    const { occurOffsetMs, clearOffsetMs, cleared = 0 } = spec;
+    const { occurOffsetMs, clearOffsetMs, cleared = 0, csn, strext8 } = spec;
     if (typeof occurOffsetMs !== 'number' || !Number.isFinite(occurOffsetMs) || occurOffsetMs >= 0) {
       throw new Error(`[${this.owner}] addAlarm requires finite negative occurOffsetMs (got ${occurOffsetMs})`);
     }
@@ -501,6 +501,12 @@ export class ScenarioBuilder {
       if (typeof effectiveClear !== 'number' || !Number.isFinite(effectiveClear) || effectiveClear < occurOffsetMs || effectiveClear >= 0) {
         throw new Error(`[${this.owner}] addAlarm requires valid clearOffsetMs in [occurOffsetMs, 0) (got ${effectiveClear})`);
       }
+    }
+    if (csn !== undefined && (!Number.isSafeInteger(csn) || csn <= 0)) {
+      throw new Error(`[${this.owner}] addAlarm requires csn to be a positive safe integer (got ${csn})`);
+    }
+    if (strext8 !== undefined && typeof strext8 !== 'string') {
+      throw new Error(`[${this.owner}] addAlarm requires strext8 to be a string (got ${typeof strext8})`);
     }
     const alarmSpec = {
       owner: this.owner,
