@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { checkExamCoverage } from '../data/ic/coverage.mjs';
 import { assertExamReport, assertCounterexamples } from './support/exam-checks.mjs';
+import { tuneSqlite } from './support/sqlite-tuning.mjs';
 
 const args = process.argv.slice(2);
 let requestedVolumes;
@@ -34,6 +35,7 @@ assert(database && questions && anchor, 'Usage: node tests/icloud-exam.test.mjs 
 
 const db = new DatabaseSync(database);
 try {
+  tuneSqlite(db);
   const report = checkExamCoverage(db, questions, { anchor, timeZone, volumes: requestedVolumes });
   const activeVolumes = assertExamReport(report, requestedVolumes);
   const count = assertCounterexamples(db, questions, anchor, activeVolumes, requestedVolumes, timeZone);

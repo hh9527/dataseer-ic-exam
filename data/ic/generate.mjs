@@ -16,6 +16,9 @@ import {
   hashFile,
   iso,
   keyedRandom,
+  keyedRandomAdvance,
+  keyedRandomFinish,
+  keyedRandomState,
   leaves,
   loadCatalog,
   loadModel,
@@ -37,6 +40,18 @@ const defaultQuestions = fileURLToPath(new URL('../../questions/', import.meta.u
 
 // Compress exceptional peaks smoothly instead of clipping many samples to 100.
 const utilization = value => (value <= 92 ? Math.max(0, value) : 92 + 8 * (1 - Math.exp(-(value - 92) / 8)));
+
+// 常用 3 位小数取整：远离半分界时用乘除实现，与 Number(x.toFixed(3)) 逐位一致；
+// 贴近半分界或非有限值回退 toFixed，避免二进制乘法误差改变舍入方向。
+function round3(value) {
+  if (!Number.isFinite(value) || value === 0) return Number(value.toFixed(3));
+  const scaled = value * 1000;
+  if (Math.abs(scaled) >= 4.5e15) return Number(value.toFixed(3));
+  const rounded = Math.round(scaled);
+  const frac = scaled - Math.floor(scaled);
+  if (Math.abs(frac - 0.5) <= Math.abs(scaled) * 4e-16 + 1e-9) return Number(value.toFixed(3));
+  return rounded / 1000;
+}
 
 const profiles = {
   ServerDeviceKPI: {
@@ -95,61 +110,205 @@ function columnPlan(table, column) {
   return plan;
 }
 
-// 单元格求值：各分支表达式与旧 metricValue 逐字一致。噪声只在分支用到时才计算——
-// keyedRandom 是纯函数（输出完全由键决定），每格按需调用一次与旧的
-// 「非 effcnt 列恰好消费一次 random」在取值上等价；ctx.noise 预置时直接使用
-// （metricValue 对外契约仍消费调用方传入的 random）。
-function cellValue(plan, shape, ctx) {
-  if (plan.kind === 'effcnt') return 1;
-  const { index, sample, interval, startMs, time, weekday, incident, progress, seed, table, resId, online } = ctx;
-  const { daily, load: dayLoad, jitter } = shape.at(startMs + sample * interval);
-  const load = dayLoad * (weekday ? 1 : 0.76);
-  const variation = jitter * 8;
-  const noise = ctx.noise ?? (plan.noise ? (keyedRandom(seed, table, resId, time, plan.column) - 0.5) * 1.2 : 0);
-  switch (plan.kind) {
+// 单元格求值：各分支表达式与旧 metricValue 逐字一致。按（列计划、波形、序列下标）
+// 预编译一次，把只随行变化的常量与波形常量移出逐采样热循环；运算顺序保持不变。
+// 噪声只在分支用到时才计算——keyedRandom 是纯函数（输出完全由键决定），每格按需
+// 调用一次与旧的「非 effcnt 列恰好消费一次 random」在取值上等价；ctx.noise 预置时
+// 直接使用（metricValue 对外契约仍消费调用方传入的 random）。
+function compileCell(plan, shape, index, table, online) {
+  const kind = plan.kind;
+  if (kind === 'effcnt') return () => 1;
+  const index3 = index % 3;
+  switch (kind) {
     case 'profile': {
-      const profile = plan.profiles[index % 3];
-      const trend = progress * [18, -12, 2][index % 3] * shape.trend;
-      const number = Math.max(0, profile[0] * shape.baseline + profile[1] * daily + trend * 0.25
-        + (index % 7 - 3) * 0.5 + variation + noise + incident * profile[1]);
-      return plan.rawProfile ? number : utilization(number);
+      const profile = plan.profiles[index3];
+      const p0 = profile[0], p1 = profile[1];
+      const trendFactor = [18, -12, 2][index3];
+      const baselineTerm = p0 * shape.baseline;
+      const offset = (index % 7 - 3) * 0.5;
+      const raw = plan.rawProfile;
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const variation = wave.jitter * 8;
+        const noise = ctx.noise ?? (plan.noise ? ((ctx.noiseState === undefined ? keyedRandom(ctx.seed, ctx.table, ctx.resId, ctx.time, plan.column) : keyedRandomFinish(ctx.noiseState, plan.column)) - 0.5) * 1.2 : 0);
+        const trend = ctx.progress * trendFactor * shape.trend;
+        const number = Math.max(0, baselineTerm + p1 * wave.daily + trend * 0.25
+          + offset + variation + noise + ctx.incident * p1);
+        return raw ? number : utilization(number);
+      };
     }
-    case 'onlineRate':
-      return (online ?? ((time, span) => defaultAvailability.rate({ id: `${table}:${index}` }, time, span)))(time, interval);
-    case 'optics': return (plan.tx ? -4 : -20) + daily * 1.5 - incident * 3;
-    case 'rssi': return -65 + daily * 7 - incident * 8;
-    case 'noise': return -96 + daily * 3 + incident * 7;
-    case 'temperature': return 33 + load * 25 + (index % 5) + incident * 20 + noise;
-    case 'loss': return Math.max(0, 0.08 + load * 0.15 + incident * 3 + noise * 0.03);
-    case 'errors': return Math.round(load * 2 + incident * (20 + (index % 5)));
-    case 'jitter': return 0.3 + load * 2 + incident * 12;
-    case 'ping': return Math.max(1, [24, 55, 82][index % 3] * shape.baseline + daily * 8 + variation + incident * 45 + noise);
-    case 'delay': return 2 + load * 12 + incident * 80;
-    case 'portTotal': return table === 'NetworkDeviceKPI' ? 4 : 48;
-    case 'portUsed': return Math.round((table === 'NetworkDeviceKPI' ? 4 : 48) * load);
-    case 'count': return Math.round(8 + (20 + (index % 8) * 8) * load + incident * 10);
-    case 'speed': return Math.max(0, plan.scale * (1 + (index % 6) * 0.35) * (load + incident * 0.25 + noise * 0.005));
-    case 'power': return 150 + index * 10 + daily * 20;
+    case 'onlineRate': {
+      const onlineFn = online ?? ((time, span) => defaultAvailability.rate({ id: `${table}:${index}` }, time, span));
+      return ctx => onlineFn(ctx.time, ctx.interval);
+    }
+    case 'optics': {
+      const base = plan.tx ? -4 : -20;
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        return base + wave.daily * 1.5 - ctx.incident * 3;
+      };
+    }
+    case 'rssi':
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        return -65 + wave.daily * 7 - ctx.incident * 8;
+      };
+    case 'noise':
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        return -96 + wave.daily * 3 + ctx.incident * 7;
+      };
+    case 'temperature': {
+      const index5 = index % 5;
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const load = wave.load * (ctx.weekday ? 1 : 0.76);
+        const noise = ctx.noise ?? (plan.noise ? ((ctx.noiseState === undefined ? keyedRandom(ctx.seed, ctx.table, ctx.resId, ctx.time, plan.column) : keyedRandomFinish(ctx.noiseState, plan.column)) - 0.5) * 1.2 : 0);
+        return 33 + load * 25 + index5 + ctx.incident * 20 + noise;
+      };
+    }
+    case 'loss':
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const load = wave.load * (ctx.weekday ? 1 : 0.76);
+        const noise = ctx.noise ?? (plan.noise ? ((ctx.noiseState === undefined ? keyedRandom(ctx.seed, ctx.table, ctx.resId, ctx.time, plan.column) : keyedRandomFinish(ctx.noiseState, plan.column)) - 0.5) * 1.2 : 0);
+        return Math.max(0, 0.08 + load * 0.15 + ctx.incident * 3 + noise * 0.03);
+      };
+    case 'errors': {
+      const incidentScale = 20 + (index % 5);
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const load = wave.load * (ctx.weekday ? 1 : 0.76);
+        return Math.round(load * 2 + ctx.incident * incidentScale);
+      };
+    }
+    case 'jitter':
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const load = wave.load * (ctx.weekday ? 1 : 0.76);
+        return 0.3 + load * 2 + ctx.incident * 12;
+      };
+    case 'ping': {
+      const pingBase = [24, 55, 82][index3] * shape.baseline;
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const variation = wave.jitter * 8;
+        const noise = ctx.noise ?? (plan.noise ? ((ctx.noiseState === undefined ? keyedRandom(ctx.seed, ctx.table, ctx.resId, ctx.time, plan.column) : keyedRandomFinish(ctx.noiseState, plan.column)) - 0.5) * 1.2 : 0);
+        return Math.max(1, pingBase + wave.daily * 8 + variation + ctx.incident * 45 + noise);
+      };
+    }
+    case 'delay':
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const load = wave.load * (ctx.weekday ? 1 : 0.76);
+        return 2 + load * 12 + ctx.incident * 80;
+      };
+    case 'portTotal': {
+      const total = table === 'NetworkDeviceKPI' ? 4 : 48;
+      return () => total;
+    }
+    case 'portUsed': {
+      const total = table === 'NetworkDeviceKPI' ? 4 : 48;
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const load = wave.load * (ctx.weekday ? 1 : 0.76);
+        return Math.round(total * load);
+      };
+    }
+    case 'count': {
+      const countBase = 20 + (index % 8) * 8;
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const load = wave.load * (ctx.weekday ? 1 : 0.76);
+        return Math.round(8 + countBase * load + ctx.incident * 10);
+      };
+    }
+    case 'speed': {
+      const speedBase = plan.scale * (1 + (index % 6) * 0.35);
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const load = wave.load * (ctx.weekday ? 1 : 0.76);
+        const noise = ctx.noise ?? (plan.noise ? ((ctx.noiseState === undefined ? keyedRandom(ctx.seed, ctx.table, ctx.resId, ctx.time, plan.column) : keyedRandomFinish(ctx.noiseState, plan.column)) - 0.5) * 1.2 : 0);
+        return Math.max(0, speedBase * (load + ctx.incident * 0.25 + noise * 0.005));
+      };
+    }
+    case 'power': {
+      const powerBase = 150 + index * 10;
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        return powerBase + wave.daily * 20;
+      };
+    }
     default: {
-      const trend = progress * [18, -12, 2][index % 3] * shape.trend;
-      return utilization([68, 45, 18][index % 3] * shape.baseline + daily * 9 + trend
-        + (index % 7 - 3) * 0.8 + variation + noise + incident * 18);
+      const trendFactor = [18, -12, 2][index3];
+      const baselineTerm = [68, 45, 18][index3] * shape.baseline;
+      const offset = (index % 7 - 3) * 0.8;
+      return ctx => {
+        const wave = shape.at(ctx.waveTime ?? (ctx.startMs + ctx.sample * ctx.interval), ctx.waveOut, ctx.waveClock);
+        const variation = wave.jitter * 8;
+        const noise = ctx.noise ?? (plan.noise ? ((ctx.noiseState === undefined ? keyedRandom(ctx.seed, ctx.table, ctx.resId, ctx.time, plan.column) : keyedRandomFinish(ctx.noiseState, plan.column)) - 0.5) * 1.2 : 0);
+        const trend = ctx.progress * trendFactor * shape.trend;
+        return utilization(baselineTerm + wave.daily * 9 + trend
+          + offset + variation + noise + ctx.incident * 18);
+      };
     }
   }
 }
 
-// 每个采样计算一次的业务时钟量（hour/weekday/incident/progress），写入 ctx 供各列共用
+function cellValue(plan, shape, ctx) {
+  return compileCell(plan, shape, ctx.index, ctx.table, ctx.online)(ctx);
+}
+
+// 每个采样计算一次的业务时钟量（hour/weekday/incident/progress），写入 ctx 供各列共用。
+// 用整数日/毫秒算术取代逐采样 new Date，结果与 Date 的 UTC getter 逐位一致。
+const DAY_MS = 86400000;
 function sampleEnvelope(ctx) {
   const elapsed = ctx.sample * ctx.interval;
   // A synthetic UTC+08 business clock: peaks around afternoon, quiet nights,
   // lower weekends and occasional resource-specific incidents.
-  const clock = new Date(ctx.startMs + elapsed + 8 * 3600000);
-  const hour = clock.getUTCHours() + clock.getUTCMinutes() / 60;
+  const shifted = ctx.startMs + elapsed + 8 * 3600000;
+  const days = Math.floor(shifted / DAY_MS);
+  const rem = shifted - days * DAY_MS;
+  const minutes = Math.floor(rem / 60000);
+  const hour = Math.floor(minutes / 60) + (minutes % 60) / 60;
   ctx.hour = hour;
-  ctx.weekday = ![0, 6].includes(clock.getUTCDay());
-  ctx.incident = (Math.floor(elapsed / 86400000) + ctx.index) % 11 === 3
+  const dow = ((days + 4) % 7 + 7) % 7;
+  ctx.weekday = dow !== 0 && dow !== 6;
+  ctx.incident = (Math.floor(elapsed / DAY_MS) + ctx.index) % 11 === 3
     ? Math.exp(-Math.pow((hour - 15) / 1.2, 2)) : 0;
   ctx.progress = ctx.sample / Math.max(1, ctx.samples - 1);
+}
+
+// 一次生成内共享的逐采样时钟：主循环各序列复用，避免每行每采样重算除法与 Date。
+function buildSampleClocks(startMs, interval, samples) {
+  const clocks = new Array(samples);
+  const progressDenom = Math.max(1, samples - 1);
+  for (let sample = 0; sample < samples; sample++) {
+    const elapsed = sample * interval;
+    const gridTime = startMs + elapsed;
+    const shifted = gridTime + 8 * 3600000;
+    const days = Math.floor(shifted / DAY_MS);
+    const rem = shifted - days * DAY_MS;
+    const minutes = Math.floor(rem / 60000);
+    const hour = Math.floor(minutes / 60) + (minutes % 60) / 60;
+    const dow = ((days + 4) % 7 + 7) % 7;
+    const local = gridTime / 3600000 + 8;
+    clocks[sample] = {
+      hour,
+      weekday: dow !== 0 && dow !== 6,
+      incidentPeak: Math.exp(-Math.pow((hour - 15) / 1.2, 2)),
+      dayPart: Math.floor(elapsed / DAY_MS),
+      progress: sample / progressDenom,
+      gridTime,
+      wave: {
+        local,
+        day: Math.floor(local / 24),
+        hour: ((local % 24) + 24) % 24,
+        fastSlot: Math.floor(local * 12),
+      },
+    };
+  }
+  return clocks;
 }
 
 export function metricValue(table, column, index, sample, interval, random, samples = 1, startMs = 0, waves = defaultWaves, online = null, sampleTime = startMs + sample * interval) {
@@ -893,7 +1052,8 @@ function generateDatabase(options, model, buildingBase = false) {
   const customMetrics = hooks.customMetrics;
   const applyMetricHooks = (tableOverrides, table, column, ownerId, time, baseValue) => {
     let val = baseValue;
-    for (const custom of customMetrics) {
+    for (let i = 0; i < customMetrics.length; i++) {
+      const custom = customMetrics[i];
       val = custom.fn(table, column, ownerId, time, val);
     }
     const fn = tableOverrides?.get(column)?.get(ownerId);
@@ -921,11 +1081,14 @@ function generateDatabase(options, model, buildingBase = false) {
     }
     db = new DatabaseSync(databasePath);
     // 增量写只触及私有暂存副本。内存回滚日志避免对共享基座页再做一次磁盘拷贝。
-    if (snapshot) db.exec('PRAGMA journal_mode=MEMORY; PRAGMA mmap_size=2147483648; PRAGMA cache_size=-65536');
-    // 排序器改用内存临时存储以加快建索引，不改变落盘内容
-    db.exec('PRAGMA temp_store=MEMORY; BEGIN');
+    if (snapshot) db.exec('PRAGMA journal_mode=MEMORY');
+    // 放大页缓存并启用内存映射以加快建索引及随后的校验/考卷查询，不改变落盘内容；
+    // 排序器改用内存临时存储。
+    db.exec('PRAGMA mmap_size=2147483648; PRAGMA cache_size=-65536; PRAGMA temp_store=MEMORY; BEGIN');
     const counts = {};
     const indices = new Set();
+    const sampleClocks = buildSampleClocks(startMs, interval, samples);
+    const jitterScale = Math.min(180000, interval * 0.04);
 
     for (const [table, dataset] of tables) {
       const columns = dataset.fields.map(field =>
@@ -951,6 +1114,8 @@ function generateDatabase(options, model, buildingBase = false) {
       const tableOverrides = overrideIndex.get(table);
       const tableMetricGaps = hooks.metricGaps.filter(gap => gap.table === table);
       const applyHooks = Boolean(options.examProfile);
+      const hasNoisyPlans = measurePlans.some(entry => entry.plan.noise);
+      const hasCustomMetrics = customMetrics.length > 0;
 
       const reusable = new Set();
       if (metric && (snapshot || buildingBase)) {
@@ -994,42 +1159,71 @@ function generateDatabase(options, model, buildingBase = false) {
         const optics = table === 'PonDeviceOnuKPI' ? createPonOptics(seed, base.resId, base.parentId) : null;
         const phase = Math.floor(categoryRandom(seed, table, base.resId ?? index, 'sampling-phase') * 101);
         const missing = 2 + Math.floor(categoryRandom(seed, table, base.resId ?? index, 'sampling-missing') * 7);
-        // 波形按（序列, 列）解析一次；行值缓冲按列位置复用，避免每行展开对象
-        const cells = measurePlans.map(({ plan, field, position }) =>
-          ({ plan, field, position, shape: waves(table, field.column, seriesIdx) }));
-        const values = dataset.fields.map(field => base[field.column]);
         const resId = base.resId;
+        // 波形按（序列, 列）解析一次；行值缓冲按列位置复用，避免每行展开对象。
+        // 逐列常量（可空/标量/按主人的覆写函数）在此解析，热循环免去两次 Map 查找。
+        const cells = measurePlans.map(({ plan, field, position }) => {
+          const override = applyHooks ? tableOverrides?.get(field.column)?.get(resId) : undefined;
+          const shape = waves(table, field.column, seriesIdx);
+          return {
+            plan, field, position, shape, evaluate: compileCell(plan, shape, seriesIdx, table, online),
+            column: field.column, scalar: field.scalar, nullable: field.nullable,
+            override, hookable: applyHooks && (hasCustomMetrics || override !== undefined),
+          };
+        });
+        const values = dataset.fields.map(field => base[field.column]);
         const resourceGaps = tableMetricGaps.filter(gap => gap.ownerId === resId);
+        const rowNoiseState = hasNoisyPlans ? keyedRandomState(seed, table, resId) : undefined;
+        const waveOut = { daily: 0, load: 0, jitter: 0 };
         const ctx = {
           index: seriesIdx, sample: 0, samples, interval, startMs, time: 0,
           hour: 0, weekday: true, incident: 0, progress: 0, seed, table, resId, online,
+          waveOut, waveTime: 0, waveClock: sampleClocks[0].wave, noiseState: undefined,
         };
 
         for (let sample = 0; sample < samples; sample++) {
-          if (table === 'StorageDeviceKPI' && startMs + sample * interval >= (gapEnds.get(resId) ?? anchorMs)) continue;
+          const clock = sampleClocks[sample];
+          if (table === 'StorageDeviceKPI' && clock.gridTime >= (gapEnds.get(resId) ?? anchorMs)) continue;
           if (intervalMinutes < 360 && sample > 0 && sample < samples - 1 && (sample * 37 + phase) % 101 < missing) continue;
           const jitter = sample === 0 || sample === samples - 1 ? 0
-            : Math.floor(((sample * 7919 + phase * 104729) % 1009) / 1009 * Math.min(180000, interval * 0.04));
-          const sampleTime = startMs + sample * interval + jitter;
+            : Math.floor(((sample * 7919 + phase * 104729) % 1009) / 1009 * jitterScale);
+          const sampleTime = clock.gridTime + jitter;
           if (resourceGaps.some(gap => sampleTime >= gap.startMs && sampleTime < gap.endMs)) continue;
           values[tsPosition] = fastIso(sampleTime);
           ctx.sample = sample;
           ctx.time = sampleTime;
-          sampleEnvelope(ctx);
+          ctx.hour = clock.hour;
+          ctx.weekday = clock.weekday;
+          ctx.progress = clock.progress;
+          ctx.incident = (clock.dayPart + ctx.index) % 11 === 3 ? clock.incidentPeak : 0;
+          ctx.waveTime = clock.gridTime;
+          ctx.waveClock = clock.wave;
+          if (rowNoiseState !== undefined) ctx.noiseState = keyedRandomAdvance(rowNoiseState, sampleTime);
           const opticalValues = optics?.(sampleTime);
-          for (const { plan, field, position, shape } of cells) {
-            let number = opticalValues?.[field.column] ?? cellValue(plan, shape, ctx);
-            if (applyHooks) number = applyMetricHooks(tableOverrides, table, field.column, resId, sampleTime, number);
-            if (number === null && field.nullable) {
-              values[position] = null;
+          for (const cell of cells) {
+            let number = opticalValues?.[cell.column] ?? cell.evaluate(ctx);
+            if (cell.hookable) {
+              if (hasCustomMetrics) {
+                for (let ci = 0; ci < customMetrics.length; ci++) {
+                  const custom = customMetrics[ci];
+                  number = custom.fn(table, cell.column, resId, sampleTime, number);
+                }
+              }
+              if (cell.override) {
+                const override = cell.override;
+                number = override(resId, sampleTime, number);
+              }
+            }
+            if (number === null && cell.nullable) {
+              values[cell.position] = null;
               continue;
             }
-            if (field.scalar === 'Int') number = Math.round(number);
-            if (field.scalar === 'Float') number = Number(number.toFixed(3));
-            if (field.scalar === 'Int' || field.scalar === 'Float') values[position] = number;
+            if (cell.scalar === 'Int') number = Math.round(number);
+            if (cell.scalar === 'Float') number = round3(number);
+            if (cell.scalar === 'Int' || cell.scalar === 'Float') values[cell.position] = number;
           }
           if (powerFields) {
-            values[powerFields.peak] = Math.max(values[powerFields.peak], Number((Math.max(values[powerFields.average] * 1.12, values[powerFields.system] * 1.05)).toFixed(3)));
+            values[powerFields.peak] = Math.max(values[powerFields.peak], round3(Math.max(values[powerFields.average] * 1.12, values[powerFields.system] * 1.05)));
           }
           insert.run(...values);
           counts[table]++;
@@ -1070,10 +1264,10 @@ function generateDatabase(options, model, buildingBase = false) {
                   continue;
                 }
                 if (field.scalar === 'Int') row[field.column] = Math.round(n);
-                if (field.scalar === 'Float') row[field.column] = Number(n.toFixed(3));
+                if (field.scalar === 'Float') row[field.column] = round3(n);
               }
               if (table === 'ServerDeviceKPI') {
-                row.peakPower = Math.max(row.peakPower, Number((Math.max(row.averagePower * 1.12, row.systemPower * 1.05)).toFixed(3)));
+                row.peakPower = Math.max(row.peakPower, round3(Math.max(row.averagePower * 1.12, row.systemPower * 1.05)));
               }
               counts[table] += Number(extraInsert.run(...dataset.fields.map(f => row[f.column])).changes);
             }
@@ -1104,7 +1298,9 @@ function generateDatabase(options, model, buildingBase = false) {
     }
 
     db.exec('COMMIT');
-    if (snapshot) db.exec('PRAGMA analysis_limit=1000');
+    // 统计采样上限统一用于所有生成路径：sqlite_stat1 仍完整写入，ANALYZE 耗时降至约 1/8；
+    // 完整统计与采样统计下校验及考卷见证 SQL 的结果逐项一致。
+    db.exec('PRAGMA analysis_limit=1000');
     db.exec('ANALYZE');
 
     const checks = validate(db, model, counts, {
