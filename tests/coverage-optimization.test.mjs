@@ -103,6 +103,7 @@ test('mutationTargetDetails parses single UPDATE SET columns and falls back cons
     'DELETE FROM items WHERE a=1',
     "INSERT INTO items (a) VALUES ('b=1')",
     'REPLACE INTO items (a) VALUES (1)',
+    "UPDATE OR REPLACE main.items SET name='beta' WHERE id='a'",
   ]) {
     assert.deepEqual(details(sql), { tables: ['items'], columns: null });
   }
@@ -117,6 +118,7 @@ test('mutationTargetDetails parses single UPDATE SET columns and falls back cons
   }
   for (const sql of [
     'WITH c AS (SELECT 1) UPDATE items SET a=1',
+    "UPDATE OR /* conflict policy */ REPLACE items SET name='beta' WHERE id='a'",
     'ALTER TABLE items ADD COLUMN c',
     "UPDATE items SET a='未闭合",
     'UPDATE /* 未闭合',
@@ -594,3 +596,37 @@ test('column-level counterexample pruning matches full execution failures and le
   }
 });
 
+test('UPDATE OR REPLACE detects leaked row deletion in witnesses that omit the SET column', t => {
+  const questions = makeQuestionsDir(t, [{ id: 'V1', count: 1 }, { id: 'V2', count: 1 }]);
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT UNIQUE);
+    INSERT INTO items VALUES ('a', 'alpha'), ('b', 'beta');
+  `);
+  const registry = [{
+    id: 'V1',
+    questionCount: 1,
+    registerWitnesses(w) {
+      w.add('V1-001', "SELECT id FROM items WHERE name='alpha'", 1);
+    },
+    counterexamples: [{
+      questionId: 'V1-001',
+      checkIndex: 0,
+      sql: "UPDATE OR REPLACE items SET name='beta' WHERE id='a'",
+      sharedFixture: false,
+    }],
+  }, {
+    id: 'V2',
+    questionCount: 1,
+    registerWitnesses(w) {
+      w.add('V2-001', 'SELECT id FROM items', 2);
+    },
+  }];
+  const baselineReport = checkExamCoverage(db, questions, { anchor, registry });
+  assert.throws(
+    () => assertCounterexamples(db, questions, anchor, registry, undefined, 'UTC', { baselineReport, registry }),
+    /volume-exclusive counterexample leaked into other volumes.*V2-001/,
+  );
+  assert.equal(checkExamCoverage(db, questions, { anchor, registry }).passed, true);
+});

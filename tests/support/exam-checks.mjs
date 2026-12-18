@@ -202,8 +202,8 @@ function parseUpdateSetColumns(statement, targetMatch) {
  * 字符串字面量与注释中的内容不参与解析。出现 ALTER、CREATE、DROP、PRAGMA、ATTACH、
  * SELECT、BEGIN 等未识别语句或任何一条语句解析不出写入目标时 tables 为空集合，
  * 表示放弃裁剪、退回全量检查。
- * columns 仅在整段 SQL 恰好是一条纯 UPDATE 且成功解析出 SET 列名时为
- * Map<table, Set<column>>；DELETE/INSERT、多语句或解析失败时为 null，回退表级裁剪。
+ * columns 仅在整段 SQL 恰好是一条可解析 SET 列名的 UPDATE 时为 Map<table, Set<column>>。
+ * UPDATE OR REPLACE 可能删除冲突行，和 DELETE、INSERT、多语句一样走表级裁剪。
  */
 export function mutationTargetDetails(mutationSql) {
   const statements = splitSqlStatements(mutationSql);
@@ -219,11 +219,15 @@ export function mutationTargetDetails(mutationSql) {
   for (const trimmed of nonEmpty) {
     const match = WRITE_TARGET_RE.exec(trimmed);
     if (!match) return { tables: new Set(), columns: null };
+    // A comment in UPDATE OR /* ... */ REPLACE can prevent the regex from
+    // recognizing the conflict clause. The unquoted OR is a keyword, not a table.
+    if (/^UPDATE$/i.test(match[1]) && /^OR$/i.test(match[2])) return { tables: new Set(), columns: null };
     targets.add(unquoteSqlName(match[2]));
     if (nonEmpty.length === 1) onlyMatch = match;
   }
   let columns = null;
-  if (nonEmpty.length === 1 && onlyMatch && /^UPDATE\b/i.test(onlyMatch[1])) {
+  if (nonEmpty.length === 1 && onlyMatch && /^UPDATE\b/i.test(onlyMatch[1])
+    && !/^UPDATE\s+OR\s+REPLACE$/i.test(onlyMatch[1])) {
     const parsed = parseUpdateSetColumns(nonEmpty[0], onlyMatch);
     if (parsed?.length) {
       columns = new Map([[unquoteSqlName(onlyMatch[2]), new Set(parsed)]]);
