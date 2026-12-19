@@ -114,7 +114,7 @@ D6 专属场景（规划 `data/ic/exams/d6.mjs` build，本卷只规划意图不
 - 日期重锚定：2026 年 11 月 28 日/2026-11-28→昨天（H50/H51/H116 时段 06:30~14:30 保留，相对锚点，保障任意生成窗口覆盖）
 - 阈值/数量词原样保留：TOP5/TOP3/TOP2、前 10、5 个、超过 1 次、大于 2、不低于、超过、少于等方向与量词不改
 - #12-2 → D6-001（江南云栖数字科技有限公司 + 不可达比率 TOP5）；#12-12 → D6-004（MA5800 每实体 TOP3）；#14 → D6-015（设备功率最高 Top3）；#27-25 → D6-016（昨天窗口各网络设备在线率降序，复用共享基座 `onlineRate`，不另钉场景）
-- #237 H-112/H-113 → D6-021：保持 AP 射频原问法，连接终端数取 AP 射频 SSID KPI 的 `NetworkApRadioSsidKPI.connectedTerminals`（按 AP 关联的 SSID 实例）；日期重锚为昨天，N=3（H-113 的 N=2 共用本题）
+- #237 H-112/H-113 → D6-021：题面明确按 AP 射频下的 SSID 实例排名，连接终端数取 AP 射频 SSID KPI 的 `NetworkApRadioSsidKPI.connectedTerminals`（按 AP 关联的 SSID 实例）；日期重锚为昨天，N=3（H-113 的 N=2 共用本题）
 - #237 H-111/H-70/H-81 → D6-022：日期重锚为昨天；存储设备取 `HuaweiStorageDevice` 全表（含 FC 交换机子集），指标为 `StorageDeviceKPI.cpuusage`；H-70 的 12 小时窗与 IP 前缀、H-81 的分布式存储子类为同族变体，共用本题
 
 ## 密度短板与排除理由（如实）
