@@ -1,17 +1,18 @@
-import { NET, PON, SRV } from '../engine/device-domains.mjs';
+import { NET, PON, SRV, STO, FC } from '../engine/device-domains.mjs';
 import { registerPromotedRWitnesses } from './r-week-fixtures.mjs';
 const day = 86400000;
+const hour = 3600000;
 const d6 = n => `D6-${String(n).padStart(3, '0')}`;
 
 // 用 overrideMetric 直接钉死 PonDeviceKPI.ne_unreachable_rate 的实际采样，保障均值/峰值、
 // 稳定/抖动等分层跨种子与锚点确定。
 export default {
   id: 'D6',
-  questionCount: 20,
+  questionCount: 22,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, anchorMs } = ctx;
+    const { builder, shared, anchorMs, rows } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
 
     // 1. 非公司租户下增量新增 D6 专属站点，承载选取/排序口径还原场景与卷专属反例
@@ -123,10 +124,46 @@ export default {
       builder.overrideMetric({ id: `EnterpriseNetworkLTP-${rxThresholdDev.id}-p${port}` }, 'NetworkDeviceInterfaceKPI',
         'ifHCInOctetsSpeed', () => rxRates[port]);
     }
+
+    // 13. #237 H-112/H-113：AP 射频连接终端数峰值 TopN。连接终端数只发布在
+    //     NetworkApRadioSsidKPI（SSID 实例，按 AP 关联），按 AP 顺序推算新增 SSID 行的 resId。
+    const apCount = rows.get(NET).filter(row => ['AP', 'ne.category.fatap'].includes(row.classification)).length;
+    const ssidApBase = { ...place, classification: 'ne.category.fatap', typeId: 'Ap', manufacturer: '华为', unifiedStatus: '0' };
+    builder.addDevice(NET, 'ssid-ap-01', { ...ssidApBase, name: 'D6-终端AP-01' });
+    builder.addDevice(NET, 'ssid-ap-02', { ...ssidApBase, name: 'D6-终端AP-02' });
+    const ssidResId = (apIndex, part) => `NetworkApRadioSsidKPI-${String(apIndex * 3 + part + 1).padStart(4, '0')}`;
+    builder.overrideMetric({ resId: ssidResId(apCount, 0) }, 'NetworkApRadioSsidKPI', 'connectedTerminals', () => 1000);
+    builder.overrideMetric({ resId: ssidResId(apCount, 1) }, 'NetworkApRadioSsidKPI', 'connectedTerminals', () => 800);
+    builder.overrideMetric({ resId: ssidResId(apCount, 2) }, 'NetworkApRadioSsidKPI', 'connectedTerminals', () => 700);
+    builder.overrideMetric({ resId: ssidResId(apCount + 1, 0) }, 'NetworkApRadioSsidKPI', 'connectedTerminals',
+      (_id, t) => (Math.floor(t / hour) % 2 === 0 ? 900 : 50));
+    builder.overrideMetric({ resId: ssidResId(apCount + 1, 1) }, 'NetworkApRadioSsidKPI', 'connectedTerminals', () => 50);
+    builder.overrideMetric({ resId: ssidResId(apCount + 1, 2) }, 'NetworkApRadioSsidKPI', 'connectedTerminals', () => 50);
+
+    // 14. #237 H-111（H-70/H-81 同族变体）：昨天存储设备平均 CPU Top3，含 FC 交换机子集；
+    //     第 4 台均值低于前三、单采样峰值 99.9 高于第 2/3 名（99.5/99），用于区分均值与峰值口径。
+    const storeCpuBase = { ...place, manufacturer: '华为', unifiedStatus: '0' };
+    const storeCpu1 = builder.addDevice(STO, 'storage-cpu-01', {
+      ...storeCpuBase, name: 'D6-存储CPU-01', subClassName: 'EnterpriseStorage',
+    });
+    const storeCpu2 = builder.addDevice(STO, 'storage-cpu-02', {
+      ...storeCpuBase, name: 'D6-存储CPU-02', subClassName: 'FusionStorageDevice',
+    });
+    const storeCpuFc = builder.addDevice(FC, 'storage-cpu-fc-01', {
+      ...storeCpuBase, name: 'D6-存储CPU-03',
+    });
+    const storeCpu4 = builder.addDevice(STO, 'storage-cpu-04', {
+      ...storeCpuBase, name: 'D6-存储CPU-04', subClassName: 'EnterpriseStorage',
+    });
+    builder.overrideMetric(storeCpu1, 'StorageDeviceKPI', 'cpuusage', () => 100);
+    builder.overrideMetric(storeCpu2, 'StorageDeviceKPI', 'cpuusage', () => 99.5);
+    builder.overrideMetric(storeCpuFc, 'StorageDeviceKPI', 'cpuusage', () => 99);
+    builder.overrideMetric(storeCpu4, 'StorageDeviceKPI', 'cpuusage',
+      (_id, t) => (Math.floor(t / hour) % 6 === 0 ? 99.9 : 97.5));
   },
 
   registerWitnesses(w, sql) {
-    const { network, sw, site, window, recent, lastDay, calendar } = sql;
+    const { network, sw, site, window, recent, lastDay, calendar, yesterdayWindow } = sql;
     // 固定时段题（008/010/011）为客户端当地昨天 [06:30,14:30) 半开窗
     const yesterdayMorning = calendar.atDayOffset(-1, 6, 30);
     const yesterdayAfternoon = calendar.atDayOffset(-1, 14, 30);
@@ -218,6 +255,45 @@ export default {
     w.extra(d6(20), `SELECT k.resId ${ifJoin} WHERE ${window(yesterdayMorning, yesterdayAfternoon)}
       AND k.ifHCInOctetsSpeed IS NOT NULL GROUP BY k.resId HAVING AVG(k.ifHCInOctetsSpeed) > 100
       ORDER BY AVG(k.ifHCInOctetsSpeed) DESC, k.resId ASC LIMIT 10`, 10);
+
+    // J #237 H-112/H-113：AP 射频 昨日连接终端数峰值 Top3（H-113 为 N=2 薄变体）
+    const ssidYesterday = `FROM NetworkApRadioSsidKPI k JOIN ${network} d ON k.parentId=d.id
+      WHERE ${yesterdayWindow} AND k.connectedTerminals IS NOT NULL`;
+    w.add(d6(21), `SELECT x.resId FROM (
+      SELECT k.resId AS resId, MAX(k.connectedTerminals) AS peak ${ssidYesterday}
+      GROUP BY k.resId ORDER BY peak DESC, k.resId ASC LIMIT 3
+    ) x WHERE x.peak >= 800`, 3,
+      'AP 射频 SSID 实例昨日连接终端数峰值 Top3：按 resId 分组 MAX(connectedTerminals)，降序 LIMIT 3；不是窗口均值或最新值，不按 AP 合并同名 SSID，输出所属 AP 与 SSID 名称');
+    w.extra(d6(21), `SELECT x.resId FROM (
+      SELECT k.resId AS resId, k.ssidName AS ssidName, d.name AS apName, MAX(k.connectedTerminals) AS peak ${ssidYesterday}
+      GROUP BY k.resId, k.ssidName, d.name ORDER BY peak DESC, k.resId ASC LIMIT 1
+    ) x WHERE x.apName='D6-终端AP-01' AND x.ssidName='Campus-Office' AND x.peak=1000`, 1);
+    w.extra(d6(21), `SELECT k.resId FROM NetworkApRadioSsidKPI k JOIN ${network} d ON k.parentId=d.id
+      WHERE ${yesterdayWindow} AND k.connectedTerminals IS NOT NULL AND d.name='D6-终端AP-02' AND k.ssidName='Campus-Office'
+      GROUP BY k.resId HAVING MAX(k.connectedTerminals)>=900 AND AVG(k.connectedTerminals)<500`, 1);
+    w.extra(d6(21), `SELECT d.id FROM ${network} d
+      WHERE d.name IN ('D6-终端AP-01','D6-终端AP-02') AND d.classification IN ('AP','ne.category.fatap')`, 2);
+
+    // K #237 H-111：昨天存储设备平均 CPU 利用率 Top3（含 FC 交换机子集）
+    const storeCpuScope = `FROM StorageDeviceKPI k JOIN ${STO} d ON k.resId=d.id
+      WHERE ${yesterdayWindow} AND k.cpuusage IS NOT NULL
+        AND d.name IN ('D6-存储CPU-01','D6-存储CPU-02','D6-存储CPU-03','D6-存储CPU-04')`;
+    w.add(d6(22), `SELECT d.id ${storeCpuScope} GROUP BY d.id HAVING AVG(k.cpuusage)>=99
+      ORDER BY AVG(k.cpuusage) DESC, d.id ASC`, 3,
+      '昨天存储设备平均 CPU 利用率 Top3：按设备身份对窗口内非空实际采样求 AVG(cpuusage) 后降序取前 3；存储设备范围含 FC 交换机子集；不是最新值或峰值，不对采样行排名');
+    w.extra(d6(22), `SELECT d.id ${storeCpuScope} AND d.name='D6-存储CPU-03'
+      AND d.deviceType='fcswitch' AND d.subClassName='${FC}'
+      GROUP BY d.id HAVING AVG(k.cpuusage)>=99`, 1);
+    w.extra(d6(22), `SELECT d.id ${storeCpuScope} AND d.name='D6-存储CPU-04'
+      GROUP BY d.id HAVING AVG(k.cpuusage)<99 AND MAX(k.cpuusage)>99`, 1);
+    w.extra(d6(22), `SELECT d.id ${storeCpuScope} AND d.name='D6-存储CPU-01'
+      GROUP BY d.id HAVING AVG(k.cpuusage)=100`, 1);
+    const storeCpuAll = `FROM StorageDeviceKPI k JOIN ${STO} d ON k.resId=d.id
+      WHERE ${yesterdayWindow} AND k.cpuusage IS NOT NULL`;
+    w.extra(d6(22), `SELECT t.id FROM (
+      SELECT d.id AS id, d.name AS nm, AVG(k.cpuusage) AS av ${storeCpuAll}
+      GROUP BY d.id ORDER BY av DESC, d.id ASC LIMIT 3
+    ) t WHERE t.nm IN ('D6-存储CPU-01','D6-存储CPU-02','D6-存储CPU-03')`, 3);
   },
 
   counterexamples: [
@@ -234,5 +310,7 @@ export default {
     { questionId: d6(15), checkIndex: 0, sql: `UPDATE ServerDeviceKPI SET systemPower=NULL WHERE resId IN (SELECT id FROM ${SRV} WHERE name LIKE 'D6-功率%')`, sharedFixture: true },
     { questionId: d6(15), checkIndex: 1, sql: `UPDATE ServerDeviceKPI SET systemPower=100 WHERE resId=(SELECT id FROM ${SRV} WHERE name='D6-功率高-01')`, sharedFixture: true },
     { questionId: d6(20), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifHCInOctetsSpeed=50 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D6-阈值接口-01'))`, sharedFixture: false },
+    { questionId: d6(21), checkIndex: 0, sql: `UPDATE NetworkApRadioSsidKPI SET connectedTerminals=1 WHERE parentId=(SELECT id FROM ${NET} WHERE name='D6-终端AP-01') AND ssidName='Campus-Office'`, sharedFixture: false },
+    { questionId: d6(22), checkIndex: 0, sql: `UPDATE StorageDeviceKPI SET cpuusage=10 WHERE resId=(SELECT id FROM ${STO} WHERE name='D6-存储CPU-01')`, sharedFixture: false },
   ],
 };

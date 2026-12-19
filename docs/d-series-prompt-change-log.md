@@ -32,6 +32,21 @@
 
 <!-- agents：按时间倒序追加；勿删历史条目 -->
 
+### 2026-12-19 — #237 超时回归补 4 道 D 卷正式题（D3-025 / D5-055 / D6-021 / D6-022）
+
+| 项 | 内容 |
+| --- | --- |
+| 原因 | 依据 lab-ontology #237（12-19 未提交即失败 27 条）调查；27 条中 D 精确/同型 13 条、含 C 20 条、仅近题 7 条、无题 0 条，不按 27 条铺题，只补净新角度与 D 空白槽位 4 道 |
+| D3-025 | 新增；YS048 同设备大类（全部网络设备）中网元操作系统版本 `neOsVersion < 'V3.2'` 的清单（字符串字典序，空值不计）；原阈值 `V200R022` 换值为 `V3.2`；参照物 IP `10.136.252.182`，排除参照自身、阈值版本与高版本；设备登记版本 `version` 为错误字段 |
+| D5-055 | 新增；MT-15-05 当前 Down（`operState='inactive'`）网络设备接口数 / 全部网络设备接口数；D 卷首道占比题；分母为 `EnterpriseNetworkLTP` 全表，不用 `adminState` 或设备状态 |
+| D6-021 | 新增；112/113（语料 H-112/H-113）AP 射频连接终端数峰值 Top3，按 AP 射频 SSID KPI 的 `NetworkApRadioSsidKPI.connectedTerminals`（SSID 实例）统计；113 的 N=2 共用 |
+| D6-022 | 新增；H-111（H-70/H-81 变体）昨天存储设备平均 CPU 利用率 Top3；存储设备范围含 FC 交换机子集，按窗口实际采样均值，区分均值与峰值排名 |
+| 数据 | `d3.mjs` / `d5.mjs` / `d6.mjs` 新增专属场景、见证与每道 1 条反例；D5-055 复用共享接口状态池，反例 `sharedFixture:true`；其余新反例 `sharedFixture:false` |
+| 清单 | 更新 D3/D5/D6 与 questions README：D3=25、D5=55、D6=22，全库 583 题号、582 个不同题面 |
+| 验收 | 使用当前 generation-contract / source_catalog：`npm test` 45/45；`npm run test:data` 通过；`npm run test:matrix` 5/5，583 题 / 137 反例在 UTC、Asia/Shanghai、Europe/London 通过，时区敏感保守集 80、目标级 12；`npm run test:matrix:fast` 137/137@UTC；`IC_MATRIX_SENSITIVE_MODE=target npm run test:matrix` 5/5 |
+| 上游能力 | `neOsVersion` / `version` 为 `Text`，当前契约无 `Lt` / `Le` 有序比较算子；「版本低于」需要上游补充版本比较能力，本轮未改契约 |
+| 依据 | lab-ontology #237；调查 `round2-issue-237` 的 README §0.3–0.4、C-dcoverage-237 §5、mapping27.csv |
+
 ### 2026-12-17 — #47 补题第二轮评审修复（D6-001/D5-035 回归、时区、术语与来源清理）
 
 | 项 | 内容 |
