@@ -4,7 +4,7 @@ const d3 = n => `D3-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D3',
-  questionCount: 24,
+  questionCount: 25,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -50,6 +50,29 @@ export default {
     // 6. IP 形名称参照分叉：name=10.88.0.93（华为 OLT）与 ipAddress=10.88.0.93（新华三 ONU）命中不同设备
     builder.addDevice(PON, 'ip-ref-olt', { ...place, name: '10.88.0.93', ipAddress: '10.88.1.93', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0' });
     builder.addDevice(PON, 'ip-confuse-onu', { ...place, name: 'D3-IP混淆ONU-01', ipAddress: '10.88.0.93', classification: 'ne.category.pon.onu', manufacturer: '新华三', unifiedStatus: '0', parentOltResId: shared.olts[0].id });
+
+    // 7. #237 YS048：设备大类参照（全部网络设备）+ 网元操作系统版本严格低于阈值对照
+    const typeCohort = { ...place, classification: 'ne.category.switch', manufacturer: '华为', unifiedStatus: '0' };
+    builder.addDevice(NET, 'type-ref-01', {
+      ...typeCohort, name: 'D3-类型参照-01', ipAddress: '10.136.252.182', version: 'V3.2', neOsVersion: 'V3.1',
+    });
+    builder.addDevice(NET, 'type-low-01', {
+      ...typeCohort, name: 'D3-同类型低版本-01', version: 'V5.0', neOsVersion: 'V2.8',
+    });
+    builder.addDevice(NET, 'type-low-02', {
+      ...place, classification: 'ne.category.router', manufacturer: '华为', unifiedStatus: '0',
+      name: 'D3-同类型低版本-02', version: 'V5.0', neOsVersion: 'V3.1',
+    });
+    builder.addDevice(NET, 'type-boundary-03', {
+      ...typeCohort, name: 'D3-同类型阈值版本-03', version: 'V2.8', neOsVersion: 'V3.2',
+    });
+    builder.addDevice(NET, 'type-high-04', {
+      ...typeCohort, name: 'D3-同类型高版本-04', version: 'V2.8', neOsVersion: 'V5.0',
+    });
+    builder.addDevice(NET, 'type-other-05', {
+      ...place, classification: 'ne.category.firewall', manufacturer: '华为', unifiedStatus: '0',
+      name: 'D3-同大类低版本-05', version: 'V5.0', neOsVersion: 'V2.8',
+    });
   },
 
   registerWitnesses(w, sql) {
@@ -96,6 +119,23 @@ export default {
     w.add(d3(22), `SELECT u.id FROM (${vendorDomains.map(t => `SELECT d.id FROM ${t} d WHERE d.projectId=(SELECT projectId FROM ${STO} WHERE name='存储阵列-01') AND d.id!=(SELECT id FROM ${STO} WHERE name='存储阵列-01')`).join(' UNION ALL ')}) u`, 5);
     w.add(d3(23), `SELECT d.id FROM NetworkDeviceKPI k JOIN ${NET} d ON k.resId=d.id WHERE ${recent(7)} GROUP BY d.id`, 3, '平均粒度歧义：设备级均值还是采样级均值作参照须澄清或声明口径');
     w.add(d3(24), resources(PON, `d.productName=(SELECT productName FROM ${PON} WHERE name='光接入设备-01')`), 10);
+
+    // F #237 YS048：设备大类（全部网络设备）+ 网元操作系统版本字符串字典序严格低于阈值
+    w.add(d3(25), `SELECT d.id FROM ${NET} d WHERE d.name!='D3-类型参照-01'
+      AND d.neOsVersion IS NOT NULL AND d.neOsVersion<'V3.2'`, 3,
+      '两步参照：按 IP 10.136.252.182 定位参照设备并取其设备大类，在全部网络设备台账中筛选同大类全部网络设备（不按 classification 细分），排除参照自身；版本取网元操作系统版本 neOsVersion，按字符串字典序严格小于 V3.2，版本为空不计；不得用设备登记软件版本 version');
+    const d3SameKindLow = "d.name IN ('D3-同类型低版本-01','D3-同类型低版本-02','D3-同大类低版本-05')";
+    w.extra(d3(25), `SELECT d.id FROM ${NET} d WHERE ${d3SameKindLow} AND d.neOsVersion<'V3.2'`, 3);
+    w.extra(d3(25), `SELECT d.id FROM ${NET} d WHERE d.name IN ('D3-同类型阈值版本-03','D3-同类型高版本-04')
+      AND NOT (d.neOsVersion<'V3.2')`, 2);
+    w.extra(d3(25), `SELECT d.id FROM ${NET} d WHERE d.name='D3-同类型低版本-01'
+      AND d.version='V5.0' AND d.neOsVersion='V2.8'`, 1);
+    w.extra(d3(25), `SELECT d.id FROM ${NET} d WHERE d.name='D3-同类型阈值版本-03'
+      AND d.version='V2.8' AND d.neOsVersion='V3.2'`, 1);
+    w.extra(d3(25), `SELECT d.id FROM ${NET} d WHERE d.name IN ('D3-同类型低版本-02','D3-同大类低版本-05')
+      AND d.classification NOT IN ('LSW','ne.category.switch') AND d.neOsVersion<'V3.2'`, 2);
+    w.extra(d3(25), `SELECT d.id FROM ${NET} d WHERE d.name='D3-类型参照-01'
+      AND d.ipAddress='10.136.252.182' AND d.neOsVersion<'V3.2'`, 1);
   },
 
   counterexamples: [
@@ -104,5 +144,6 @@ export default {
     { questionId: d3(18), checkIndex: 0, sql: `UPDATE NetworkDeviceKPI SET cpuUsage=80 WHERE resId=(SELECT id FROM ${NET} WHERE name='D3-并列最高-01')`, sharedFixture: false },
     { questionId: d3(19), checkIndex: 1, sql: `UPDATE ${PON} SET ipAddress='10.88.2.93' WHERE name='D3-IP混淆ONU-01'`, sharedFixture: false },
     { questionId: d3(21), checkIndex: 0, sql: "UPDATE PhysicalServerDisk SET capacity=777 WHERE name='D3-参照盘-01'", sharedFixture: false },
+    { questionId: d3(25), checkIndex: 1, sql: `UPDATE ${NET} SET neOsVersion='V3.2' WHERE name='D3-同类型低版本-02'`, sharedFixture: false },
   ],
 };

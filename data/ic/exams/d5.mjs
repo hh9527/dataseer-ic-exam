@@ -7,7 +7,7 @@ const d5 = n => `D5-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D5',
-  questionCount: 54,
+  questionCount: 55,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -668,6 +668,18 @@ export default {
       WHERE d.name IN ('D5-非前缀交换机-01','D5-空型号交换机-01','D5-NULL型号交换机-01','D5-小写S交换机-01','D5-小写CE交换机-01','D5-S前缀路由器-01')
         AND ${sw} AND (substr(d.productName,1,1)='S' OR substr(d.productName,1,2)='CE')
     )`, 1);
+
+    // #237 MT-15-05：两总体占比——当前 Down 的网络设备接口数 / 全部网络设备接口数
+    w.add(d5(55), "SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.operState='inactive'", 3,
+      '占比分子：网络设备接口当前运行状态 Down（operState=inactive），不是管理状态 adminState，也不是设备通信状态；按接口身份去重计数');
+    w.extra(d5(55), "SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.operState='active'", 10,
+      '分母是 EnterpriseNetworkLTP 全表接口，必须同时包含非 Down（active）接口；不能只取 Down 接口或用设备台数作分母');
+    w.extra(d5(55), "SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.operState='inactive' AND p.adminState='active'", 3,
+      'Down 判运行状态而非管理状态：adminState 为 active 但 operState 为 inactive 的接口仍应计入分子');
+    w.extra(d5(55), `SELECT 1 WHERE
+      (SELECT COUNT(*) FROM EnterpriseNetworkLTP) > (SELECT COUNT(*) FROM EnterpriseNetworkLTP WHERE operState='inactive')
+      AND (SELECT COUNT(*) FROM EnterpriseNetworkLTP WHERE operState='inactive') > 0`, 1,
+      '占比为子集计数 / 全体计数：分母取 EnterpriseNetworkLTP 全部接口（含不同运行状态、含所属设备当前在线或离线的接口），必须大于 Down 子集，结果以百分数声明');
   },
 
   counterexamples: [
@@ -692,6 +704,7 @@ export default {
     { questionId: d5(52), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET CLEARED=1, CLEARUTC=OCCURUTC+1000, CLEARTIME=OCCURUTC+1000 WHERE MENAME IN ('D5-闪存-管理通道-01','D5-闪存-控制服务-02','D5-闪存-复制链路-03','D5-闪存-多告警-04') AND CLEARED=0`, sharedFixture: false },
     { questionId: d5(53), checkIndex: 0, sql: "UPDATE V_SITE SET REF_PARENT_SUBNET=NULL WHERE NAME='D5-下级站点-02'", sharedFixture: false },
     { questionId: d5(54), checkIndex: 0, sql: `UPDATE ${NET} SET productName='X-Other-01' WHERE name='D5-S系列交换机-01'`, sharedFixture: false },
+    { questionId: d5(55), checkIndex: 0, sql: "UPDATE EnterpriseNetworkLTP SET operState='active' WHERE operState='inactive'", sharedFixture: true },
     ...promotedRCounterexamples.filter(c => c.questionId.startsWith('D5-')),
   ],
 };
