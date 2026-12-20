@@ -2,6 +2,7 @@
   "version": 1,
   "agentPreset": "dari",
   "reportDir": ".deploy/exam-reports",
+  "questionTimeoutSeconds": 300,
   "stages": [
     {"name": "学习"},
     {"name": "创作", "start": {"tools": ["write", "edit"], "pathSuffix": ".dari"}},
