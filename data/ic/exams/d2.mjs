@@ -8,7 +8,7 @@ const d2 = n => `D2-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D2',
-  questionCount: 38,
+  questionCount: 39,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -448,6 +448,59 @@ export default {
       name: 'D2-时区对照交换机-01', classification: 'LSW', typeId: 'Lsw',
       manufacturer: '华为', unifiedStatus: '0', ipAddress: '172.20.38.8', ports: 2,
     });
+
+    // 18. #53 O1（R717）：条形码精确匹配硬盘 → 宿主闪存存储设备 → 设备级去重
+    const barcodeSite = builder.addSite('barcode-storage', {
+      TENANT_ID: otherTenantId,
+      NAME: 'D2-闪存存储测试站点',
+      ALIAS: 'D2-闪存存储测试站点',
+    });
+    const barcodePlace = { tenantId: otherTenantId, projectId: barcodeSite.SITE_ID };
+    const barcodeTarget = '2102354MDY10MB000216';
+    const barcodeFlashA = builder.addDevice(STO, 'barcode-flash-a', {
+      ...barcodePlace, name: 'D2-闪存存储-目标-01', subClassName: 'EnterpriseStorage', manufacturer: '华为',
+      unifiedStatus: '0', totalCapacity: 4800000, usedCapacity: 1920000,
+    });
+    builder.addComponent('SYS_StorageDisk', barcodeFlashA, 'barcode-disk-a1', {
+      name: 'D2-目标盘-01', barCode: barcodeTarget, diskType: 'ssd_disk', totalCapacity: '960000', unifiedHealthStatus: 1,
+    });
+    builder.addComponent('SYS_StorageDisk', barcodeFlashA, 'barcode-disk-a2', {
+      name: 'D2-目标盘-02', barCode: barcodeTarget, diskType: 'ssd_disk', totalCapacity: '1920000', unifiedHealthStatus: 1,
+    });
+    builder.addComponent('SYS_StorageDisk', barcodeFlashA, 'barcode-disk-a-other', {
+      name: 'D2-目标盘-其他条码-03', barCode: '2102354MDY10MB000999', diskType: 'ssd_disk', totalCapacity: '960000', unifiedHealthStatus: 1,
+    });
+    const barcodeFlashB = builder.addDevice(STO, 'barcode-flash-b', {
+      ...barcodePlace, name: 'D2-闪存存储-目标-02', subClassName: 'EnterpriseStorage', manufacturer: '华为',
+      unifiedStatus: '0', totalCapacity: 4800000, usedCapacity: 1920000,
+    });
+    builder.addComponent('SYS_StorageDisk', barcodeFlashB, 'barcode-disk-b1', {
+      name: 'D2-目标盘-04', barCode: barcodeTarget, diskType: 'ssd_disk', totalCapacity: '960000', unifiedHealthStatus: 1,
+    });
+    builder.addComponent('SYS_StorageDisk', barcodeFlashB, 'barcode-disk-b2', {
+      name: 'D2-目标盘-05', barCode: barcodeTarget, diskType: 'ssd_disk', totalCapacity: '1920000', unifiedHealthStatus: 1,
+    });
+    const barcodeDistributed = builder.addDevice(STO, 'barcode-distributed-control', {
+      ...barcodePlace, name: 'D2-分布式存储-对照-01', subClassName: 'FusionStorageDevice', manufacturer: '华为',
+      unifiedStatus: '0', totalCapacity: 4800000, usedCapacity: 1920000,
+    });
+    builder.addComponent('SYS_StorageDisk', barcodeDistributed, 'barcode-disk-distributed', {
+      name: 'D2-分布式盘-同条码-01', barCode: barcodeTarget, diskType: 'ssd_disk', totalCapacity: '960000', unifiedHealthStatus: 1,
+    });
+    const barcodeThirdParty = builder.addDevice(STO, 'barcode-thirdparty-control', {
+      ...barcodePlace, name: 'D2-第三方存储-对照-02', subClassName: 'HPEStorageDevice', manufacturer: 'HPE',
+      unifiedStatus: '0', totalCapacity: 4800000, usedCapacity: 1920000,
+    });
+    builder.addComponent('SYS_StorageDisk', barcodeThirdParty, 'barcode-disk-thirdparty', {
+      name: 'D2-第三方盘-同条码-01', barCode: barcodeTarget, diskType: 'sata_disk', totalCapacity: '960000', unifiedHealthStatus: 1,
+    });
+    const barcodeNear = builder.addDevice(STO, 'barcode-flash-near', {
+      ...barcodePlace, name: 'D2-闪存存储-其他条码-03', subClassName: 'EnterpriseStorage', manufacturer: '华为',
+      unifiedStatus: '0', totalCapacity: 4800000, usedCapacity: 1920000,
+    });
+    builder.addComponent('SYS_StorageDisk', barcodeNear, 'barcode-disk-near', {
+      name: 'D2-闪存盘-近似条码-01', barCode: `${barcodeTarget}0`, diskType: 'ssd_disk', totalCapacity: '960000', unifiedHealthStatus: 1,
+    });
   },
 
   registerWitnesses(w, sql) {
@@ -820,6 +873,41 @@ export default {
       WHERE v.NAME='D2-路由器站点' AND v.CREATE_TIME=${Date.parse('2026-10-27T06:07:36.000Z')}`, 1);
     w.extra(d2(38), `SELECT v.SITE_ID FROM V_SITE v
       WHERE v.NAME='D2-路由器时区对照站点' AND v.CREATE_TIME=${Date.parse('2026-10-27T14:07:36.000Z')}`, 1);
+
+    // 039：条码精确匹配硬盘 → 宿主闪存存储设备 → 设备粒度去重（#53 O1 / R717）
+    const barcode = '2102354MDY10MB000216';
+    const barcodeDiskToFlash = `FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id
+      WHERE c.barCode='${barcode}' AND d.subClassName='EnterpriseStorage'`;
+    w.add(d2(39), `SELECT DISTINCT d.id, d.name ${barcodeDiskToFlash}`, 2);
+    w.extra(d2(39), `SELECT 1 WHERE
+      (SELECT COUNT(*) ${barcodeDiskToFlash}) = 4
+      AND (SELECT COUNT(DISTINCT d.id) ${barcodeDiskToFlash}) = 2
+      AND (SELECT COUNT(*) ${barcodeDiskToFlash} AND d.name='D2-闪存存储-目标-01') = 2
+      AND (SELECT COUNT(*) ${barcodeDiskToFlash} AND d.name='D2-闪存存储-目标-02') = 2`);
+    w.extra(d2(39), `SELECT d.id FROM ${STO} d
+      JOIN V_SITE s ON d.projectId=s.SITE_ID
+      WHERE s.NAME='D2-闪存存储测试站点'
+        AND d.name IN ('D2-闪存存储-目标-01','D2-闪存存储-目标-02')
+        AND d.subClassName='EnterpriseStorage'`, 2);
+    w.extra(d2(39), `SELECT 1 WHERE
+      (SELECT COUNT(*) FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id
+       WHERE c.barCode='${barcode}' AND d.subClassName IN ('FusionStorageDevice','HPEStorageDevice')
+         AND d.name IN ('D2-分布式存储-对照-01','D2-第三方存储-对照-02')) = 2
+      AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT d.id, d.name ${barcodeDiskToFlash}) hit
+        WHERE hit.name IN ('D2-分布式存储-对照-01','D2-第三方存储-对照-02'))`);
+    w.extra(d2(39), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id
+        WHERE d.name='D2-闪存存储-其他条码-03' AND d.subClassName='EnterpriseStorage'
+          AND c.barCode='${barcode}0')
+      AND NOT EXISTS (SELECT 1 FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id
+        WHERE d.name='D2-闪存存储-其他条码-03' AND c.barCode='${barcode}')
+      AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT d.id, d.name ${barcodeDiskToFlash}) hit
+        WHERE hit.name='D2-闪存存储-其他条码-03')`);
+    w.extra(d2(39), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id
+        WHERE d.name='D2-闪存存储-目标-01' AND c.barCode='2102354MDY10MB000999')
+      AND EXISTS (SELECT 1 FROM SYS_StorageDisk c JOIN ${STO} d ON c.parentResId=d.id
+        WHERE d.name='D2-闪存存储-目标-01' AND c.barCode='${barcode}')`);
   },
 
   counterexamples: [
@@ -841,5 +929,6 @@ export default {
     { questionId: d2(36), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET zNeResId=aNeResId WHERE name='D2-AP上联链路'", sharedFixture: false },
     { questionId: d2(37), checkIndex: 1, sql: "UPDATE SYS_PowerSupply SET runningStatus='2' WHERE name IN ('D2-交流断电电源-01','D2-交流断电备用电源-01')", sharedFixture: false },
     { questionId: d2(38), checkIndex: 0, sql: "UPDATE V_SITE SET CREATE_TIME=CREATE_TIME+1000 WHERE NAME IN ('D2-路由器站点','D2-路由器时区对照站点')", sharedFixture: false },
+    { questionId: d2(39), checkIndex: 0, sql: "UPDATE SYS_StorageDisk SET barCode='2102354MDY10MB000000' WHERE name IN ('D2-目标盘-01','D2-目标盘-02','D2-目标盘-04','D2-目标盘-05')", sharedFixture: false },
   ],
 };

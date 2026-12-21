@@ -90,8 +90,8 @@ export function assertConsistencyGuards(db, manifest) {
 }
 
 // 默认 conservative：额外时区仍保留跨卷泄漏面断言，并在 function SQL 无法判定编译差异时
-// 保守全纳入（12 条目标级敏感 → 80 条）。设 IC_MATRIX_SENSITIVE_MODE=target 只跑目标级
-// 12 条（更快，但非 UTC 时区的跨卷泄漏见证不再逐时区断言；canonical 仍全量 137 条）。
+// 保守全纳入（12 条目标级敏感 → 87 条）。设 IC_MATRIX_SENSITIVE_MODE=target 只跑目标级
+// 12 条（更快，但非 UTC 时区的跨卷泄漏见证不再逐时区断言；canonical 仍全量 145 条）。
 // 默认不启用 target，test:matrix 语义不变。
 const SENSITIVE_MODE = process.env.IC_MATRIX_SENSITIVE_MODE === 'target' ? 'target' : 'conservative';
 
@@ -314,7 +314,7 @@ export function assertCoverageAndCounterexamples(db, anchor, timeZones, { manife
     extra.push({ timeZone, evaluated, expected });
   }
 
-  // 多时区用例是“全量反例 + 时区拆分”的入口：完整 137 反例必须在 canonical 时区全部执行一次。
+  // 多时区用例是“全量反例 + 时区拆分”的入口：完整 145 反例必须在 canonical 时区全部执行一次。
   // 单时区用例（如零点/scenario 库）本来就会按既有规则跳过空窗题，不作这项全量断言。
   if (timeZones.length > 1) {
     assert.equal(canonicalEvaluated, declaredCounterexamples,

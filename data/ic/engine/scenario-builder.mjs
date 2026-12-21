@@ -492,7 +492,7 @@ export class ScenarioBuilder {
   }
 
   addAlarm(ownerHandle, spec) {
-    const { occurOffsetMs, clearOffsetMs, cleared = 0, csn, strext8 } = spec;
+    const { occurOffsetMs, clearOffsetMs, cleared = 0, csn, strext8, moname } = spec;
     if (typeof occurOffsetMs !== 'number' || !Number.isFinite(occurOffsetMs) || occurOffsetMs >= 0) {
       throw new Error(`[${this.owner}] addAlarm requires finite negative occurOffsetMs (got ${occurOffsetMs})`);
     }
@@ -507,6 +507,9 @@ export class ScenarioBuilder {
     }
     if (strext8 !== undefined && typeof strext8 !== 'string') {
       throw new Error(`[${this.owner}] addAlarm requires strext8 to be a string (got ${typeof strext8})`);
+    }
+    if (moname !== undefined && moname !== null && typeof moname !== 'string') {
+      throw new Error(`[${this.owner}] addAlarm requires moname to be a string or null (got ${typeof moname})`);
     }
     const alarmSpec = {
       owner: this.owner,

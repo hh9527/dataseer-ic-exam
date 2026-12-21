@@ -1034,6 +1034,7 @@ function generateDatabase(options, model, buildingBase = false) {
     if (spec.name === 'Route Change') row.PROBABLECAUSE = '路由配置发生变更';
     if (spec.serial) row.MEDN = resolvedOwner.sn;
     if (spec.moi && ports.length) row.MOI = spec.moi;
+    if (spec.moname !== undefined) row.MONAME = spec.moname;
     alarms.push(row);
   }
   rows.set('T_CURRENT_ALARM', alarms);
