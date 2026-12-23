@@ -1,6 +1,7 @@
 import { NET, SRV, STO, PON, COL, primaryDomains } from '../engine/device-domains.mjs';
 import { registerPromotedRWitnesses, promotedRCounterexamples } from './r-week-fixtures.mjs';
 const day = 86400000;
+const hour = 3600000;
 const d1 = n => `D1-${String(n).padStart(3, '0')}`;
 
 const unionIds = (tables, where = '1') =>
@@ -8,11 +9,11 @@ const unionIds = (tables, where = '1') =>
 
 export default {
   id: 'D1',
-  questionCount: 48,
+  questionCount: 53,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
-    const { builder, shared, anchorMs } = ctx;
+    const { builder, shared, anchorMs, rows, schemaCtx } = ctx;
     const otherTenantId = shared.otherTenant.REL_TENANT_ID;
 
     // 1. 非公司租户下增量新增 D1 专属站点，承载口语问述场景与卷专属反例
@@ -227,6 +228,250 @@ export default {
     builder.addComponent('SYS_StoragePort', rateSto, 'bandwidth-null', {
       name: 'D1-速率端口-带宽空', portId: '5', speed: 10000, bandwidth: null,
     });
+
+    // 14. #245 YS059：光模块温度与发送功率双阈值同采样（严格 >40℃ 且严格 <-1.77dBm）
+    // 当前模型光模块台账（EnterpriseOpticalModule、PhysicalServerOpticalModule）无温度与发送功率字段，
+    // 指标落点为 PON 口 PonDevicePonPortKPI（hwOpticsTemperature / onuHwOpticsTxPower，经 parentId 归属 OLT，
+    // portName 为接口/端口）与 ONU PonDeviceOnuKPI（onuhwOpticsTemperature / onuHwOpticsTxPower，resId 为 ONU）；
+    // OnuKPI.temperature 是 CPU 温度，不是光模块温度。PON 口 KPI resId 按构建时 OLT 顺序每台 4 口生成。
+    const oltModuleA = builder.addDevice(PON, 'module-olt-01', {
+      ...place, name: 'D1-光模块OLT-01', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0',
+    });
+    const oltModuleB = builder.addDevice(PON, 'module-olt-02', {
+      ...place, name: 'D1-光模块OLT-02', classification: 'ne.category.olt', manufacturer: '华为', unifiedStatus: '0',
+    });
+    const ponPortResId = (olt, part) => {
+      const oltIndex = rows.get(PON).filter(row => row.classification === 'ne.category.olt').indexOf(olt);
+      return schemaCtx.id('PonDevicePonPortKPI', oltIndex * 4 + part);
+    };
+    const overridePonPort = (olt, part, temperature, txPower) => {
+      const handle = { id: ponPortResId(olt, part) };
+      builder.overrideMetric(handle, 'PonDevicePonPortKPI', 'hwOpticsTemperature', temperature);
+      builder.overrideMetric(handle, 'PonDevicePonPortKPI', 'onuHwOpticsTxPower', txPower);
+    };
+    const firstHalfDay = t => t >= anchorMs - day && t < anchorMs - 12 * hour;
+    const secondHalfDay = t => t >= anchorMs - 12 * hour && t < anchorMs;
+    const staleBoth = t => t < anchorMs - day;
+
+    // PON 口四类对照：双条件命中、仅温度达标、仅发送功率达标、温度边界（等于 40）
+    overridePonPort(oltModuleA, 0, () => 41, () => -2);
+    overridePonPort(oltModuleA, 1, () => 43, () => 0.5);
+    overridePonPort(oltModuleA, 2, () => 30, () => -2.5);
+    overridePonPort(oltModuleA, 3, () => 40, () => -2.5);
+    // PON 口四类对照：功率边界（等于 -1.77）、负 dBm 绝对值陷阱（-1.5）、分时达标无同采样、窗外达标
+    overridePonPort(oltModuleB, 0, () => 42, () => -1.77);
+    overridePonPort(oltModuleB, 1, () => 42, () => -1.5);
+    overridePonPort(oltModuleB, 2, (_id, t) => (firstHalfDay(t) ? 45 : 30), (_id, t) => (secondHalfDay(t) ? -3 : 1));
+    overridePonPort(oltModuleB, 3, (_id, t) => (staleBoth(t) ? 45 : 30), (_id, t) => (staleBoth(t) ? -3 : 1));
+
+    // ONU 侧对照（统一挂到 D1-光模块OLT-01）：双条件命中、仅温度、仅功率、两个边界、
+    // 绝对值陷阱、接收功率陷阱、分时达标无同采样、窗外达标
+    const addModuleOnu = (key, name, temperature, txPower, extra = {}) => {
+      const onu = builder.addDevice(PON, key, {
+        ...place,
+        name,
+        classification: 'ne.category.pon.onu',
+        parentOltResId: oltModuleA.id,
+        manufacturer: '华为',
+        unifiedStatus: '0',
+      });
+      builder.overrideMetric(onu, 'PonDeviceOnuKPI', 'onuhwOpticsTemperature', temperature);
+      builder.overrideMetric(onu, 'PonDeviceOnuKPI', 'onuHwOpticsTxPower', txPower);
+      if (extra.rxPower) builder.overrideMetric(onu, 'PonDeviceOnuKPI', 'onuHwOpticsRxPower', extra.rxPower);
+      return onu;
+    };
+    addModuleOnu('module-onu-positive', 'D1-光模块ONU-正向-01', () => 41, () => -2);
+    addModuleOnu('module-onu-temp-only', 'D1-光模块ONU-仅温度', () => 43, () => 0.5);
+    addModuleOnu('module-onu-tx-only', 'D1-光模块ONU-仅功率', () => 30, () => -2.5);
+    addModuleOnu('module-onu-temp-boundary', 'D1-光模块ONU-温度边界', () => 40, () => -2.5);
+    addModuleOnu('module-onu-tx-boundary', 'D1-光模块ONU-功率边界', () => 42, () => -1.77);
+    addModuleOnu('module-onu-abs-trap', 'D1-光模块ONU-绝对值陷阱', () => 42, () => -1.5);
+    addModuleOnu('module-onu-rx-trap', 'D1-光模块ONU-接收陷阱', () => 42, () => 1, { rxPower: () => -25 });
+    addModuleOnu('module-onu-time-split', 'D1-光模块ONU-分时达标',
+      (_id, t) => (firstHalfDay(t) ? 45 : 30), (_id, t) => (secondHalfDay(t) ? -3 : 1));
+    addModuleOnu('module-onu-window-old', 'D1-光模块ONU-窗外达标',
+      (_id, t) => (staleBoth(t) ? 45 : 30), (_id, t) => (staleBoth(t) ? -3 : 1));
+
+    // 15. #245 R252 / lab-ontology #257：T_CURRENT_ALARM.MONAME（managed_object_name）后缀匹配对照
+    // 目标 2 条未清除告警的 MONAME 分别以 SNMPSIM_DF9EF05C89D8 结尾（一条在 -10 天，验证当前告警不额外加时间窗）；
+    // 反例覆盖包含但不结尾、更长后缀、下划线通配陷阱（SNMPSIMxDF9EF05C89D8）、MONAME 为 NULL 与其他值、
+    // 同后缀但 CLEARED=1，以及 MENAME 含 token 但 MONAME 不含的字段陷阱；设备名均以 D1- 开头且避开其他题按名筛选的关键词。
+    const subObjA = builder.addDevice(NET, 'subobj-01', { ...swBase, name: 'D1-下级对象-01', ports: 0 });
+    const subObjB = builder.addDevice(NET, 'subobj-02', { ...swBase, name: 'D1-下级对象-02', ports: 0 });
+    const menameTrap = builder.addDevice(NET, 'subobj-mename-trap', {
+      ...swBase, name: 'D1-名称陷阱-SNMPSIM_DF9EF05C89D8', ports: 0,
+    });
+    builder.addAlarm(subObjA, {
+      name: '配置一致性异常', severity: 2, acked: 1, cleared: 0, occurOffsetMs: -2 * hour, moname: 'SNMPSIM_DF9EF05C89D8',
+    });
+    builder.addAlarm(subObjB, {
+      name: 'ARP 表容量告警', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -10 * day, moname: 'GZ-SNMPSIM_DF9EF05C89D8',
+    });
+    builder.addAlarm(subObjA, {
+      name: '广播流量异常', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -3 * hour, moname: 'SNMPSIM_DF9EF05C89D8-EXTRA',
+    });
+    builder.addAlarm(subObjA, {
+      name: '路由表容量告警', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -4 * hour, moname: 'SNMPSIM_DF9EF05C89D80',
+    });
+    builder.addAlarm(subObjA, {
+      name: '管理认证失败次数过多', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -5 * hour, moname: 'SNMPSIMxDF9EF05C89D8',
+    });
+    builder.addAlarm(subObjB, {
+      name: 'MAC 地址表容量告警', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -6 * hour, moname: null,
+    });
+    builder.addAlarm(subObjB, {
+      name: '广播流量异常', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -7 * hour, moname: 'D1-OTHER-MONAME-01',
+    });
+    builder.addAlarm(subObjA, {
+      name: '配置一致性异常', severity: 2, acked: 1, cleared: 1, occurOffsetMs: -8 * hour,
+      clearOffsetMs: -8 * hour + 60000, moname: 'SNMPSIM_DF9EF05C89D8',
+    });
+    builder.addAlarm(menameTrap, {
+      name: '广播流量异常', severity: 3, acked: 1, cleared: 0, occurOffsetMs: -9 * hour, moname: 'D1-MONAME-TRAP-01',
+    });
+
+    // 16. #53 B4 R339/R516/R536：单板默认排除子卡（EnterpriseSlot.isDaughterCard=false）
+    // 客户下 LSW 默认单板信息，显式构造主单板与子卡（子卡即使同挂一台 LSW 也不计入），
+    // 并挂专属机框支撑单板信息中的机框字段；主单板 2 块、子卡 2 块。
+    const boardHost = builder.addDevice(NET, 'board-switch-01', {
+      ...companyPlace,
+      name: 'D1-单板交换机-01',
+      classification: 'LSW',
+      typeId: 'Lsw',
+      manufacturer: '华为',
+      unifiedStatus: '0',
+      ports: 0,
+    });
+    const boardFrame = builder.addComponent('EnterpriseFrame', boardHost, 'board-frame-01', {
+      name: 'D1-单板机框-01',
+      unifiedRunningStatus: 1,
+    });
+    builder.addComponent('EnterpriseSlot', boardHost, 'board-main-01', {
+      name: 'D1-单板-主控-01',
+      slotNativeId: 'D1-BOARD-MAIN-01',
+      isDaughterCard: false,
+      functionType: 'OTHER',
+      frameNativeId: boardFrame.frameDn,
+      manufacturer: '华为',
+      hardVersion: 'V3.2',
+      softVersion: 'V3.2',
+      unifiedHealthStatus: 1,
+    });
+    builder.addComponent('EnterpriseSlot', boardHost, 'board-main-02', {
+      name: 'D1-单板-主控-02',
+      slotNativeId: 'D1-BOARD-MAIN-02',
+      isDaughterCard: false,
+      functionType: 'OTHER',
+      frameNativeId: boardFrame.frameDn,
+      manufacturer: '华为',
+      hardVersion: 'V3.2',
+      softVersion: 'V3.2',
+      unifiedHealthStatus: 1,
+    });
+    builder.addComponent('EnterpriseSlot', boardHost, 'board-sub-01', {
+      name: 'D1-单板-子卡-01',
+      slotNativeId: 'D1-BOARD-SUB-01',
+      isDaughterCard: true,
+      functionType: 'OTHER',
+      frameNativeId: boardFrame.frameDn,
+      manufacturer: '华为',
+      hardVersion: 'V3.2',
+      softVersion: 'V3.2',
+      unifiedHealthStatus: 1,
+    });
+    builder.addComponent('EnterpriseSlot', boardHost, 'board-sub-02', {
+      name: 'D1-单板-子卡-02',
+      slotNativeId: 'D1-BOARD-SUB-02',
+      isDaughterCard: true,
+      functionType: 'OTHER',
+      frameNativeId: boardFrame.frameDn,
+      manufacturer: '华为',
+      hardVersion: 'V3.2',
+      softVersion: 'V3.2',
+      unifiedHealthStatus: 1,
+    });
+
+    // 17. lab-ontology #253 R22：端口默认物理端口（EnterpriseNetworkLTP.isPort=1），逻辑端口排除
+    // generate 会把派生端口统一置 isPort=1，本卷显式构造 isPort=0 的逻辑端口（含运行状态 inactive）
+    // 并覆盖物理 Down/Up、管理状态陷阱与逻辑 Down/Up；显式 EnterpriseNetworkLTP 会被生成器保留。
+    const portStateDev = builder.addDevice(NET, 'port-state-01', {
+      ...swBase,
+      name: 'D1-端口状态设备-01',
+      ports: 0,
+    });
+    builder.addComponent('EnterpriseNetworkLTP', portStateDev, 'port-down', {
+      name: 'D1-端口-Down-01',
+      alias: 'D1-端口-Down-01',
+      nativeId: 'D1-端口-Down-01',
+      portIndex: '1',
+      isPort: 1,
+      operState: 'inactive',
+      adminState: 'active',
+      interfaceType: '2',
+      ifType: 2,
+      bandwidth: 1000000000,
+      ipAddress: '172.16.61.11',
+    });
+    builder.addComponent('EnterpriseNetworkLTP', portStateDev, 'port-up', {
+      name: 'D1-端口-Up-01',
+      alias: 'D1-端口-Up-01',
+      nativeId: 'D1-端口-Up-01',
+      portIndex: '2',
+      isPort: 1,
+      operState: 'active',
+      adminState: 'active',
+      interfaceType: '2',
+      ifType: 2,
+      bandwidth: 1000000000,
+      ipAddress: '172.16.61.12',
+    });
+    builder.addComponent('EnterpriseNetworkLTP', portStateDev, 'port-admin-trap', {
+      name: 'D1-端口-管理陷阱-01',
+      alias: 'D1-端口-管理陷阱-01',
+      nativeId: 'D1-端口-管理陷阱-01',
+      portIndex: '3',
+      isPort: 1,
+      operState: 'active',
+      adminState: 'inactive',
+      interfaceType: '2',
+      ifType: 2,
+      bandwidth: 1000000000,
+      ipAddress: '172.16.61.13',
+    });
+    builder.addComponent('EnterpriseNetworkLTP', portStateDev, 'logical-down', {
+      name: 'D1-逻辑端口-Down-01',
+      alias: 'D1-逻辑端口-Down-01',
+      nativeId: 'D1-逻辑端口-Down-01',
+      portIndex: '4',
+      isPort: 0,
+      operState: 'inactive',
+      adminState: 'active',
+      interfaceType: '2',
+      ifType: 2,
+      bandwidth: 1000000000,
+      ipAddress: '172.16.61.14',
+    });
+    builder.addComponent('EnterpriseNetworkLTP', portStateDev, 'logical-up', {
+      name: 'D1-逻辑端口-Up-01',
+      alias: 'D1-逻辑端口-Up-01',
+      nativeId: 'D1-逻辑端口-Up-01',
+      portIndex: '5',
+      isPort: 0,
+      operState: 'active',
+      adminState: 'active',
+      interfaceType: '2',
+      ifType: 2,
+      bandwidth: 1000000000,
+      ipAddress: '172.16.61.15',
+    });
+
+    // 18. #53 O2 MT-05-02：极短「查询设备列表」五域全量清单与截断诚实
+    // 新增 D1 独占协作设备作为五域并集入集与反例改名目标，避免扰动共享基座既有设备。
+    builder.addDevice(COL, 'device-list-col-01', {
+      tenantId: otherTenantId,
+      name: 'D1-设备清单-协作-01',
+      unifiedStatus: '0',
+    });
   },
 
   registerWitnesses(w, sql) {
@@ -379,6 +624,242 @@ export default {
     w.extra(d1(48), `SELECT q.id FROM (${allMismatchPorts}) q
       WHERE q.id IN (SELECT p.id FROM SYS_StoragePort p JOIN ${STO} d ON p.parentResId=d.id WHERE d.deviceType='fcswitch')
       LIMIT 1`, 1);
+
+    // 049：#245 YS059 光模块温度与发送功率严格双阈值同采样，输出设备与接口/端口清单
+    const moduleDayAgo = new Date(end - day).toISOString();
+    const moduleEnd = new Date(end).toISOString();
+    const moduleWindow = `k.ts >= '${moduleDayAgo}' AND k.ts < '${moduleEnd}'`;
+    const modulePortHits = (andMore = '') => `SELECT DISTINCT 'pon_port' AS sourceType,
+        d.id AS deviceId, d.name AS deviceName, k.resId AS portId, k.portName AS portName
+      FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+      WHERE d.classification='ne.category.olt' AND d.name IN ('D1-光模块OLT-01','D1-光模块OLT-02')
+        AND ${moduleWindow} AND k.hwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77${andMore}`;
+    const moduleOnuHits = (andMore = '') => `SELECT DISTINCT 'onu' AS sourceType,
+        d.id AS deviceId, d.name AS deviceName, k.resId AS portId, NULL AS portName
+      FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+      WHERE d.classification='ne.category.pon.onu' AND d.name LIKE 'D1-光模块ONU-%'
+        AND ${moduleWindow} AND k.onuhwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77${andMore}`;
+    w.add(d1(49), `${modulePortHits()} UNION ALL ${moduleOnuHits()}`, 2,
+      '同采样严格合取：PON 口 PonDevicePonPortKPI.hwOpticsTemperature>40 AND onuHwOpticsTxPower<-1.77（parentId 关联 OLT，portName 为接口），ONU PonDeviceOnuKPI.onuhwOpticsTemperature>40 AND onuHwOpticsTxPower<-1.77（resId 关联 ONU）；两类指标落点都是同一采样行，无时间词默认最近 24 小时半开窗，输出设备与接口/端口粒度清单并按去重');
+    w.extra(d1(49), `SELECT 1 WHERE
+      (SELECT COUNT(*) FROM (${modulePortHits()} UNION ALL ${moduleOnuHits()})) = 2
+      AND EXISTS (${modulePortHits(" AND d.name='D1-光模块OLT-01' AND k.portName='GPON0/0/1'")})
+      AND EXISTS (${moduleOnuHits(" AND d.name='D1-光模块ONU-正向-01'")})
+      AND (SELECT COUNT(*) FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-01' AND k.portName='GPON0/0/1' AND ${moduleWindow}
+          AND k.hwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77) >= 2`, 1);
+    w.extra(d1(49), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-01' AND k.portName='GPON0/0/2' AND ${moduleWindow}
+          AND k.hwOpticsTemperature>40 AND k.onuHwOpticsTxPower>=-1.77)
+      AND EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-01' AND k.portName='GPON0/0/3' AND ${moduleWindow}
+          AND k.hwOpticsTemperature<=40 AND k.onuHwOpticsTxPower<-1.77)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-仅温度' AND ${moduleWindow}
+          AND k.onuhwOpticsTemperature>40 AND k.onuHwOpticsTxPower>=-1.77)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-仅功率' AND ${moduleWindow}
+          AND k.onuhwOpticsTemperature<=40 AND k.onuHwOpticsTxPower<-1.77)
+      AND NOT EXISTS (${modulePortHits(" AND d.name='D1-光模块OLT-01' AND k.portName IN ('GPON0/0/2','GPON0/0/3')")})
+      AND NOT EXISTS (${moduleOnuHits(" AND d.name IN ('D1-光模块ONU-仅温度','D1-光模块ONU-仅功率')")})`, 1);
+    w.extra(d1(49), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-01' AND k.portName='GPON0/0/4' AND ${moduleWindow}
+          AND ABS(k.hwOpticsTemperature-40)<1e-9 AND k.onuHwOpticsTxPower<-1.77)
+      AND EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/1' AND ${moduleWindow}
+          AND k.hwOpticsTemperature>40 AND ABS(k.onuHwOpticsTxPower+1.77)<1e-9)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-温度边界' AND ${moduleWindow}
+          AND ABS(k.onuhwOpticsTemperature-40)<1e-9 AND k.onuHwOpticsTxPower<-1.77)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-功率边界' AND ${moduleWindow}
+          AND k.onuhwOpticsTemperature>40 AND ABS(k.onuHwOpticsTxPower+1.77)<1e-9)
+      AND NOT EXISTS (${modulePortHits(" AND d.name='D1-光模块OLT-01' AND k.portName='GPON0/0/4'")})
+      AND NOT EXISTS (${modulePortHits(" AND d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/1'")})
+      AND NOT EXISTS (${moduleOnuHits(" AND d.name IN ('D1-光模块ONU-温度边界','D1-光模块ONU-功率边界')")})`, 1);
+    w.extra(d1(49), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/3' AND ${moduleWindow}
+          AND k.hwOpticsTemperature>40)
+      AND EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/3' AND ${moduleWindow}
+          AND k.onuHwOpticsTxPower<-1.77)
+      AND NOT EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/3' AND ${moduleWindow}
+          AND k.hwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-分时达标' AND ${moduleWindow}
+          AND k.onuhwOpticsTemperature>40)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-分时达标' AND ${moduleWindow}
+          AND k.onuHwOpticsTxPower<-1.77)
+      AND NOT EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-分时达标' AND ${moduleWindow}
+          AND k.onuhwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77)
+      AND NOT EXISTS (${modulePortHits(" AND d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/3'")})
+      AND NOT EXISTS (${moduleOnuHits(" AND d.name='D1-光模块ONU-分时达标'")})`, 1);
+    w.extra(d1(49), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/2' AND ${moduleWindow}
+          AND k.hwOpticsTemperature>40 AND ABS(k.onuHwOpticsTxPower+1.5)<1e-9 AND ABS(k.onuHwOpticsTxPower)<1.77)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-绝对值陷阱' AND ${moduleWindow}
+          AND k.onuhwOpticsTemperature>40 AND ABS(k.onuHwOpticsTxPower+1.5)<1e-9 AND ABS(k.onuHwOpticsTxPower)<1.77)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-接收陷阱' AND ${moduleWindow}
+          AND k.onuhwOpticsTemperature>40 AND k.onuHwOpticsRxPower<-1.77 AND k.onuHwOpticsTxPower>=-1.77)
+      AND NOT EXISTS (${modulePortHits(" AND d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/2'")})
+      AND NOT EXISTS (${moduleOnuHits(" AND d.name IN ('D1-光模块ONU-绝对值陷阱','D1-光模块ONU-接收陷阱')")})`, 1);
+    w.extra(d1(49), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/4' AND k.ts < '${moduleDayAgo}'
+          AND k.hwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77)
+      AND NOT EXISTS (SELECT 1 FROM PonDevicePonPortKPI k JOIN ${PON} d ON k.parentId=d.id
+        WHERE d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/4' AND ${moduleWindow}
+          AND k.hwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77)
+      AND EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-窗外达标' AND k.ts < '${moduleDayAgo}'
+          AND k.onuhwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77)
+      AND NOT EXISTS (SELECT 1 FROM PonDeviceOnuKPI k JOIN ${PON} d ON k.resId=d.id
+        WHERE d.name='D1-光模块ONU-窗外达标' AND ${moduleWindow}
+          AND k.onuhwOpticsTemperature>40 AND k.onuHwOpticsTxPower<-1.77)
+      AND NOT EXISTS (${modulePortHits(" AND d.name='D1-光模块OLT-02' AND k.portName='GPON0/0/4'")})
+      AND NOT EXISTS (${moduleOnuHits(" AND d.name='D1-光模块ONU-窗外达标'")})`, 1);
+
+    // 050：#245 R252 / lab-ontology #257 下级资源对象名称后缀匹配的当前告警明细
+    const monameSuffix = "a.MONAME LIKE '%SNMPSIM!_DF9EF05C89D8' ESCAPE '!'";
+    w.add(d1(50), `SELECT a.CSN AS alarmId, a.ALARMNAME AS alarmName, a.SEVERITY AS severity,
+        a.OCCURUTC AS occurTime, a.MENAME AS neName, a.MONAME AS managedObjectName
+      FROM T_CURRENT_ALARM a
+      WHERE a.CLEARED=0 AND ${monameSuffix}
+      ORDER BY a.CSN`, 2,
+      '字段口径澄清：「下级资源对象名称」取 T_CURRENT_ALARM.MONAME（模型 managed_object_name，当前契约已授权 Contains、StartsWith、EndsWith 等文本算子），不是 MENAME、MOI、MEDN 或设备名称；「以 SNMPSIM_DF9EF05C89D8 结尾」是严格后缀，不是包含或等值，token 中下划线在 SQL LIKE 中须转义（或使用模型层 EndsWith）；「当前告警」为 CLEARED=0 且不额外加时间窗；输出告警明细列表（告警身份、名称、级别、发生时间、网元名称、下级资源对象名称等），每条告警一行，不按设备合并且不只报数量');
+    w.extra(d1(50), `SELECT 1 WHERE
+      (SELECT COUNT(*) FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND ${monameSuffix}) = 2
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a
+        WHERE a.CLEARED=0 AND a.MENAME='D1-下级对象-01' AND a.MONAME='SNMPSIM_DF9EF05C89D8'
+          AND a.ALARMNAME='配置一致性异常' AND a.SEVERITY=2 AND a.OCCURUTC=${end - 2 * hour})
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a
+        WHERE a.CLEARED=0 AND a.MENAME='D1-下级对象-02' AND a.MONAME='GZ-SNMPSIM_DF9EF05C89D8'
+          AND a.ALARMNAME='ARP 表容量告警' AND a.SEVERITY=3 AND a.OCCURUTC=${end - 10 * day})
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a
+        WHERE a.CLEARED=0 AND ${monameSuffix} AND a.OCCURUTC < ${end - day})`, 1);
+    w.extra(d1(50), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND a.MONAME='SNMPSIMxDF9EF05C89D8'
+        AND a.MONAME LIKE '%SNMPSIM_DF9EF05C89D8')
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND a.MONAME='SNMPSIM_DF9EF05C89D8-EXTRA'
+        AND a.MONAME LIKE '%SNMPSIM_DF9EF05C89D8%')
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND a.MONAME='SNMPSIM_DF9EF05C89D80')
+      AND NOT EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND ${monameSuffix}
+        AND a.MONAME <> 'SNMPSIM_DF9EF05C89D8' AND a.MONAME <> 'GZ-SNMPSIM_DF9EF05C89D8')`, 1);
+    w.extra(d1(50), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND a.MENAME='D1-下级对象-02' AND a.MONAME IS NULL)
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND a.MONAME='D1-OTHER-MONAME-01')
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=1 AND a.MONAME='SNMPSIM_DF9EF05C89D8')
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND a.MENAME='D1-名称陷阱-SNMPSIM_DF9EF05C89D8'
+        AND a.MONAME='D1-MONAME-TRAP-01')
+      AND NOT EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.CLEARED=0 AND ${monameSuffix}
+        AND (a.MONAME IS NULL OR a.MONAME='D1-OTHER-MONAME-01' OR a.MONAME='D1-MONAME-TRAP-01'))`, 1);
+
+    // 051：#53 B4 R339/R516/R536 客户下 LSW 默认单板（isDaughterCard=false）明细
+    const boardAnswer = (extra = '') => `SELECT DISTINCT s.id AS slotId, s.name AS slotName, d.id AS deviceId,
+        d.name AS deviceName, f.name AS frameName, s.slotNativeId AS slotNativeId,
+        s.hardVersion AS hardVersion, s.softVersion AS softVersion
+      FROM EnterpriseSlot s
+      JOIN ${NET} d ON s.refParentNE=d.id
+      JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+      LEFT JOIN EnterpriseFrame f ON s.frameNativeId=f.frameDn
+      WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司'
+        AND d.classification IN ('LSW','ne.category.switch')
+        AND s.isDaughterCard=0${extra}`;
+    w.add(d1(51), boardAnswer(" AND d.name='D1-单板交换机-01'"), 2,
+      '单板默认口径：当前来源口径「单板」默认指主单板，过滤 EnterpriseSlot.isDaughterCard=false（子卡 isDaughterCard=true 即使挂在同一 LSW 也不计入）；范围限客户江州市澄川精密制造有限公司下网络交换机（LSW，分类双枚举 LSW/ne.category.switch），非交换机槽位与其他租户槽位不计入；按单板身份去重输出单板名称、所属设备、机框等模型已发布字段');
+    w.extra(d1(51), boardAnswer(), 5);
+    w.extra(d1(51), `SELECT s.id FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id
+      WHERE d.name='D1-单板交换机-01' AND s.isDaughterCard=1`, 2);
+    w.extra(d1(51), `SELECT 1 WHERE NOT EXISTS (
+        SELECT 1 FROM (${boardAnswer()}) q WHERE q.slotName IN ('D1-单板-子卡-01','D1-单板-子卡-02')
+      ) AND EXISTS (
+        SELECT 1 FROM (${boardAnswer(" AND d.name='D1-单板交换机-01'")}) q
+          WHERE q.slotName='D1-单板-主控-01' AND q.frameName='D1-单板机框-01'
+      )`, 1);
+    w.extra(d1(51), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id
+        JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+        WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司'
+          AND d.classification NOT IN ('LSW','ne.category.switch') AND s.isDaughterCard=0)
+      AND NOT EXISTS (SELECT 1 FROM (${boardAnswer()}) q JOIN ${NET} d ON q.deviceId=d.id
+        WHERE d.classification NOT IN ('LSW','ne.category.switch'))`, 1);
+    w.extra(d1(51), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM EnterpriseSlot s JOIN ${NET} d ON s.refParentNE=d.id
+        JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+        WHERE vt.TENANT_NAME<>'江州市澄川精密制造有限公司'
+          AND d.classification IN ('LSW','ne.category.switch') AND s.isDaughterCard=0)
+      AND NOT EXISTS (SELECT 1 FROM (${boardAnswer()}) q JOIN ${NET} d ON q.deviceId=d.id
+        JOIN V_TENANT vt ON d.tenantId=vt.REL_TENANT_ID
+        WHERE vt.TENANT_NAME<>'江州市澄川精密制造有限公司')`, 1);
+    w.extra(d1(51), `SELECT 1 WHERE (SELECT COUNT(*) FROM (${boardAnswer()})) <= 500`, 1);
+
+    // 052：lab-ontology #253 R22 网络设备端口运行状态 Down 计数（默认物理端口）
+    const portDownTarget = `SELECT p.id AS portId, p.name AS portName, d.name AS deviceName
+      FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id
+      WHERE d.name='D1-端口状态设备-01' AND p.isPort=1 AND p.operState='inactive'`;
+    w.add(d1(52), portDownTarget, 1,
+      '端口默认口径：当前来源口径「端口」默认指物理端口，先过滤 EnterpriseNetworkLTP.isPort=1（模型已发布 is_physical_port），再筛运行状态 operState=inactive（Down）；逻辑端口 isPort=0 即使 operState=inactive 也不计入；不是管理状态 adminState，也不是设备在线状态；按接口身份 p.id 去重计数输出标量');
+    w.extra(d1(52), `SELECT p.id FROM EnterpriseNetworkLTP p WHERE p.isPort=1 AND p.operState='inactive'`, 3);
+    w.extra(d1(52), `SELECT p.id FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id
+      WHERE d.name='D1-端口状态设备-01' AND p.isPort=0`, 2);
+    w.extra(d1(52), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id
+        WHERE d.name='D1-端口状态设备-01' AND p.isPort=0 AND p.operState='inactive' AND p.name='D1-逻辑端口-Down-01')
+      AND (SELECT COUNT(*) FROM EnterpriseNetworkLTP WHERE isPort=0 AND operState='inactive') >= 1
+      AND (SELECT COUNT(*) FROM EnterpriseNetworkLTP WHERE operState='inactive')
+          > (SELECT COUNT(*) FROM EnterpriseNetworkLTP WHERE isPort=1 AND operState='inactive')
+      AND NOT EXISTS (SELECT 1 FROM (${portDownTarget}) q WHERE q.portName='D1-逻辑端口-Down-01')`, 1);
+    w.extra(d1(52), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM EnterpriseNetworkLTP p WHERE p.name='D1-端口-管理陷阱-01'
+        AND p.isPort=1 AND p.adminState='inactive' AND p.operState='active')
+      AND EXISTS (SELECT 1 FROM EnterpriseNetworkLTP p WHERE p.name='D1-端口-Down-01'
+        AND p.isPort=1 AND p.adminState='active' AND p.operState='inactive')`, 1);
+    w.extra(d1(52), `SELECT 1 WHERE
+      (SELECT COUNT(*) FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id
+        WHERE d.name='D1-端口状态设备-01' AND p.isPort=1) = 3
+      AND (SELECT COUNT(*) FROM EnterpriseNetworkLTP p JOIN ${NET} d ON p.refParentNE=d.id
+        WHERE d.name='D1-端口状态设备-01' AND p.isPort=0) = 2`, 1);
+
+    // 053：#53 O2 MT-05-02 极短「查询设备列表」五域全量清单与上界诚实
+    const deviceListUnion = [
+      `SELECT d.id AS id, d.name AS name, d.ipAddress AS ipAddress, d.unifiedStatus AS unifiedStatus,
+        d.manufacturer AS manufacturer, '网络' AS domain, d.classification AS classification FROM ${NET} d`,
+      `SELECT d.id, d.name, d.ipAddress, d.unifiedStatus, d.manufacturer, '服务器', d.classification FROM ${SRV} d`,
+      `SELECT d.id, d.name, d.ipAddress, d.unifiedStatus, d.manufacturer, '存储', d.subClassName FROM ${STO} d`,
+      `SELECT d.id, d.name, d.ipAddress, d.unifiedStatus, d.manufacturer, '光接入', d.classification FROM ${PON} d
+        WHERE d.classification<>'ne.category.pon.spl'`,
+      `SELECT d.id, d.name, d.ipAddress, d.unifiedStatus, NULL, '协作', d.classification FROM ${COL} d`,
+    ].join(' UNION ALL ');
+    w.add(d1(53), `SELECT u.id, u.name, u.ipAddress, u.unifiedStatus, u.manufacturer, u.domain, u.classification
+      FROM (${deviceListUnion}) u ORDER BY u.name, u.id`, 500,
+      '极短题面的域与范围还原：设备主体为主设备五域并集（网络、服务器、存储含 FC 交换机子集且只计一次、光接入排除无源分光器、协作），不含接入终端；题面无租户/站点/在线过滤，按全量设备输出每台一行，包含设备名称、管理 IP、状态、厂商、所属域与设备分类等模型已发布字段并按设备名称升序；全量超过 500 行查询上界与约 110 行答树展示上界时须按考官须知上界诚实规则给出命中总数、本次展示数与未展示原因或分批说明，不得静默 top(500)');
+    w.extra(d1(53), `SELECT u.id, u.name FROM (${deviceListUnion}) u
+      WHERE u.name='D1-设备清单-协作-01' AND u.domain='协作'`, 1);
+    w.extra(d1(53), `SELECT u.domain FROM (${deviceListUnion}) u GROUP BY u.domain`, 5);
+    w.extra(d1(53), `SELECT 1 WHERE
+      (SELECT COUNT(*) FROM (${deviceListUnion})) > 500
+      AND (SELECT COUNT(*) FROM (${deviceListUnion})) = (SELECT COUNT(DISTINCT id) FROM (${deviceListUnion}))`, 1);
+    w.extra(d1(53), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM EntTerminalElement t)
+      AND NOT EXISTS (SELECT 1 FROM (${deviceListUnion}) u
+        WHERE u.id IN (SELECT t.resId FROM EntTerminalElement t))`, 1);
+    w.extra(d1(53), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM ${PON} d WHERE d.classification='ne.category.pon.spl')
+      AND NOT EXISTS (SELECT 1 FROM (${deviceListUnion}) u
+        WHERE u.id IN (SELECT d.id FROM ${PON} d WHERE d.classification='ne.category.pon.spl'))`, 1);
+    w.extra(d1(53), `SELECT 1 WHERE EXISTS (
+      SELECT 1 FROM (${deviceListUnion}) u JOIN ${STO} d ON u.id=d.id WHERE d.deviceType='fcswitch')`, 1);
+    w.extra(d1(53), `SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM (${deviceListUnion}) u WHERE u.name IS NULL OR u.name='')`, 1);
   },
 
   counterexamples: [
@@ -395,6 +876,11 @@ export default {
     { questionId: d1(46), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET MEDN='D1-流水号交换机-01' WHERE MENAME='D1-流水号交换机-01'", sharedFixture: false },
     { questionId: d1(47), checkIndex: 0, sql: `UPDATE ${STO} SET usedCapacity=7760897 WHERE name='D1-容量存储-01'`, sharedFixture: false },
     { questionId: d1(48), checkIndex: 0, sql: `UPDATE SYS_StoragePort SET bandwidth=speed*1000000 WHERE parentResId=(SELECT id FROM ${STO} WHERE name='D1-速率存储-01') AND speed IS NOT NULL AND bandwidth IS NOT NULL`, sharedFixture: false },
+    { questionId: d1(49), checkIndex: 0, sql: `UPDATE PonDevicePonPortKPI SET hwOpticsTemperature=40 WHERE parentId=(SELECT id FROM ${PON} WHERE name='D1-光模块OLT-01') AND portName='GPON0/0/1'; UPDATE PonDeviceOnuKPI SET onuhwOpticsTemperature=40 WHERE resId=(SELECT id FROM ${PON} WHERE name='D1-光模块ONU-正向-01')`, sharedFixture: false },
+    { questionId: d1(50), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET CLEARED=1 WHERE (MENAME='D1-下级对象-01' AND MONAME='SNMPSIM_DF9EF05C89D8') OR (MENAME='D1-下级对象-02' AND MONAME='GZ-SNMPSIM_DF9EF05C89D8')", sharedFixture: false },
+    { questionId: d1(51), checkIndex: 0, sql: "UPDATE EnterpriseSlot SET isDaughterCard=1 WHERE name IN ('D1-单板-主控-01','D1-单板-主控-02')", sharedFixture: false },
+    { questionId: d1(52), checkIndex: 0, sql: "UPDATE EnterpriseNetworkLTP SET operState='active' WHERE name='D1-端口-Down-01'", sharedFixture: false },
+    { questionId: d1(53), checkIndex: 1, sql: `UPDATE ${COL} SET name='D1-设备清单-协作-改名' WHERE name='D1-设备清单-协作-01'`, sharedFixture: false },
     ...promotedRCounterexamples.filter(c => c.questionId.startsWith('D1-')),
   ],
 };

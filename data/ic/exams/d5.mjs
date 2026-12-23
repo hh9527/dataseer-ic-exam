@@ -7,7 +7,7 @@ const d5 = n => `D5-${String(n).padStart(3, '0')}`;
 
 export default {
   id: 'D5',
-  questionCount: 55,
+  questionCount: 57,
   dependsOn: ['shared-baseline'],
 
   build(ctx) {
@@ -380,6 +380,96 @@ export default {
     builder.addDevice(NET, 'series-s-router', {
       ...swBase, name: 'D5-S前缀路由器-01', classification: 'ne.category.router', typeId: 'Router', productName: 'S-Router-Control',
     });
+
+    // 24. #245 YS021：站点内设备对多条链路（A→Z/Z→A 无序归并，不筛链路状态与发现方式）
+    const multiLinkSite = builder.addSite('multi-link-site', {
+      TENANT_ID: otherTenantId,
+      NAME: 'D5-多链路测试站点',
+      ALIAS: 'D5-多链路测试站点',
+    });
+    const multiLinkPlace = { tenantId: otherTenantId, projectId: multiLinkSite.SITE_ID };
+    const multiLinkA = builder.addDevice(NET, 'multi-link-a', {
+      ...swBase, ...multiLinkPlace, name: 'D5-多链路设备-A-01',
+    });
+    const multiLinkB = builder.addDevice(NET, 'multi-link-b', {
+      ...swBase, ...multiLinkPlace, name: 'D5-多链路设备-B-01',
+    });
+    const singleLinkA = builder.addDevice(NET, 'single-link-a', {
+      ...swBase, ...multiLinkPlace, name: 'D5-单链路设备-A-01',
+    });
+    const singleLinkB = builder.addDevice(NET, 'single-link-b', {
+      ...swBase, ...multiLinkPlace, name: 'D5-单链路设备-B-01',
+    });
+    const multiLinkControlSite = builder.addSite('multi-link-control-site', {
+      TENANT_ID: otherTenantId,
+      NAME: 'D5-多链路对照站点',
+      ALIAS: 'D5-多链路对照站点',
+    });
+    const multiLinkControlPlace = { tenantId: otherTenantId, projectId: multiLinkControlSite.SITE_ID };
+    const multiLinkControlA = builder.addDevice(NET, 'multi-link-control-a', {
+      ...swBase, ...multiLinkControlPlace, name: 'D5-对照设备-A-01',
+    });
+    const multiLinkControlB = builder.addDevice(NET, 'multi-link-control-b', {
+      ...swBase, ...multiLinkControlPlace, name: 'D5-对照设备-B-01',
+    });
+    builder.addLink(multiLinkA, multiLinkB, 'multi-link-az-01', {
+      name: 'D5-多链路主链路-AZ-01', linkStatus: 0, linkType: 1,
+    });
+    builder.addLink(multiLinkB, multiLinkA, 'multi-link-za-01', {
+      name: 'D5-多链路主链路-ZA-01', linkStatus: 1, linkType: 2,
+    });
+    builder.addLink(singleLinkA, singleLinkB, 'single-link-01', {
+      name: 'D5-单链路-01', linkStatus: 0, linkType: 2,
+    });
+    builder.addLink(multiLinkControlA, multiLinkControlB, 'multi-link-control-01', {
+      name: 'D5-对照链路-01', linkStatus: 0, linkType: 2,
+    });
+    builder.addLink(multiLinkControlB, multiLinkControlA, 'multi-link-control-02', {
+      name: 'D5-对照链路-02', linkStatus: 1, linkType: 1,
+    });
+
+    // 25. #248 R493：软件版本为 V200R001C00SPC700 的 LSW 所在客户数量
+    //     客户 A 两台命中验证客户去重；C 仅设备登记版本命中（字段诱饵）；
+    //     D 同软件版本路由器（类别诱饵）；E 同类别但软件版本不符（版本对照）
+    const verSw = 'V200R001C00SPC700';
+    const verCustomer = (key, name) => {
+      const tenant = builder.addTenant(`ver-${key}-tenant`, { TENANT_NAME: `D5-版本客户-${name}` });
+      const customerSite = builder.addSite(`ver-${key}-site`, {
+        TENANT_ID: tenant.REL_TENANT_ID,
+        NAME: `D5-版本客户站点-${name}`,
+        ALIAS: `D5-版本客户站点-${name}`,
+      });
+      return { tenant, place: { tenantId: tenant.REL_TENANT_ID, projectId: customerSite.SITE_ID } };
+    };
+    const verA = verCustomer('a', 'A');
+    const verB = verCustomer('b', 'B');
+    const verC = verCustomer('c', 'C');
+    const verD = verCustomer('d', 'D');
+    const verE = verCustomer('e', 'E');
+    builder.addDevice(NET, 'ver-cust-a-sw-01', {
+      ...swBase, ...verA.place, name: 'D5-版本客户-A-交换机-01', classification: 'LSW', typeId: 'Lsw',
+      version: 'V5.0', neOsVersion: verSw,
+    });
+    builder.addDevice(NET, 'ver-cust-a-sw-02', {
+      ...swBase, ...verA.place, name: 'D5-版本客户-A-交换机-02', classification: 'ne.category.switch', typeId: 'Lsw',
+      version: 'V5.0', neOsVersion: verSw,
+    });
+    builder.addDevice(NET, 'ver-cust-b-sw-01', {
+      ...swBase, ...verB.place, name: 'D5-版本客户-B-交换机-01', classification: 'LSW', typeId: 'Lsw',
+      version: 'V5.0', neOsVersion: verSw,
+    });
+    builder.addDevice(NET, 'ver-cust-c-sw-01', {
+      ...swBase, ...verC.place, name: 'D5-版本客户-C-交换机-01', classification: 'LSW', typeId: 'Lsw',
+      version: verSw, neOsVersion: 'V5.0',
+    });
+    builder.addDevice(NET, 'ver-cust-d-router-01', {
+      ...swBase, ...verD.place, name: 'D5-版本客户-D-路由器-01', classification: 'ne.category.router', typeId: 'Router',
+      version: 'V5.0', neOsVersion: verSw,
+    });
+    builder.addDevice(NET, 'ver-cust-e-sw-01', {
+      ...swBase, ...verE.place, name: 'D5-版本客户-E-交换机-01', classification: 'LSW', typeId: 'Lsw',
+      version: 'V5.0', neOsVersion: 'V5.0',
+    });
   },
 
   registerWitnesses(w, sql) {
@@ -680,6 +770,97 @@ export default {
       (SELECT COUNT(*) FROM EnterpriseNetworkLTP) > (SELECT COUNT(*) FROM EnterpriseNetworkLTP WHERE operState='inactive')
       AND (SELECT COUNT(*) FROM EnterpriseNetworkLTP WHERE operState='inactive') > 0`, 1,
       '占比为子集计数 / 全体计数：分母取 EnterpriseNetworkLTP 全部接口（含不同运行状态、含所属设备当前在线或离线的接口），必须大于 Down 子集，结果以百分数声明');
+
+    // #245 YS021：站点中设备间包含多条链路的无序设备对
+    const pairLowId = 'CASE WHEN l.aNeResId < l.zNeResId THEN l.aNeResId ELSE l.zNeResId END';
+    const pairHighId = 'CASE WHEN l.aNeResId < l.zNeResId THEN l.zNeResId ELSE l.aNeResId END';
+    const pairLowName = 'CASE WHEN l.aNeResId < l.zNeResId THEN l.aNeName ELSE l.zNeName END';
+    const pairHighName = 'CASE WHEN l.aNeResId < l.zNeResId THEN l.zNeName ELSE l.aNeName END';
+    const pairNameFirst = `MIN(${pairLowName}, ${pairHighName})`;
+    const pairNameSecond = `MAX(${pairLowName}, ${pairHighName})`;
+    const multiLinkSiteIds = siteName => `(${siteDomains.map(t =>
+      `SELECT d.id FROM ${t} d WHERE d.projectId=(SELECT SITE_ID FROM V_SITE WHERE NAME='${siteName}')`
+    ).join(' UNION ')})`;
+    const multiLinkPairsSql = siteName => {
+      const siteIds = multiLinkSiteIds(siteName);
+      return `SELECT ${pairNameFirst} AS deviceA, ${pairNameSecond} AS deviceB, COUNT(DISTINCT l.id) AS linkCount
+        FROM EnterprisePhysicalLink l
+        WHERE l.aNeResId IS NOT NULL AND l.zNeResId IS NOT NULL
+          AND l.aNeResId <> '' AND l.zNeResId <> ''
+          AND l.aNeResId <> l.zNeResId
+          AND (l.aNeResId IN ${siteIds} OR l.zNeResId IN ${siteIds})
+        GROUP BY ${pairLowId}, ${pairHighId}
+        HAVING COUNT(DISTINCT l.id) >= 2`;
+    };
+    const targetSitePairs = multiLinkPairsSql('D5-多链路测试站点');
+    const controlSitePairs = multiLinkPairsSql('D5-多链路对照站点');
+    w.add(d5(56), `${targetSitePairs}
+      ORDER BY linkCount DESC, deviceA ASC, deviceB ASC`, 1,
+      '站点中无序设备对多条链路：按链路任一端设备的站点归属限定站点范围，按两端设备身份归一为无序设备对（A→Z 与 Z→A 合并），按链路身份去重后只保留链路数 >=2 的设备对；不筛链路状态、发现方式与时间，两端同设备或空端点不计；输出设备对及链路条数，按条数降序、设备名升序');
+    w.extra(d5(56), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM (${targetSitePairs}) p
+        WHERE p.deviceA='D5-多链路设备-A-01' AND p.deviceB='D5-多链路设备-B-01' AND p.linkCount=2)
+      AND NOT EXISTS (SELECT 1 FROM (${targetSitePairs}) p
+        WHERE p.deviceA='D5-单链路设备-A-01' AND p.deviceB='D5-单链路设备-B-01')
+      AND NOT EXISTS (SELECT 1 FROM (${targetSitePairs}) p
+        WHERE p.deviceA='D5-对照设备-A-01' OR p.deviceB='D5-对照设备-A-01')`, 1);
+    w.extra(d5(56), `SELECT l.id FROM EnterprisePhysicalLink l
+      WHERE (l.aNeName='D5-多链路设备-A-01' AND l.zNeName='D5-多链路设备-B-01')
+         OR (l.aNeName='D5-多链路设备-B-01' AND l.zNeName='D5-多链路设备-A-01')`, 2);
+    w.extra(d5(56), `SELECT 1 WHERE
+      (SELECT COUNT(DISTINCT l.linkStatus) FROM EnterprisePhysicalLink l
+        WHERE l.name IN ('D5-多链路主链路-AZ-01','D5-多链路主链路-ZA-01')) > 1
+      AND (SELECT COUNT(DISTINCT l.linkType) FROM EnterprisePhysicalLink l
+        WHERE l.name IN ('D5-多链路主链路-AZ-01','D5-多链路主链路-ZA-01')) > 1`, 1);
+    w.extra(d5(56), `SELECT 1 WHERE (
+      SELECT COUNT(DISTINCT l.id) FROM EnterprisePhysicalLink l
+      WHERE (l.aNeName='D5-单链路设备-A-01' AND l.zNeName='D5-单链路设备-B-01')
+         OR (l.aNeName='D5-单链路设备-B-01' AND l.zNeName='D5-单链路设备-A-01')
+      ) = 1`, 1);
+    w.extra(d5(56), `SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM (${controlSitePairs}) p
+        WHERE p.deviceA='D5-对照设备-A-01' AND p.deviceB='D5-对照设备-B-01' AND p.linkCount=2)
+      AND NOT EXISTS (SELECT 1 FROM (${targetSitePairs}) p
+        WHERE p.deviceA='D5-对照设备-A-01' OR p.deviceB='D5-对照设备-A-01')`, 1);
+    w.extra(d5(56), `SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM (${targetSitePairs}) p WHERE p.deviceA=p.deviceB
+    )`, 1);
+
+    // L #248 R493：软件版本取 neOsVersion 的 LSW 所在客户去重计数
+    const versionLswWhere = "d.classification IN ('LSW','ne.category.switch') AND d.neOsVersion='V200R001C00SPC700'";
+    w.add(d5(57), `SELECT COUNT(DISTINCT d.tenantId) AS customerCount
+      FROM ${NET} d
+      WHERE ${versionLswWhere}
+      HAVING COUNT(DISTINCT d.tenantId) = 2`, 1,
+      '软件版本取网元操作系统版本 neOsVersion（对外 software_version），不是设备登记版本 version（对外 device_version）；网络交换机(LSW)覆盖 classification 的 LSW 与 ne.category.switch；按客户/租户身份去重计数，同一客户多台命中只算 1 个客户，不含无设备客户；输出客户数量单值，不按设备台数或站点数计');
+    w.extra(d5(57), `SELECT d.id FROM ${NET} d
+      WHERE d.tenantId=(SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME='D5-版本客户-A') AND ${versionLswWhere}`, 2);
+    w.extra(d5(57), `SELECT t.REL_TENANT_ID FROM V_TENANT t JOIN ${NET} d ON d.tenantId=t.REL_TENANT_ID
+      WHERE t.TENANT_NAME IN ('D5-版本客户-A','D5-版本客户-B') AND ${versionLswWhere}
+      GROUP BY t.REL_TENANT_ID`, 2);
+    w.extra(d5(57), `SELECT d.id FROM ${NET} d
+      WHERE d.name='D5-版本客户-C-交换机-01' AND d.classification='LSW'
+        AND d.version='V200R001C00SPC700' AND d.neOsVersion<>'V200R001C00SPC700'`, 1);
+    w.extra(d5(57), `SELECT d.id FROM ${NET} d
+      WHERE d.name='D5-版本客户-D-路由器-01'
+        AND d.classification NOT IN ('LSW','ne.category.switch')
+        AND d.neOsVersion='V200R001C00SPC700'`, 1);
+    w.extra(d5(57), `SELECT d.id FROM ${NET} d
+      WHERE d.name='D5-版本客户-E-交换机-01'
+        AND d.classification IN ('LSW','ne.category.switch')
+        AND d.neOsVersion<>'V200R001C00SPC700'`, 1);
+    w.extra(d5(57), `SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM ${NET} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID
+      WHERE t.TENANT_NAME IN ('D5-版本客户-C','D5-版本客户-D','D5-版本客户-E')
+        AND ${versionLswWhere}
+    )`, 1);
+    w.extra(d5(57), `SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM ${NET} d
+      WHERE ${versionLswWhere}
+        AND d.tenantId NOT IN (
+          SELECT REL_TENANT_ID FROM V_TENANT WHERE TENANT_NAME IN ('D5-版本客户-A','D5-版本客户-B')
+        )
+    )`, 1);
   },
 
   counterexamples: [
@@ -705,6 +886,8 @@ export default {
     { questionId: d5(53), checkIndex: 0, sql: "UPDATE V_SITE SET REF_PARENT_SUBNET=NULL WHERE NAME='D5-下级站点-02'", sharedFixture: false },
     { questionId: d5(54), checkIndex: 0, sql: `UPDATE ${NET} SET productName='X-Other-01' WHERE name='D5-S系列交换机-01'`, sharedFixture: false },
     { questionId: d5(55), checkIndex: 0, sql: "UPDATE EnterpriseNetworkLTP SET operState='active' WHERE operState='inactive'", sharedFixture: true },
+    { questionId: d5(56), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET zNeResId=aNeResId, zNeName=aNeName, zNeIp=aNeIp, zPortDn=aPortDn, zPortName=aPortName, zPortAlias=aPortAlias, zPortIp=aPortIp WHERE name='D5-多链路主链路-AZ-01'", sharedFixture: false },
+    { questionId: d5(57), checkIndex: 0, sql: `UPDATE ${NET} SET neOsVersion='V5.0' WHERE name='D5-版本客户-B-交换机-01'`, sharedFixture: false },
     ...promotedRCounterexamples.filter(c => c.questionId.startsWith('D5-')),
   ],
 };
