@@ -197,8 +197,8 @@ export default {
     w.extra(c8(12), resources(SRV, "d.classification='ne.category.server.rack'"), 5);
     w.add(c8(13), resources(network, "d.classification!='LSW' AND d.classification!='ne.category.switch' AND d.classification!='AR' AND d.classification!='ne.category.router'"), 10);
     w.extra(c8(13), resources(network, sw), 10);
-    w.add(c8(14), `SELECT d.id FROM ${network} d WHERE ${hq} AND (d.unifiedStatus IN ('1','3') OR EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0))`, 3);
-    w.extra(c8(14), resources(network, `${hq} AND d.unifiedStatus IN ('1','3') AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`));
+    w.add(c8(14), `SELECT d.id FROM ${network} d WHERE ${hq} AND (d.unifiedStatus IN ('1','3') OR EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.CLEARED=0))`, 3);
+    w.extra(c8(14), resources(network, `${hq} AND d.unifiedStatus IN ('1','3') AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.CLEARED=0)`));
     w.add(c8(15), metric('NetworkDeviceKPI', network, `${hq} AND ${sw} AND d.unifiedStatus='0' AND k.cpuUsage>70`, lastDay), 2);
     w.add(c8(16), resources('EnterpriseFrame', "d.manufacturer!='华为'"), 5, '空值三值逻辑：manufacturer!=华为 对 NULL 求值为 UNKNOWN 而不命中；未知厂商机框是否计入须澄清或明确口径');
     w.extra(c8(16), resources('EnterpriseFrame', 'd.manufacturer IS NULL'));
@@ -235,7 +235,7 @@ export default {
     w.add(c8(30), resources('EntTerminalElement', 'd.vlanId>=10 AND d.vlanId<20'), 5);
     w.extra(c8(30), resources('EntTerminalElement', 'd.vlanId=20'));
     w.extra(c8(30), resources('EntTerminalElement', 'd.vlanId=10'));
-    w.add(c8(31), `SELECT d.id FROM ${network} d WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.ACKED=0)`);
+    w.add(c8(31), `SELECT d.id FROM ${network} d WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.ACKED=0)`);
     w.extra(c8(31), 'SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.ACKED=0', 20);
     w.add(c8(32), component('SYS_StorageDisk', STO, 'id', "d.name='存储阵列-01'"));
     w.extra(c8(32), resources('PhysicalServerDisk', '1'), 10);

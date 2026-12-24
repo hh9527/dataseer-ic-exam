@@ -456,7 +456,6 @@ export default {
         acked: 0,
         cleared: 0,
         severity: (i % 4) + 1,
-        serial: i % 2 === 0,
       });
     }
     builder.addAlarm(core, { name: 'Route Change', occurOffsetMs: -12 * 3600000, severity: 1, acked: 1, cleared: 0 });
@@ -467,7 +466,6 @@ export default {
       severity: 2,
       acked: 1,
       cleared: 0,
-      serial: true,
     });
     builder.addAlarm(servers[1], { name: '服务器管理接口不可达', occurOffsetMs: -day, severity: 2, acked: 1, cleared: 0 });
     builder.addAlarm(flash[0], {
@@ -476,7 +474,6 @@ export default {
       severity: 3,
       acked: 1,
       cleared: 0,
-      serial: true,
     });
     // 为 A2-004 与 C3-030 额外保留 id 形态告警，确保跨种子稳定
     builder.addAlarm(flash[0], {
@@ -485,7 +482,6 @@ export default {
       severity: 3,
       acked: 1,
       cleared: 0,
-      serial: false,
     });
     builder.addAlarm(flash[0], {
       name: '存储池容量不足',
@@ -493,7 +489,6 @@ export default {
       severity: 1,
       acked: 1,
       cleared: 0,
-      serial: false,
     });
     builder.addAlarm(flash[1], {
       name: '存储池容量不足',
@@ -501,7 +496,6 @@ export default {
       severity: 1,
       acked: 1,
       cleared: 0,
-      serial: false,
     });
     builder.addAlarm(olts[0], { name: 'OLT 管理通道异常', occurOffsetMs: -day, severity: 1, acked: 1, cleared: 0 });
     // 为 A2-003 与 C2-013 补充智造园区交换机未清除告警

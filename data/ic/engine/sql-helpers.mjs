@@ -1,16 +1,12 @@
-import { alarmFamilies } from '../icloud-alarm-profiles.mjs';
-import { NET, alarmMednColumns } from './device-domains.mjs';
+import { NET, PON, managedPonClasses, alarmMednColumns } from './device-domains.mjs';
 import { createZonedCalendar } from './time-zone.mjs';
 
 export function alarmDeviceMatch(owner, device = 'd', alarm = 'a') {
-  const [primary, fallback] = alarmMednColumns[owner];
-  const scope = `${alarm}.MECATEGORY='${alarmFamilies[owner]}' AND ${alarm}.TENANTID=${device}.tenantId AND ${alarm}.MEDN<>''`;
-  const primaryMatch = `${alarm}.MEDN=${device}.${primary}`;
-  if (!fallback) return `${scope} AND ${primaryMatch}`;
-  return `${scope} AND (${primaryMatch} OR (${alarm}.MEDN=${device}.${fallback} AND NOT EXISTS (
-    SELECT 1 FROM ${owner} primary_device
-    WHERE primary_device.tenantId=${alarm}.TENANTID AND primary_device.${primary}=${alarm}.MEDN
-  )))`;
+  const [key] = alarmMednColumns[owner];
+  const valid = `(${alarm}.MECATEGORY IS NULL OR ${alarm}.MECATEGORY NOT IN ('system', 'SystemService'))`;
+  const match = `${valid} AND ${alarm}.MEDN<>'' AND ${alarm}.MEDN=${device}.${key}`;
+  if (owner !== PON) return match;
+  return `${match} AND ${device}.classification IN ('${managedPonClasses.join("','")}')`;
 }
 
 function stripSelectAliases(columns) {

@@ -3,7 +3,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { NET, SRV, STO, PON, FC, primaryDomains, siteDomains } from './engine/device-domains.mjs';
+import { NET, SRV, STO, PON, FC, isManaged, primaryDomains, siteDomains } from './engine/device-domains.mjs';
 import { checkExamCoverage } from './coverage.mjs';
 import { openBaseSnapshot } from './engine/base-snapshot.mjs';
 import { generateBackground } from './engine/background.mjs';
@@ -918,7 +918,10 @@ function generateDatabase(options, model, buildingBase = false) {
   const alarmTemplates = rows.get('T_CURRENT_ALARM');
   const alarmAssets = new Map(primaryDomains.map(family => [
     family,
-    rows.get(family).slice(0, tier0Counts.get(family)).map(owner => alarmProfile(family, owner, ltpRows, { metypeValues })),
+    rows.get(family).slice(0, tier0Counts.get(family))
+      .flatMap((owner, index) => isManaged(family, owner)
+        ? [{ owner, index, profile: alarmProfile(family, owner, ltpRows, { metypeValues }) }]
+        : []),
   ]));
 
   const alarms = [];
@@ -931,11 +934,11 @@ function generateDatabase(options, model, buildingBase = false) {
       * (1 + 0.18 * Math.sin(dayIndex * 0.8) + (dayIndex % 13 === 4 ? 0.35 : 0))));
     for (let slot = 0; slot < count; slot++) {
       const row = { ...alarmTemplates[slot % alarmTemplates.length] };
-      const index = (Math.floor(slot / primaryDomains.length) + dayIndex * 5) % resources;
       const eventIndex = alarms.length;
       const family = primaryDomains[slot % primaryDomains.length];
-      const owner = rows.get(family)[index];
-      const { ports, ...profile } = alarmAssets.get(family)[index];
+      const candidates = alarmAssets.get(family);
+      const position = (Math.floor(slot / primaryDomains.length) + dayIndex * 5) % candidates.length;
+      const { owner, index, profile: { ports, ...profile } } = candidates[position];
       Object.assign(row, profile);
       row.STREXT13 = owner.projectId ?? schemaCtx.id('V_SITE', index);
       row.STREXT8 = slot % 2 === 0 ? row.STREXT13 : null;
@@ -1003,6 +1006,7 @@ function generateDatabase(options, model, buildingBase = false) {
     if (!rawFamily) throw new Error(`[${spec.owner}] Unknown alarm owner handle`);
     const resolvedFamily = rawFamily === FC ? STO : rawFamily;
     const resolvedOwner = rawFamily === FC ? (stoById.get(spec.ownerHandle.id) ?? spec.ownerHandle) : spec.ownerHandle;
+    if (!isManaged(resolvedFamily, resolvedOwner)) throw new Error(`Invalid alarm source: ${resolvedOwner.id}`);
     const expectedCategory = alarmFamilies[resolvedFamily];
     const template = alarms.find(a => a.MECATEGORY === expectedCategory) ?? alarmTemplates[0];
     const { ports, ...profile } = alarmProfile(resolvedFamily, resolvedOwner, ltpRows, { metypeValues });
@@ -1034,7 +1038,6 @@ function generateDatabase(options, model, buildingBase = false) {
       LOCATION: siteNameById.get(resolvedOwner.projectId) ?? resolvedOwner.name,
     };
     if (spec.name === 'Route Change') row.PROBABLECAUSE = '路由配置发生变更';
-    if (spec.serial) row.MEDN = resolvedOwner.sn;
     if (spec.moi && ports.length) row.MOI = spec.moi;
     if (spec.moname !== undefined) row.MONAME = spec.moname;
     alarms.push(row);

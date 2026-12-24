@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { checkExamCoverage, ExamCoverageError } from '../data/ic/coverage.mjs';
-import { alarmMednColumns, COL, FC, NET, PON, STO, primaryDomains } from '../data/ic/engine/device-domains.mjs';
+import { COL, FC, NET, PON, STO, primaryDomains } from '../data/ic/engine/device-domains.mjs';
 import { OwnershipConflictError, OwnershipLedger, ScenarioBuilder } from '../data/ic/engine/scenario-builder.mjs';
 import { keyedRandom } from '../data/ic/engine/schema.mjs';
 import { createSqlHelpers } from '../data/ic/engine/sql-helpers.mjs';
@@ -315,13 +315,13 @@ test('cross-domain exam witnesses resolve IDs and serials and rank the correct d
   const insert = db.prepare("INSERT INTO T_CURRENT_ALARM (MEDN, MECATEGORY, TENANTID, SEVERITY, OCCURUTC) VALUES (?,?,'tenant',?,?)");
   const withinYesterday = sql.end - sql.day;
   for (const domain of primaryDomains) {
-    db.exec(`CREATE TABLE ${domain} (id TEXT PRIMARY KEY, projectId TEXT, sn TEXT UNIQUE, tenantId TEXT)`);
-    db.prepare(`INSERT INTO ${domain} VALUES (?,?,?,?)`).run(domain, `${domain}-site`, `${domain}-sn`, 'tenant');
+    db.exec(`CREATE TABLE ${domain} (id TEXT PRIMARY KEY, projectId TEXT, sn TEXT UNIQUE, tenantId TEXT, classification TEXT DEFAULT 'ne.category.olt')`);
+    db.prepare(`INSERT INTO ${domain} (id, projectId, sn, tenantId) VALUES (?,?,?,?)`).run(domain, `${domain}-site`, `${domain}-sn`, 'tenant');
     insert.run(domain, alarmFamilies[domain], 1, withinYesterday);
     insert.run(`${domain}-sn`, alarmFamilies[domain], 1, withinYesterday);
-    assert.equal(db.prepare(sql.alarm(domain)).all().length, alarmMednColumns[domain].length === 2 ? 2 : 1);
+    assert.equal(db.prepare(sql.alarm(domain)).all().length, 1);
   }
-  insert.run(NET, alarmFamilies[NET], 1, withinYesterday);
+  for (let i = 0; i < 2; i++) insert.run(NET, alarmFamilies[NET], 1, withinYesterday);
   insert.run(`${NET}-sn`, alarmFamilies[NET], 1, withinYesterday);
   insert.run(`${COL}-sn`, alarmFamilies[COL], 1, withinYesterday);
   for (let i = 0; i < 3; i++) {
