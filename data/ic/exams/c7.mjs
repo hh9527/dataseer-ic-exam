@@ -19,6 +19,14 @@ export default {
       ALIAS: 'C7-子站点',
       REF_PARENT_SUBNET: parentSite.SITE_ID,
     });
+    // C7-030 需要父站点引用存在但目标缺失的样本。
+    for (let i = 1; i <= 10; i++) {
+      builder.addSite(`orphan-${i}`, {
+        TENANT_ID: otherTenantId,
+        NAME: `C7-孤立站点-${i}`,
+        REF_PARENT_SUBNET: `C7-missing-parent-${i}`,
+      });
+    }
 
     // 2. 同名跨域（C7-015）与跨族链路端点（C7-023）
     const edgeRouter = builder.addDevice(NET, 'edge-gw-net', {

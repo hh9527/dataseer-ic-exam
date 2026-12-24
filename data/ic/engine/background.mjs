@@ -32,6 +32,11 @@ export function generateBackground(schemaCtx, { seed, resources, anchorMs, avail
 
   const networkClasses = enumDefinitions.get(`${NET}.classification`);
   const sites = rows.get('V_SITE');
+  const rootByTenant = new Map();
+  for (const site of sites) {
+    site.REF_PARENT_SUBNET = rootByTenant.get(site.TENANT_ID) ?? null;
+    if (!site.REF_PARENT_SUBNET) rootByTenant.set(site.TENANT_ID, site.SITE_ID);
+  }
   const company = rows.get('V_TENANT')[0];
   const otherTenant = rows.get('V_TENANT').find(t => t.REL_TENANT_ID !== company.REL_TENANT_ID);
   const companySites = sites.filter(site => site.TENANT_ID === company.REL_TENANT_ID);

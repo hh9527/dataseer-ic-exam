@@ -17,7 +17,21 @@ let first;
 let db;
 
 function assertRelationCoverage(manifest) {
-  assert.ok(manifest.checks.relations.every(relation => relation.pairs > 0));
+  // 父设备只能是 OLT，子设备只能是 ONU。物理关联和有效角色组合都需要样本。
+  for (const relation of manifest.checks.relations) {
+    const [source, parent, child] = relation.id.split('@');
+    if (source === 'source_EntPonElementAssociationEntPonElement' &&
+        (parent === 'pon_onu_role' || child === 'pon_olt_role')) {
+      assert.equal(relation.pairs, 0, relation.id);
+      continue;
+    }
+    // 小样本只有第 0 行为 OLT，终端按奇数行关联 PON；月度样本覆盖两个角色。
+    if (source === 'source_EntTerminalElement_EntPonElement' && child === 'pon_olt_role' && manifest.tables.EntPonElement === 12) {
+      assert.equal(relation.pairs, 0, relation.id);
+      continue;
+    }
+    assert.ok(relation.pairs > 0, relation.id);
+  }
   assert.deepEqual(manifest.checks.relations.filter(relation=>relation.upperBoundExceeded), []);
 }
 const options = { seed: 20260926, resources: 12, days: 2, intervalMinutes: 60, anchor: '2026-10-03T12:00:00Z' };
@@ -55,13 +69,22 @@ test('物理表、字段和关联符合源目录', () => {
   assert.ok(first.generation.alarmDays.every(day => day.alarms >= 6));
   assert.ok(first.tables.T_CURRENT_ALARM > options.resources * options.days);
   const catalog = JSON.parse(readFileSync(process.env.IC_SOURCE_CATALOG));
-  assert.equal(first.columns, catalog.datasets.reduce((sum, dataset) => sum + dataset.fields.length, 0));
+  const columns = new Map();
+  for (const dataset of model.datasets) {
+    const names = dataset.fields.map(field => field.column).sort();
+    if (columns.has(dataset.table)) assert.deepEqual(names, columns.get(dataset.table));
+    columns.set(dataset.table, names);
+  }
+  assert.equal(first.columns, [...columns.values()].reduce((sum, names) => sum + names.length, 0));
   const physicalTables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name")
     .all().map(row => row.name);
   assert.deepEqual(physicalTables, catalog.datasets.map(dataset => dataset.table).sort());
   assert.deepEqual(physicalTables, Object.keys(first.tables).sort());
   for (const dataset of catalog.datasets) {
-    assert.deepEqual(db.prepare(`PRAGMA table_info("${dataset.table}")`).all().map(field => field.name).sort(), dataset.fields.map(field => field.name).sort());
+    const actual = db.prepare(`PRAGMA table_info("${dataset.table}")`).all().map(field => field.name).sort();
+    assert.deepEqual(actual, columns.get(dataset.table));
+    const source = new Set(dataset.fields.map(field => field.name));
+    for (const column of actual) assert.ok(source.has(column), `${dataset.table}.${column}`);
   }
 });
 

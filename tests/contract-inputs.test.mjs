@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {writeFileSync,rmSync} from 'node:fs';
+import {readFileSync,writeFileSync,rmSync} from 'node:fs';
 import { makeTempDir } from './support/temp-dir.mjs';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -10,8 +10,10 @@ assert(contract&&catalog,'Provide IC_GENERATION_CONTRACT and IC_SOURCE_CATALOG')
 const temporary=makeTempDir('exam-contract-');
 try {
  const {datasets} = loadModel(contract,catalog);
- assert.equal(datasets.length,46);
  const tables = new Set(datasets.map(dataset => dataset.table));
+ const sources = JSON.parse(readFileSync(catalog, 'utf8')).datasets;
+ assert.deepEqual(tables, new Set(sources.map(source => source.table)));
+ assert.equal(new Set(datasets.map(dataset => dataset.id)).size, datasets.length);
  for (const table of ['DeviceOnlineKPI','PonDeviceKPI','EntTerminalElement']) assert(tables.has(table), table);
  const ponDeviceKpi=datasets.find(dataset=>dataset.table==='PonDeviceKPI');
  assert.ok(ponDeviceKpi.fields.some(field=>field.column==='neContrlableRate'),'PonDeviceKPI.neContrlableRate');

@@ -217,6 +217,10 @@ export function createSchemaContext(model, catalog, { seed, resources, tenants: 
       return networkDeviceClass(index, seed, dataset.table, enumDefinitions.get(`${dataset.table}.${column}`));
     }
     if (values) {
+      if (column === 'manufacturer') {
+        const vendor = categoryValue(dataset.table, column, index, seed);
+        if (enumDefinitions.get(`${dataset.table}.${column}`).some(value => value.wires.some(entry => wire(entry) === vendor))) return vendor;
+      }
       return enumCategoryValue(dataset.table, column, index, seed, enumDefinitions.get(`${dataset.table}.${column}`))
         ?? values[index % values.length];
     }

@@ -96,7 +96,8 @@ export function categoryValue(table, column, index, seed) {
 }
 
 export function enumCategoryValue(table, column, index, seed, values) {
-  const preferred = values.find(v => /^(normal|online|up|active|enabled|running)$/i.test(v.label));
+  const healthy = /^(normal|online|up|active|enabled|running)$/i;
+  const preferred = values.find(v => healthy.test(v.id)) ?? values.find(v => healthy.test(v.label));
   if (!/status|state/i.test(column) || !preferred) return undefined;
   // Operational inventories are mostly healthy, rather than uniform over failure states.
   const random = categoryRandom(seed, table, index, column);

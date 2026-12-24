@@ -366,6 +366,8 @@ function deriveRelationsAndPorts({ model, schemaCtx, rows, tier0Counts, hooks, l
   for (const relation of model.relations) {
     if (byId.get(relation.from_dataset).scope.length || byId.get(relation.to_dataset).scope.length) continue;
     for (const pair of leaves(relation.key)) {
+      // 站点层级由背景和考卷场景指定，同序号关联会让站点成为自己的父站点。
+      if (relation.from_table === 'V_SITE' && relation.to_table === 'V_SITE' && pair.from_column === 'REF_PARENT_SUBNET') continue;
       let fromTable = relation.from_table;
       let toTable = relation.to_table;
       let fromColumn = pair.from_column;

@@ -45,7 +45,7 @@ export default {
     builder.addComponent('SYS_PowerSupply', sto, 'psu-off-01', { name: 'D1-离线电源-01', runningStatus: '28', unifiedHealthStatus: 2 });
     builder.addComponent('SYS_PowerSupply', sto, 'psu-run-01', { name: 'D1-运行电源-01', runningStatus: '2', unifiedHealthStatus: 1 });
     builder.addComponent('PhysicalServerPSU', srvOk, 'psu-ok-01', { name: 'D1-正常电源-01', unifiedHealthStatus: 1 });
-    builder.addComponent('EnterpriseSlot', hub, 'pwr-slot-01', { name: 'D1-电源插槽-01', functionType: 'PWR', unifiedHealthStatus: 1 });
+    builder.addComponent('EnterpriseSlot', hub, 'pwr-slot-01', { name: 'D1-电源插槽-01', functionType: 'PWR', unifiedHealthStatus: 1, isDaughterCard: false });
 
     // 5. 硬盘人群：服务器盘发布 interfaceType/mediaType，存储盘值域不对称（无 PCIe/HDD）
     builder.addComponent('PhysicalServerDisk', srvDisk, 'pcie-01', { name: 'D1-PCIe盘-01', interfaceType: 'PCIe', mediaType: 'SSD', capacity: 1920000, unifiedHealthStatus: 1 });
@@ -333,6 +333,11 @@ export default {
     // 16. #53 B4 R339/R516/R536：单板默认排除子卡（EnterpriseSlot.isDaughterCard=false）
     // 客户下 LSW 默认单板信息，显式构造主单板与子卡（子卡即使同挂一台 LSW 也不计入），
     // 并挂专属机框支撑单板信息中的机框字段；主单板 2 块、子卡 2 块。
+    builder.addComponent('EnterpriseSlot', serialRouter, 'router-main', {
+      name: 'D1-路由器主板-01',
+      isDaughterCard: false,
+      functionType: 'OTHER',
+    });
     const boardHost = builder.addDevice(NET, 'board-switch-01', {
       ...companyPlace,
       name: 'D1-单板交换机-01',
