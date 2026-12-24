@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import { alarmDeviceMatch } from './engine/sql-helpers.mjs';
-import { NET, SRV, STO, PON, FC, COL, primaryDomains, siteDomains, alarmMednColumns } from './engine/device-domains.mjs';
+import { NET, SRV, STO, PON, FC, COL, isManaged, primaryDomains, siteDomains, alarmMednColumns } from './engine/device-domains.mjs';
 import { alarmFields, alarmProfile, systemAlarmProfile } from './icloud-alarm-profiles.mjs';
 import { ipv4Fields, ipv6Fields, iso, quote, storageFcCommonColumns, wire } from './engine/schema.mjs';
 
@@ -290,7 +290,7 @@ export function validate(db, model, counts, {
     for (const family of primaryDomains) {
       for (const owner of db.prepare(`SELECT * FROM ${quote(family)}`).iterate()) {
         const profile = alarmProfile(family, owner, ports, { metypeValues });
-        const device = { table: family, id: owner.id, sn: owner.sn };
+        const device = { table: family, id: owner.id, sn: owner.sn, classification: owner.classification };
         for (const identifier of new Set([owner.id, owner.sn])) {
           if (identifier == null || identifier === '') continue;
           if (!assets.has(identifier)) assets.set(identifier, []);
@@ -314,7 +314,7 @@ export function validate(db, model, counts, {
         let expected;
         if (systemCategories.includes(alarm.MECATEGORY) && alarm.MEDN == null) {
           expected = systemAlarmProfile(alarm.MECATEGORY);
-        } else if (match && alarmMednColumns[match.device.table].some(column => match.device[column] === alarm.MEDN)) {
+        } else if (match && isManaged(match.device.table, match.device) && alarmMednColumns[match.device.table].some(column => match.device[column] === alarm.MEDN)) {
           expected = match.profile;
         }
         if (alarm.EVENTTYPE !== alarmFields(alarm.ALARMNAME).EVENTTYPE || !expected

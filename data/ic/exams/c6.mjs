@@ -215,7 +215,7 @@ export default {
     const companySites = `SELECT s.SITE_ID FROM V_SITE s WHERE s.TENANT_ID IN ${tenant}`;
     const zeroSites = `SELECT s.SITE_ID FROM V_SITE s LEFT JOIN ${network} d ON d.projectId=s.SITE_ID WHERE s.TENANT_ID IN ${tenant} AND d.id IS NULL`;
     const deviceSites = `SELECT d.projectId FROM ${network} d WHERE ${company} GROUP BY d.projectId`;
-    const alarmDevice = `FROM T_CURRENT_ALARM a JOIN ${network} d ON (a.MEDN=d.id OR a.MEDN=d.sn)`;
+    const alarmDevice = `FROM T_CURRENT_ALARM a JOIN ${network} d ON (a.MEDN=d.id)`;
 
     // 基数与去重语义（001–008）
     w.add(c6(1), `SELECT d.manufacturer FROM ${network} d WHERE ${hq} GROUP BY d.manufacturer`, 3);
@@ -352,7 +352,7 @@ export default {
     w.add(c6(39), `SELECT d.id ${freqBase} GROUP BY d.id HAVING COUNT(*)<5`, 1);
     w.extra(c6(39), resources(network, `${company} AND d.name='C6-频次零-01'`), 1);
 
-    const gateDev = `SELECT d.id FROM ${network} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${company} AND a.SEVERITY=1 AND a.OCCURUTC >= ${end - 7 * day} AND a.OCCURUTC < ${end} GROUP BY d.id HAVING COUNT(*)>1`;
+    const gateDev = `SELECT d.id FROM ${network} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id) WHERE ${company} AND a.SEVERITY=1 AND a.OCCURUTC >= ${end - 7 * day} AND a.OCCURUTC < ${end} GROUP BY d.id HAVING COUNT(*)>1`;
     w.add(c6(40), `SELECT k.resId FROM NetworkDeviceKPI k JOIN (${gateDev}) g ON k.resId=g.id WHERE ${recent(7)}`, 1);
 
     const dualBase = `FROM NetworkDeviceKPI k JOIN ${network} d ON k.resId=d.id WHERE ${company} AND ${recent(30)} AND k.cpuUsage>=32.69 AND k.memUsage>=32.69`;

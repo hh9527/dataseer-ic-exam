@@ -266,7 +266,7 @@ export default {
        FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${olt} AND ${where} AND ${time}`;
     const ip99 = "d.ipAddress LIKE '%10.99.%'";
     const cfgName = "a.ALARMNAME='配置变更未保存'";
-    const cfgDev = where => `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${cfgName} AND ${where}`;
+    const cfgDev = where => `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id) WHERE ${cfgName} AND ${where}`;
 
     // A 滚动窗形态还原（001–005）
     w.add(d4(1), `SELECT u.id FROM (${devUnion(`a.OCCURUTC >= ${end - 7 * dayMs} AND a.OCCURUTC < ${end}`)}) u GROUP BY u.id`, 10);
@@ -290,7 +290,7 @@ export default {
     w.extra(d4(10), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE ${cfgName} AND a.CLEARED=1`, 1);
     w.extra(d4(10), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE ${cfgName} AND a.OCCURUTC < ${end - dayMs}`, 1);
     if (end === todayStart) w.boundary(d4(11), '客户端当地零点的当天窗口为空');
-    else w.add(d4(11), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=4 AND a.OCCURUTC >= ${todayStart} AND a.OCCURUTC < ${end}`, end - todayStart < hour ? 0 : 2);
+    else w.add(d4(11), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id) WHERE a.SEVERITY=4 AND a.OCCURUTC >= ${todayStart} AND a.OCCURUTC < ${end}`, end - todayStart < hour ? 0 : 2);
 
     // D 当日不可达比率窗口聚合（012–014）
     const b7 = unreachableRates(ip99, recent(7));
@@ -352,10 +352,10 @@ export default {
     // I 窗口告警 vs 当前告警（027–029）
     const stoWhere = `${company} AND ${flash} AND d.version='OceanStor 1.1.0.SPH8'`;
     const w7 = `a.OCCURUTC >= ${end - 7 * dayMs} AND a.OCCURUTC < ${end}`;
-    w.add(d4(27), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${STO} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${stoWhere} AND ${w7}`, 3);
-    w.extra(d4(27), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${STO} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${stoWhere} AND a.CLEARED=1 AND ${w7}`, 1);
-    w.add(d4(28), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=2 AND ${alarmWindow}`, 3);
-    w.extra(d4(28), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=2 AND a.CLEARED=1 AND ${alarmWindow}`, 1);
+    w.add(d4(27), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${STO} d ON (a.MEDN=d.id) WHERE ${stoWhere} AND ${w7}`, 3);
+    w.extra(d4(27), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${STO} d ON (a.MEDN=d.id) WHERE ${stoWhere} AND a.CLEARED=1 AND ${w7}`, 1);
+    w.add(d4(28), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id) WHERE a.SEVERITY=2 AND ${alarmWindow}`, 3);
+    w.extra(d4(28), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id) WHERE a.SEVERITY=2 AND a.CLEARED=1 AND ${alarmWindow}`, 1);
     w.add(d4(29), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.SEVERITY=2 AND ${w7}`, 10);
     w.extra(d4(29), `SELECT a.CSN FROM T_CURRENT_ALARM a WHERE a.SEVERITY=2 AND a.CLEARED=1 AND ${w7}`, 1);
 
@@ -368,10 +368,10 @@ export default {
     w.extra(d4(31), `SELECT d.id FROM ${PON} d WHERE d.name='D4-补丁SPH002-01' AND d.nePatchVersion='SPH002'`, 1);
     w.extra(d4(31), `SELECT u.id FROM (${unreachableSamples(patchSph, recent(7))}) u GROUP BY u.id HAVING COUNT(DISTINCT u.rate)>1`, 2);
     const multiCritDev = `${olt} AND d.name='D4-多紧急OLT-01'`;
-    const critCount = `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${PON} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE a.SEVERITY=1 AND a.CLEARED=0 AND ${olt} GROUP BY d.id HAVING COUNT(*)>1`;
+    const critCount = `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${PON} d ON (a.MEDN=d.id) WHERE a.SEVERITY=1 AND a.CLEARED=0 AND ${olt} AND d.name='D4-多紧急OLT-01' GROUP BY d.id HAVING COUNT(*)>1`;
     w.add(d4(32), `SELECT k.ts FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${multiCritDev} AND k.neContrlableRate IS NOT NULL AND ${recent(3)}`, 2, '紧急告警条数>1 选出 OLT 后再输出近 3 天不可达比率实际采样趋势；SEVERITY=1，CLEARED=0，严格大于 1');
     w.extra(d4(32), critCount, 1);
-    w.extra(d4(32), `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${PON} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.name='D4-单紧急OLT-01' AND a.SEVERITY=1 AND a.CLEARED=0 GROUP BY d.id HAVING COUNT(*)=1`, 1);
+    w.extra(d4(32), `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${PON} d ON (a.MEDN=d.id) WHERE d.name='D4-单紧急OLT-01' AND a.SEVERITY=1 AND a.CLEARED=0 GROUP BY d.id HAVING COUNT(*)=1`, 1);
     w.extra(d4(32), `SELECT u.ts FROM (${unreachableSamples(multiCritDev, recent(3))}) u WHERE u.rate>0`, 1);
 
     // K #27-7 Core-SW-01 GigabitEthernet0/0/1 近 7 天 ifOutBandRate（033）。端口由生成器 1 起编，共享基座已有采样
@@ -402,7 +402,7 @@ export default {
 
     // M R47-S03 补题（041）
     const cfgFw = "d.classification IN ('ne.category.firewall','FW')";
-    const cfgFwAlarm = `T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+    const cfgFwAlarm = `T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
       WHERE ${cfgFw} AND a.ALARMNAME='配置变更未保存'`;
     const cfg7 = `a.OCCURUTC >= ${end - 7 * dayMs} AND a.OCCURUTC < ${end}`;
     w.add(d4(41), `SELECT DISTINCT d.alias FROM ${cfgFwAlarm} AND ${cfg7} AND d.alias IS NOT NULL AND d.alias <> ''`, 2,
@@ -412,7 +412,7 @@ export default {
     w.extra(d4(41), `SELECT d.id FROM ${cfgFwAlarm} AND ${cfg7} GROUP BY d.id
       HAVING SUM(CASE WHEN a.CLEARED=1 THEN 1 ELSE 0 END)>0 AND SUM(CASE WHEN a.CLEARED=0 THEN 1 ELSE 0 END)>0`, 1);
     w.extra(d4(41), `SELECT a.CSN FROM ${cfgFwAlarm} AND a.OCCURUTC < ${end - 7 * dayMs}`, 1);
-    w.extra(d4(41), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
+    w.extra(d4(41), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
       WHERE d.name='D4-非防火墙交换机-01' AND a.ALARMNAME='配置变更未保存' AND ${cfg7}`, 1);
     w.extra(d4(41), `SELECT DISTINCT d.alias FROM ${cfgFwAlarm} AND ${cfg7} AND d.alias IS NOT NULL AND d.alias <> ''
       AND a.STREXT8 IS NOT NULL AND a.STREXT8 <> d.alias AND a.STREXT8 <> d.name
