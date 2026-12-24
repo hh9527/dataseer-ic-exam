@@ -49,7 +49,7 @@ test('device domain tables are one frozen set', () => {
   assert.equal(Object.isFrozen(alarmMednColumns), true);
   for (const domain of [...primaryDomains, FC]) {
     assert.equal(Object.isFrozen(alarmMednColumns[domain]), true);
-    assert.deepEqual(alarmMednColumns[domain], domain === COL ? ['sn'] : ['id']);
+    assert.deepEqual(alarmMednColumns[domain], ({ [COL]: ['sn'], [PON]: ['id'], [FC]: ['id'] })[domain] ?? ['id', 'sn']);
   }
 });
 

@@ -10,18 +10,12 @@ export const primaryDomains = Object.freeze([NET, SRV, STO, PON, COL]);
 export const siteDomains = Object.freeze([NET, SRV, STO, PON]);
 export const vendorDomains = siteDomains;
 
-/** 各设备域的告警引用键。协作设备使用序列号。 */
+/** 各设备域中可与告警 MEDN 关联的列，首列用于生成默认告警。 */
 export const alarmMednColumns = Object.freeze({
-  [NET]: Object.freeze(['id']),
-  [SRV]: Object.freeze(['id']),
-  [STO]: Object.freeze(['id']),
+  [NET]: Object.freeze(['id', 'sn']),
+  [SRV]: Object.freeze(['id', 'sn']),
+  [STO]: Object.freeze(['id', 'sn']),
   [PON]: Object.freeze(['id']),
   [FC]: Object.freeze(['id']),
   [COL]: Object.freeze(['sn']),
 });
-
-export const managedPonClasses = Object.freeze(['ne.category.olt', 'ne.category.pon.onu']);
-
-export function isManaged(family, device) {
-  return family !== PON || managedPonClasses.includes(device.classification);
-}

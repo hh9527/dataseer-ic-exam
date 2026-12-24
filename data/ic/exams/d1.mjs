@@ -109,7 +109,7 @@ export default {
     });
 
     // 11. #47-S04：公司租户 LSW 与路由器对照，目标设备 id/sn 互不相同且都含 162291；
-    // 目标 LSW 两条告警 MEDN 均引用同一设备 id，用于验证设备身份筛选与 LSW 去重计数；
+    // 目标 LSW 两条告警 MEDN 分别命中 id 与 sn，用于验证设备身份筛选与 LSW 去重计数；
     // 另构造 2 台同客户干扰 LSW，其告警 CSN 分别钉为 1622910001/1622910002（唯一且远离自动编号范围），
     // 错按告警流水号筛选会得到这 2 台干扰 LSW 而不是目标 1 台。
     // 告警名使用当前网络告警目录有效且未被既有题按名筛选取用的事件，避免污染 D2-034 等旧题答案。
@@ -126,7 +126,7 @@ export default {
       ports: 0,
     });
     builder.addAlarm(serialLsw, { name: '时间同步异常', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -3 * day, clearOffsetMs: -3 * day + 60000 });
-    builder.addAlarm(serialLsw, { name: '日志存储空间不足', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -4 * day, clearOffsetMs: -4 * day + 60000 });
+    builder.addAlarm(serialLsw, { name: '日志存储空间不足', severity: 3, acked: 1, cleared: 1, occurOffsetMs: -4 * day, clearOffsetMs: -4 * day + 60000, serial: true });
     const decoyLsw1 = builder.addDevice(NET, 'serial-decoy-lsw-01', {
       ...companyPlace,
       name: 'D1-流水号干扰交换机-01',
@@ -562,26 +562,26 @@ export default {
     w.extra(d1(45), `SELECT l.id FROM EnterprisePhysicalLink l WHERE l.name='D1-OMCI链路-01' AND l.linkType=13`);
 
     // 046–048：#47 回填
-    w.add(d1(46), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+    w.add(d1(46), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
       WHERE ${company} AND ${sw}
         AND (d.id LIKE '%162291%' OR d.sn LIKE '%162291%')`, 1,
-      '字段口径澄清：「告警设备流水号」按设备身份标识（设备 id/sn，告警 MEDN 关联对象）筛选，不是告警流水号 T_CURRENT_ALARM.CSN；按命中的 LSW 去重计数，不得按告警条数重复计数；夹具中目标 LSW 的 id 与 sn 互不相同且都含 162291，两条告警 MEDN 均引用同一设备 id，正确去重计数为 1；另有两台同客户干扰 LSW，其告警 CSN 钉为 1622910001/1622910002，错按告警流水号筛选会命中这 2 台干扰 LSW 而非目标 1 台');
+      '字段口径澄清：「告警设备流水号」按设备身份标识（设备 id/sn，告警 MEDN 关联对象）筛选，不是告警流水号 T_CURRENT_ALARM.CSN；按命中的 LSW 去重计数，不得按告警条数重复计数；夹具中目标 LSW 的 id 与 sn 互不相同且都含 162291，两条告警 MEDN 分别命中 id 与 sn，正确去重计数为 1；另有两台同客户干扰 LSW，其告警 CSN 钉为 1622910001/1622910002，错按告警流水号筛选会命中这 2 台干扰 LSW 而非目标 1 台');
     w.extra(d1(46), `SELECT 1 WHERE EXISTS (
       SELECT 1 FROM ${NET} d WHERE d.name='D1-流水号交换机-01' AND d.classification='LSW'
         AND d.id LIKE '%162291%' AND d.sn LIKE '%162291%' AND d.id <> d.sn
     )`, 1);
     w.extra(d1(46), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON a.MEDN=d.id
       WHERE d.name='D1-流水号交换机-01' AND d.id LIKE '%162291%'`, 1);
-    w.extra(d1(46), `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON a.MEDN=d.id
-      WHERE d.name='D1-流水号交换机-01' AND d.sn LIKE '%162291%' GROUP BY d.id HAVING COUNT(*)=2`, 1);
-    w.extra(d1(46), `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+    w.extra(d1(46), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON a.MEDN=d.sn
+      WHERE d.name='D1-流水号交换机-01' AND d.sn LIKE '%162291%'`, 1);
+    w.extra(d1(46), `SELECT d.id FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
       WHERE ${company} AND ${sw} AND a.CSN IN (1622910001, 1622910002)`, 2);
     w.extra(d1(46), `SELECT 1 WHERE
-      (SELECT COUNT(DISTINCT d.id) FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+      (SELECT COUNT(DISTINCT d.id) FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
         WHERE ${company} AND ${sw} AND (d.id LIKE '%162291%' OR d.sn LIKE '%162291%')) = 1
-      AND (SELECT COUNT(DISTINCT d.id) FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+      AND (SELECT COUNT(DISTINCT d.id) FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
         WHERE ${company} AND ${sw} AND CAST(a.CSN AS TEXT) LIKE '%162291%') = 2`, 1);
-    w.extra(d1(46), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id)
+    w.extra(d1(46), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id OR a.MEDN=d.sn)
       WHERE ${company} AND d.name='D1-流水号路由器-01' AND d.classification='ne.category.router'
         AND (d.id LIKE '%162291%' OR d.sn LIKE '%162291%')`, 1);
 
@@ -605,7 +605,7 @@ export default {
       WHERE vt.TENANT_NAME='江州市澄川精密制造有限公司'
         AND d.name='D1-容量存储-01' AND a.OCCURUTC < ${end - 30 * day}`, 1);
     w.extra(d1(47), `SELECT 1 WHERE NOT EXISTS (
-      SELECT 1 FROM T_CURRENT_ALARM a JOIN ${STO} d ON (a.MEDN=d.id)
+      SELECT 1 FROM T_CURRENT_ALARM a JOIN ${STO} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
       WHERE d.name='D1-容量存储-01' AND a.OCCURUTC >= ${end - 7 * day} AND a.OCCURUTC < ${end}
     )`, 1);
 
@@ -876,7 +876,7 @@ export default {
     { questionId: d1(24), checkIndex: 0, sql: `UPDATE NetworkDeviceKPI SET cpuUsage=1 WHERE resId=(SELECT id FROM ${NET} WHERE name='D1-尖峰设备-01')`, sharedFixture: false },
     { questionId: d1(25), checkIndex: 0, sql: "DELETE FROM EntTerminalElement WHERE name LIKE 'D1-终端-%'", sharedFixture: false },
     { questionId: d1(26), checkIndex: 0, sql: `UPDATE NetworkDeviceInterfaceKPI SET ifInBandRate=2 WHERE resId IN (SELECT id FROM EnterpriseNetworkLTP WHERE refParentNE=(SELECT id FROM ${NET} WHERE name='D1-接口设备-01'))`, sharedFixture: false },
-    { questionId: d1(27), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET OCCURUTC=OCCURUTC-4*${day} WHERE EXISTS (SELECT 1 FROM ${STO} d WHERE d.name='D1-存储-01' AND T_CURRENT_ALARM.MEDN=d.id)`, sharedFixture: false },
+    { questionId: d1(27), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET OCCURUTC=OCCURUTC-4*${day} WHERE EXISTS (SELECT 1 FROM ${STO} d WHERE d.name='D1-存储-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: false },
     { questionId: d1(45), checkIndex: 0, sql: "UPDATE EnterprisePhysicalLink SET linkType=13 WHERE linkType=1 AND (aNeIp='10.136.253.12' OR zNeIp='10.136.253.12')", sharedFixture: false },
     { questionId: d1(46), checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET MEDN='D1-流水号交换机-01' WHERE MENAME='D1-流水号交换机-01'", sharedFixture: false },
     { questionId: d1(47), checkIndex: 0, sql: `UPDATE ${STO} SET usedCapacity=7760897 WHERE name='D1-容量存储-01'`, sharedFixture: false },

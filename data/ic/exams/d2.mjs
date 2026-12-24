@@ -548,7 +548,7 @@ export default {
     w.add(d2(18), `SELECT DISTINCT u.projectId FROM (${alarmDevUnion(`a.SEVERITY=1 AND a.OCCURUTC >= ${yesterdayStart} AND a.OCCURUTC < ${todayStart}`)}) u`, 3);
     w.add(d2(19), `SELECT DISTINCT u.tenantId FROM (${primaryDomains.map(t => `SELECT d.tenantId FROM ${t} d WHERE d.unifiedStatus='2'`).join(' UNION ALL ')}) u`, 2);
     w.add(d2(20), `SELECT k.ts FROM DeviceOnlineKPI k JOIN ${NET} d ON k.resId=d.id WHERE d.name='Core-SW-01' AND ${window(yesterdayMorning, yesterdayAfternoon)}`, 3, '核心口径：「核心网络设备」无分类字段，澄清钉死 Core-SW-01');
-    w.add(d2(21), `SELECT a.SEVERITY, COUNT(*) AS cnt FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id) WHERE d.ipAddress LIKE '10.%' AND a.CLEARED=0 GROUP BY a.SEVERITY`, 3);
+    w.add(d2(21), `SELECT a.SEVERITY, COUNT(*) AS cnt FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.ipAddress LIKE '10.%' AND a.CLEARED=0 GROUP BY a.SEVERITY`, 3);
 
     // D 排名链（022–025）
     const offlineUnion = primaryDomains.map(t => `SELECT d.projectId FROM ${t} d WHERE d.unifiedStatus IN ('1','3')`).join(' UNION ALL ');
@@ -622,7 +622,7 @@ export default {
     w.add(d2(31), `SELECT DISTINCT id FROM (${companyUnclearedUnion}) WHERE name IN ('D2-澄川未清除网络-01','D2-澄川未清除服务器-01')`, 2);
     w.extra(d2(31), `SELECT DISTINCT id FROM (${companyUnclearedUnion})`, 2);
     w.extra(d2(31), `SELECT d.id FROM ${SRV} d WHERE d.name='D2-澄川已清除对照-01'
-      AND NOT EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.CLEARED=0)`);
+      AND NOT EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`);
 
     // 032：站点创建时间 + MAC 匹配交换机 + 物理链路来源 linkType（#43-19）
     const siteCreateMs = Date.parse('2026-06-15T07:13:44.000Z');
@@ -641,7 +641,7 @@ export default {
       WHERE ${hq} AND d.ipAddress='172.16.37.2' AND ${sw} AND l.direction='unidirectional'`, 1);
 
     // 034：江州总部三告警析取（管理通道不可达 OR 链路质量下降 OR 配置变更未保存）命中的 LSW（#43-23 / R47-S02）
-    const orAlarmCondition = `T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+    const orAlarmCondition = `T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
       WHERE ${hq} AND ${sw} AND a.CLEARED=0
         AND a.ALARMNAME IN ('管理通道不可达','链路质量下降','配置变更未保存')`;
     w.add(d2(34), `SELECT DISTINCT d.id FROM ${orAlarmCondition}
@@ -652,17 +652,17 @@ export default {
     w.extra(d2(34), `SELECT d.id FROM ${orAlarmCondition} AND d.name='D2-析取多告警交换机-05'
       GROUP BY d.id HAVING COUNT(DISTINCT a.ALARMNAME)=3`, 1);
     w.extra(d2(34), `SELECT 1 WHERE
-      (SELECT COUNT(*) FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+      (SELECT COUNT(*) FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
        WHERE ${hq} AND ${sw} AND a.CLEARED=0 AND d.name='D2-析取多告警交换机-05'
          AND a.ALARMNAME IN ('管理通道不可达','链路质量下降','配置变更未保存'))=3
       AND (SELECT COUNT(DISTINCT d.id) FROM ${orAlarmCondition} AND d.name='D2-析取多告警交换机-05')=1`);
     w.extra(d2(34), `SELECT 1 WHERE
-      EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+      EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
         WHERE ${hq} AND ${sw} AND a.CLEARED=1 AND d.name='D2-析取仅已清除对照-06'
           AND a.ALARMNAME IN ('管理通道不可达','链路质量下降','配置变更未保存'))
       AND NOT EXISTS (SELECT 1 FROM ${orAlarmCondition} AND d.name='D2-析取仅已清除对照-06')`);
     w.extra(d2(34), `SELECT 1 WHERE
-      EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+      EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
         WHERE ${hq} AND ${sw} AND a.CLEARED=0 AND d.name='D2-析取对照交换机-03' AND a.ALARMNAME='设备重启')
       AND NOT EXISTS (SELECT 1 FROM ${orAlarmCondition} AND d.name='D2-析取对照交换机-03')`);
 
@@ -724,12 +724,12 @@ export default {
       (SELECT COALESCE(SUM(da.alarms),0) FROM dev_alarm da JOIN V_SITE s ON s.SITE_ID=da.site_id WHERE s.NAME='D2-流量对照站点')
       AND (SELECT s.NAME FROM dev_alarm da JOIN V_SITE s ON s.SITE_ID=da.site_id
         GROUP BY s.SITE_ID, s.NAME ORDER BY SUM(da.alarms) DESC, s.NAME LIMIT 1)='D2-告警对照站点'
-      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
         WHERE d.name='D2-流量排名设备-01' AND a.CLEARED=1)
-      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
         WHERE d.name='D2-流量排名设备-01' AND a.CLEARED=0)`);
     w.extra(d2(35), `SELECT 1 WHERE
-      (SELECT COUNT(DISTINCT a.ALARMNAME) FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id)
+      (SELECT COUNT(DISTINCT a.ALARMNAME) FROM T_CURRENT_ALARM a JOIN ${NET} d ON (a.MEDN=d.id OR a.MEDN=d.sn)
        WHERE d.name='D2-流量排名设备-01' AND a.ALARMNAME IN ('设备重启','配置保存失败'))=2
       AND (SELECT COUNT(*) FROM T_CURRENT_ALARM WHERE MEDN IS NULL OR MEDN='') >= 2
       AND NOT EXISTS (SELECT 1 FROM (${primaryDomains.map(t => `SELECT a.CSN AS csn ${alarmFrom(t)} WHERE a.CSN IN (SELECT CSN FROM T_CURRENT_ALARM WHERE MEDN IS NULL OR MEDN='')`).join(' UNION ALL ')}) sys

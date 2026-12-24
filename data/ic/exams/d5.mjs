@@ -530,9 +530,9 @@ export default {
     w.extra(d5(15), `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ServerDeviceKPI k WHERE ${yesterday} AND k.averagePower>=10000)`);
 
     // D 零填充左连接（016–021）：零计数主体与有计数对照并存
-    w.add(d5(16), `SELECT d.id FROM ${NET} d WHERE d.name='D5-零告警交换机-01' AND ${sw} AND NOT EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.CLEARED=0)`);
-    w.extra(d5(16), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id) WHERE d.name='D5-有告警交换机-01' AND a.CLEARED=0 GROUP BY d.id`);
-    w.extra(d5(16), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id) WHERE ${sw} AND a.CLEARED=0 GROUP BY d.id`);
+    w.add(d5(16), `SELECT d.id FROM ${NET} d WHERE d.name='D5-零告警交换机-01' AND ${sw} AND NOT EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`);
+    w.extra(d5(16), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.name='D5-有告警交换机-01' AND a.CLEARED=0 GROUP BY d.id`);
+    w.extra(d5(16), `SELECT d.id FROM ${NET} d JOIN T_CURRENT_ALARM a ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${sw} AND a.CLEARED=0 GROUP BY d.id`);
     w.add(d5(17), `SELECT d.id FROM ${NET} d WHERE d.name='D5-零终端交换机-01' AND ${sw} AND NOT EXISTS (SELECT 1 FROM EntTerminalElement t WHERE t.accessDeviceId=d.id)`);
     w.extra(d5(17), `SELECT d.id FROM ${NET} d JOIN EntTerminalElement t ON t.accessDeviceId=d.id WHERE d.name='D5-有终端交换机-01' GROUP BY d.id HAVING count(*)>=2`);
     w.add(d5(18), `SELECT d.id FROM ${SRV} d WHERE d.name='D5-无盘服务器-01' AND NOT EXISTS (SELECT 1 FROM PhysicalServerDisk c WHERE c.parentResId=d.oriResId)`);
@@ -573,7 +573,7 @@ export default {
 
     // G #12-11 告警存在性 ∩ 不可达极值（031）
     const alarmUnreachable = `FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE d.id IN (
-      SELECT DISTINCT d2.id FROM T_CURRENT_ALARM a JOIN ${PON} d2 ON (a.MEDN=d2.id)
+      SELECT DISTINCT d2.id FROM T_CURRENT_ALARM a JOIN ${PON} d2 ON (a.MEDN=d2.id OR a.MEDN=d2.sn)
       WHERE a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0 AND d2.classification='ne.category.olt'
     ) AND ${recent(30)}`;
     w.add(d5(31), `SELECT d.id ${alarmUnreachable} GROUP BY d.id`, 2, '告警存在性人群上的不可达极值：先以 ALARMNAME=OLT 管理通道异常且 CLEARED=0 限定 OLT，再取实际采样全局 MAX 单值，不是逐设备清单');
@@ -589,12 +589,12 @@ export default {
     const twoTenantAlarmLsw = `SELECT d.id FROM ${NET} d JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID
       WHERE t.TENANT_NAME IN ('江州市澄川精密制造有限公司','江南云栖数字科技有限公司')
         AND ${sw}
-        AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.CLEARED=0)`;
+        AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`;
     w.add(d5(33), twoTenantAlarmLsw, 2, '两客户有告警网络交换机：只报台数单值；不得拆主计数+明细+辅助总数多份同构远端查询');
     w.extra(d5(33), `SELECT d.id FROM ${NET} d WHERE d.name='D5-有告警交换机-云栖-01' AND ${sw}
-      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.CLEARED=0)`, 1);
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`, 1);
     w.extra(d5(33), `SELECT d.id FROM ${NET} d WHERE d.name='Core-SW-01' AND ${sw}
-      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.CLEARED=0)`, 1);
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.CLEARED=0)`, 1);
     const hqDeviceUnion = siteDomains.map(t => `SELECT d.id FROM ${t} d WHERE ${hq}`).join(' UNION ALL ');
     w.add(d5(34), `SELECT u.id FROM (${hqDeviceUnion}) u`, 5, '江州总部跨域设备台数单值：主设备站点归属合并（含 FC 交换机，协作无站点关系不纳入）；勿按域手写五段答卷模板');
 
@@ -625,7 +625,7 @@ export default {
 
     const avgAlarmWhere = `d.name IN ('D5-OLT-均值告警-01','D5-OLT-均值告警-02') AND d.classification='ne.category.olt'
       AND k.neContrlableRate IS NOT NULL AND ${recent(30)}
-      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0)`;
+      AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0)`;
     w.add(d5(49), `SELECT d.id FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id WHERE ${avgAlarmWhere} GROUP BY d.id`, 2,
       '先以 OLT 管理通道异常（CLEARED=0）限定 OLT 人群，再取近 30 天实际采样均值（缺样不补零）；样本数不均时样本合并均值与两级设备均值不等，须声明聚合层级');
     w.extra(d5(49), `SELECT 1 WHERE (SELECT COUNT(DISTINCT cnt) FROM (
@@ -633,7 +633,7 @@ export default {
     )) > 1`);
     w.extra(d5(49), `SELECT AVG(k.neContrlableRate) AS rate FROM PonDeviceKPI k JOIN ${PON} d ON k.resId=d.id
       WHERE d.classification='ne.category.olt' AND k.neContrlableRate IS NOT NULL AND ${recent(30)}
-        AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id) AND a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0)`, 1);
+        AND EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE (a.MEDN=d.id OR a.MEDN=d.sn) AND a.ALARMNAME='OLT 管理通道异常' AND a.CLEARED=0)`, 1);
 
     w.add(d5(50), `SELECT d.classification FROM ${PON} d WHERE ${hq}
       AND d.classification IN ('ne.category.olt','ne.category.pon.onu','ne.category.pon.spl')
@@ -870,7 +870,7 @@ export default {
     { questionId: d5(12), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId='D5-BOARD-H2A'", sharedFixture: false },
     { questionId: d5(14), checkIndex: 0, sql: "UPDATE NetworkDeviceBoardKPI SET cpuUsage=50 WHERE resId IN ('D5-BOARD-H1A','D5-BOARD-H1B')", sharedFixture: false },
     // R050 转发 D5-016；同卷联跑时须 sharedFixture，避免 CE 击穿 R050
-    { questionId: d5(16), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET MEDN=(SELECT id FROM ${NET} WHERE name='D5-零告警交换机-01'), MENAME='D5-零告警交换机-01' WHERE EXISTS (SELECT 1 FROM ${NET} d WHERE d.name='D5-有告警交换机-01' AND T_CURRENT_ALARM.MEDN=d.id)`, sharedFixture: true },
+    { questionId: d5(16), checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET MEDN=(SELECT id FROM ${NET} WHERE name='D5-零告警交换机-01'), MENAME='D5-零告警交换机-01' WHERE EXISTS (SELECT 1 FROM ${NET} d WHERE d.name='D5-有告警交换机-01' AND T_CURRENT_ALARM.MEDN IN (d.id, d.sn))`, sharedFixture: true },
     { questionId: d5(18), checkIndex: 0, sql: `UPDATE PhysicalServerDisk SET parentResId=(SELECT oriResId FROM ${SRV} WHERE name='D5-无盘服务器-01') WHERE name='D5-固态盘-01'`, sharedFixture: false },
     { questionId: d5(21), checkIndex: 0, sql: `UPDATE ${NET} SET tenantId='V_TENANT-D5-EMPTY' WHERE name='D5-零告警交换机-01'`, sharedFixture: false },
     { questionId: d5(24), checkIndex: 2, sql: `UPDATE PonDeviceKPI SET neContrlableRate=0 WHERE resId=(SELECT id FROM ${PON} WHERE name='D5-不可达率低-01')`, sharedFixture: false },

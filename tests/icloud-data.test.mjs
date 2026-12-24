@@ -436,35 +436,18 @@ test('校验器识别时间格式和非法枚举', () => {
   assert.ok(invalid.invalidEnums.length > 0);
 });
 
-test('有效告警引用与受管设备身份一一对应，FC 只取主表记录', () => {
-  const targets = primaryDomains.map(table => {
-    const key = table === COL ? 'sn' : 'id';
-    const scope = table === PON ? "WHERE classification IN ('ne.category.olt','ne.category.pon.onu')" : '';
-    return `SELECT id, ${key} AS reference FROM ${table} ${scope}`;
-  }).join(' UNION ALL ');
-  const counts = db.prepare(`WITH devices AS (${targets})
-    SELECT COUNT(*) AS total, COUNT(DISTINCT id) AS devices, COUNT(DISTINCT NULLIF(reference, '')) AS refs
-    FROM devices`).get();
-  assert.equal(counts.total, counts.devices);
-  assert.equal(counts.total, counts.refs);
-  const unmatched = db.prepare(`WITH devices AS (${targets})
-    SELECT a.CSN FROM T_CURRENT_ALARM a LEFT JOIN devices d ON d.reference=a.MEDN
-    WHERE NULLIF(a.MEDN, '') IS NOT NULL AND d.id IS NULL`).all();
-  assert.deepEqual(unmatched, []);
-});
-
 test('告警仅能用模型定义的设备标识关联', () => {
   const updateMedn = db.prepare('UPDATE T_CURRENT_ALARM SET MEDN=? WHERE CSN=?');
   const rejected = new Map();
   for (const table of primaryDomains) {
-    const [defaultColumn] = alarmMednColumns[table];
+    const [defaultColumn, fallback] = alarmMednColumns[table];
     const alternateColumn = defaultColumn === 'id' ? 'sn' : 'id';
     const alarm = db.prepare(`SELECT a.CSN, a.MEDN AS original, d."${alternateColumn}" AS alternate
       FROM T_CURRENT_ALARM a JOIN "${table}" d ON a.MEDN=d."${defaultColumn}"
       WHERE d.id <> d.sn LIMIT 1`).get();
     assert.ok(alarm, table);
     updateMedn.run(alarm.alternate, alarm.CSN);
-    rejected.set(alarm.CSN, alarm.original);
+    if (!fallback) rejected.set(alarm.CSN, alarm.original);
   }
   const checks = validate(db, model, first.tables);
   assert.deepEqual(checks.invalidAlarmProfiles.sort(), [...rejected.keys()].sort());

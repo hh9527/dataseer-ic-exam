@@ -60,7 +60,7 @@ export default {
   counterexamples: [
     { questionId: 'C2-004', checkIndex: 0, sql: 'UPDATE T_CURRENT_ALARM SET CLEARED=0 WHERE CLEARED=1', sharedFixture: true },
     { questionId: 'C2-020', checkIndex: 0, sql: "UPDATE T_CURRENT_ALARM SET EVENTTYPE=2 WHERE ALARMNAME='Route Change'", sharedFixture: true },
-    { questionId: 'C2-011', checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET OCCURUTC=0 WHERE ALARMNAME='SNMP 采集超时' AND MEDN IN (SELECT id FROM ${NET} WHERE name='Acc-SW-01')`, sharedFixture: true },
+    { questionId: 'C2-011', checkIndex: 0, sql: `UPDATE T_CURRENT_ALARM SET OCCURUTC=0 WHERE ALARMNAME='SNMP 采集超时' AND MEDN IN (SELECT id FROM ${NET} WHERE name='Acc-SW-01' UNION SELECT sn FROM ${NET} WHERE name='Acc-SW-01')`, sharedFixture: true },
     { questionId: 'C2-030', checkIndex: 0, sql: 'UPDATE T_CURRENT_ALARM SET CLEARED=1 WHERE CLEARED=0', sharedFixture: true },
   ],
 };

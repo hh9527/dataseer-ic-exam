@@ -67,7 +67,7 @@ export default {
     w.extra(c3(29), healthCounts('SYS_Fan', STO, 'id'));
     w.add(c3(30), `SELECT c.id, d.name AS deviceName, c.name AS controllerName, c.healthStatus
        FROM SYS_Controller c JOIN ${STO} d ON c.parentResId=d.id
-       WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id AND a.SEVERITY=1 AND a.OCCURUTC>=${end - day} AND a.OCCURUTC<${end})`, 2);
+       WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN IN (d.id, d.sn) AND a.SEVERITY=1 AND a.OCCURUTC>=${end - day} AND a.OCCURUTC<${end})`, 2);
     // 031–033 由 C1 退役重生：链路 grain 计数、双端点交集、存储端口投影
     w.add(c3(31), 'SELECT id FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3)', 2);
     w.add(c3(32), "SELECT * FROM EnterprisePhysicalLink WHERE linkStatus IN (2,3) AND ((aNeName='Core-SW-01' AND zNeName='Acc-SW-01') OR (zNeName='Core-SW-01' AND aNeName='Acc-SW-01'))");
@@ -80,7 +80,7 @@ export default {
     { questionId: 'C3-017', checkIndex: 0, sql: 'UPDATE PonDeviceOnuKPI SET onuHwOpticsRxPower=0', sharedFixture: true },
     { questionId: 'C3-021', checkIndex: 0, sql: 'UPDATE EnterprisePhysicalLink SET linkStatus=0 WHERE linkStatus IN (2,3,4)', sharedFixture: true },
     { questionId: 'C3-027', checkIndex: 1, sql: "UPDATE SYS_StorageDisk SET totalCapacity='placeholder'", sharedFixture: true },
-    { questionId: 'C3-030', checkIndex: 0, sql: anchor => `UPDATE T_CURRENT_ALARM SET SEVERITY=3 WHERE SEVERITY=1 AND MEDN IN (SELECT id FROM ${STO}) AND OCCURUTC>=${Date.parse(anchor) - 86400000} AND OCCURUTC<${Date.parse(anchor)}`, sharedFixture: true },
+    { questionId: 'C3-030', checkIndex: 0, sql: anchor => `UPDATE T_CURRENT_ALARM SET SEVERITY=3 WHERE SEVERITY=1 AND MEDN IN (SELECT id FROM ${STO} UNION ALL SELECT sn FROM ${STO}) AND OCCURUTC>=${Date.parse(anchor) - 86400000} AND OCCURUTC<${Date.parse(anchor)}`, sharedFixture: true },
     { questionId: 'C3-015', checkIndex: 0, sql: 'UPDATE NetworkDeviceInterfaceKPI SET ifInBandRate=0', sharedFixture: true },
   ],
 };

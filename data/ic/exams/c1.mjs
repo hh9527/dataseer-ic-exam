@@ -113,17 +113,17 @@ export default {
     // E 告警入口全链路导航（024–027）
     const coreLinkPeer = `SELECT CASE WHEN l.aNeResId=d.id THEN l.zNeResId ELSE l.aNeResId END AS peer, CASE WHEN l.aNeResId=d.id THEN l.zNeName ELSE l.aNeName END AS peerName FROM EnterprisePhysicalLink l JOIN ${network} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE d.name='Core-SW-01'`;
     w.add(c1(24), `SELECT peerName FROM (${coreLinkPeer})`, 3);
-    w.extra(c1(24), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${network} d ON (a.MEDN=d.id) WHERE d.name='Core-SW-01' AND a.ALARMNAME='Route Change'`, 1);
+    w.extra(c1(24), `SELECT a.CSN FROM T_CURRENT_ALARM a JOIN ${network} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE d.name='Core-SW-01' AND a.ALARMNAME='Route Change'`, 1);
     w.add(c1(25), `SELECT s.NAME FROM (${coreLinkPeer}) p JOIN ${network} n ON p.peer=n.id JOIN V_SITE s ON n.projectId=s.SITE_ID UNION SELECT s.NAME FROM (${coreLinkPeer}) p JOIN ${SRV} n ON p.peer=n.id JOIN V_SITE s ON n.projectId=s.SITE_ID`, 1);
-    w.add(c1(26), `SELECT t.TENANT_NAME FROM T_CURRENT_ALARM a JOIN ${network} d ON (a.MEDN=d.id) JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID WHERE d.name='Core-SW-01' AND a.ALARMNAME='Route Change'`, 1);
-    const alarmedPeer = `SELECT CASE WHEN l.aNeResId=d.id THEN l.zNeResId ELSE l.aNeResId END AS peer FROM EnterprisePhysicalLink l JOIN ${network} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id) UNION SELECT CASE WHEN l.aNeResId=d.id THEN l.zNeResId ELSE l.aNeResId END FROM EnterprisePhysicalLink l JOIN ${SRV} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id)`;
+    w.add(c1(26), `SELECT t.TENANT_NAME FROM T_CURRENT_ALARM a JOIN ${network} d ON (a.MEDN=d.id OR a.MEDN=d.sn) JOIN V_TENANT t ON d.tenantId=t.REL_TENANT_ID WHERE d.name='Core-SW-01' AND a.ALARMNAME='Route Change'`, 1);
+    const alarmedPeer = `SELECT CASE WHEN l.aNeResId=d.id THEN l.zNeResId ELSE l.aNeResId END AS peer FROM EnterprisePhysicalLink l JOIN ${network} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id OR a.MEDN=d.sn) UNION SELECT CASE WHEN l.aNeResId=d.id THEN l.zNeResId ELSE l.aNeResId END FROM EnterprisePhysicalLink l JOIN ${SRV} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id OR a.MEDN=d.sn)`;
     w.add(c1(27), `SELECT DISTINCT peer FROM (${alarmedPeer})`, 10);
-    w.extra(c1(27), `SELECT CASE WHEN l.aNeResId=d.id THEN l.zNeResId ELSE l.aNeResId END AS peer FROM EnterprisePhysicalLink l JOIN ${SRV} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id)`, 1);
+    w.extra(c1(27), `SELECT CASE WHEN l.aNeResId=d.id THEN l.zNeResId ELSE l.aNeResId END AS peer FROM EnterprisePhysicalLink l JOIN ${SRV} d ON l.aNeResId=d.id OR l.zNeResId=d.id WHERE EXISTS (SELECT 1 FROM T_CURRENT_ALARM a WHERE a.MEDN=d.id OR a.MEDN=d.sn)`, 1);
 
     // F 三跳落点区分与租户反向 HAVING（028–032）
     w.add(c1(28), alarm(SRV, company), 10);
-    w.add(c1(29), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${SRV} d ON (a.MEDN=d.id) WHERE ${company}`, 5);
-    w.add(c1(30), `SELECT DISTINCT d.id, d.unifiedStatus FROM T_CURRENT_ALARM a JOIN ${SRV} d ON (a.MEDN=d.id) WHERE ${company} AND a.CLEARED=1`, 3);
+    w.add(c1(29), `SELECT DISTINCT d.id FROM T_CURRENT_ALARM a JOIN ${SRV} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${company}`, 5);
+    w.add(c1(30), `SELECT DISTINCT d.id, d.unifiedStatus FROM T_CURRENT_ALARM a JOIN ${SRV} d ON (a.MEDN=d.id OR a.MEDN=d.sn) WHERE ${company} AND a.CLEARED=1`, 3);
     w.add(c1(31), `SELECT t.REL_TENANT_ID FROM V_TENANT t JOIN T_CURRENT_ALARM a ON t.REL_TENANT_ID=a.TENANTID GROUP BY t.REL_TENANT_ID HAVING count(a.CSN)>1`, 5);
     w.add(c1(32), `SELECT t.REL_TENANT_ID FROM V_TENANT t JOIN T_CURRENT_ALARM a ON t.REL_TENANT_ID=a.TENANTID WHERE a.METYPE='Switch' GROUP BY t.REL_TENANT_ID HAVING count(a.CSN)>1`, 3);
 
