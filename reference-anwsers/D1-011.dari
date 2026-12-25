@@ -14,7 +14,7 @@ data rows = query! {
 answer tree! {
     Answer [
         h1 ["华为服务器最近一天的告警"],
-        p ["按告警主设备关系筛选华为服务器。仅凭序列号上报且未关联到主设备的记录可能遗漏。取最近 24 小时内发生的告警，含起点、不含查询时刻，已清除的也计入。"],
+        p ["按告警主设备关系筛选华为服务器。取最近 24 小时内发生的告警，含起点、不含查询时刻，已清除的也计入。"],
         Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
         Table(data = rows, spec = {
             columns: [$.device, $.alarm, $.severity, $.ts, $.id],

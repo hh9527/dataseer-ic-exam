@@ -14,7 +14,7 @@ data alarm_count = query! {
 answer tree! {
     Answer [
         h1 ["江州市澄川精密制造有限公司闪存存储近 7 天告警数"],
-        p ["按台账主设备关系归属告警，仅以序列号上报且未解析到设备的记录未计入。"],
+        p ["按设备 ID 关联主设备台账。"],
         p ["按存储台账的设备版本（version）精确匹配 OceanStor 1.1.0.SPH8，按发生时间统计，含已清除告警。"],
         Kpi(label = "告警条数") [UseValue(ref = alarm_count)]
     ]
