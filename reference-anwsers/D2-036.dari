@@ -28,15 +28,13 @@ data hourly = query! {
     |> connect(deny_none(p->device) as d)
     |> filter(exists(d.id, hit_switches.device_id))
     |> group_by({
-        id: p.id,
-        device_name: d.name,
-        interface_name: p.name,
+        port: p,
         hour_bucket: time_bucket(k.ts, BucketUnit::Hour)
     })
     |> project({
-        port_id: $.id,
-        device_name: $.device_name,
-        interface_name: $.interface_name,
+        port_id: p.id,
+        device_name: d.name,
+        interface_name: p.name,
         hour_bucket: $.hour_bucket,
         avg_inbound_util: avg(k.inbound_bandwidth_utilization),
         sample_count: count()

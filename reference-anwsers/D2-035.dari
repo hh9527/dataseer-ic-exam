@@ -1,35 +1,29 @@
 data ctx = context! { now: Context::Now };
+
 data window = rolling_range(ctx.now, days(7));
 
-data top_tenant = query! {
+# 客户和站点共用告警归属。缺少站点的设备仍然参与客户排名。
+data alarms = query! {
     from(ic::CURRENT_ALARM as a)
-    |> filter(is_some(a.main_device_id))
     |> connect(deny_none(a->main_device) as d)
     |> connect(deny_none(d->tenant) as t)
-    |> group_by(t)
-    |> project({
-        tenant: t.id,
-        tenant_name: t.name,
-        alarms: count_distinct(a.alarm_sequence_number)
-    })
+    |> connect(allow_none(d->site) as s)
+    |> project({alarm: a.alarm_sequence_number, tenant: t.id, tenant_name: t.name, site: s.id, site_name: s.site_name})
+};
+
+data top_tenant = query! {
+    alarms
+    |> group_by({tenant: $.tenant})
+    |> project({tenant: $.tenant, tenant_name: $.tenant_name, alarms: count_distinct($.alarm)})
     |> order_by(desc($.alarms), asc($.tenant_name), asc($.tenant))
     |> top(1)
 };
 
-# 用客户身份筛选告警后再按站点排名，避免不同客户的同名站点合并。
 data top_site = query! {
-    from(ic::CURRENT_ALARM as a)
-    |> filter(is_some(a.main_device_id))
-    |> connect(deny_none(a->main_device) as d)
-    |> connect(deny_none(d->tenant) as t)
-    |> filter(exists(t.id, top_tenant.tenant))
-    |> connect(deny_none(d->site) as s)
-    |> group_by({site: s.id, site_name: s.site_name})
-    |> project({
-        site: $.site,
-        site_name: $.site_name,
-        alarms: count_distinct(a.alarm_sequence_number)
-    })
+    from(alarms as a)
+    |> filter(exists(a.tenant, top_tenant.tenant))
+    |> group_by({site: deny_none(a.site)})
+    |> project({site: $.site, site_name: a.site_name, alarms: count_distinct(a.alarm)})
     |> order_by(desc($.alarms), asc($.site_name), asc($.site))
     |> top(1)
 };
