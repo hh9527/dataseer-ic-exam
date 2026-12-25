@@ -16,12 +16,13 @@ data hot_devices = query! {
 };
 
 data fan_rows = query! {
-    from(ic::FANS as f)
-    |> filter(exists(f.device_id, hot_devices.device))
+    from_union!(ic::AbstractDevice + ic::WithFan, ic::ALL_DEVICES as d)
+    |> filter(exists(d.device_id, hot_devices.device))
+    |> connect(deny_none(d->fans) as f)
     |> project({
-        device: f.device_id,
-        device_name: f.name,
-        resource_domain: f.resource_domain,
+        device: d.device_id,
+        device_name: d.name,
+        resource_domain: d.resource_domain,
         fan_name: f.component_name,
         health: f.unified_health_status
     })

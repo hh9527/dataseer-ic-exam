@@ -1,25 +1,17 @@
-data device_agg = query! {
-    from(ic::DISKS as disk)
+data device_page = query! {
+    from_union!(ic::AbstractDevice + ic::WithDisk, ic::ALL_DEVICES as d)
+    |> filter(exists(d->site as s, s.site_name == "江州总部"))
+    |> connect(deny_none(d->disks) as disk)
     |> filter(disk.capacity < TB(1))
-    |> filter(disk.site_name == "江州总部")
-    |> group_by({
-        device_id: disk.device_id,
-        device_name: disk.name,
-        ip_address: disk.ip_address,
-        resource_domain: disk.resource_domain
-    })
+    |> group_by(d)
     |> project({
-        device_id: $.device_id,
-        device_name: $.device_name,
-        ip_address: $.ip_address,
-        resource_domain: $.resource_domain,
+        device_id: d.device_id,
+        device_name: d.name,
+        ip_address: d.ip_address,
+        resource_domain: d.resource_domain,
         disk_count: count()
     })
-};
-
-data device_page = query! {
-    device_agg
-    |> order_by(asc($.device_name), asc($.ip_address))
+    |> order_by(asc($.device_name), asc($.ip_address), asc($.device_id))
     |> fit_to_view()
 };
 

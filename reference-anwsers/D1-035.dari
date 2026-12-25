@@ -1,12 +1,13 @@
 data fans = query! {
-    from(ic::FANS as f)
-    |> filter((f.site_name == "江州总部") |> unwrap_or(False))
+    from_union!(ic::AbstractDevice + ic::WithFan, ic::ALL_DEVICES as d)
+    |> filter(exists(d->site as s, s.site_name == "江州总部"))
+    |> connect(deny_none(d->fans) as f)
     |> project({
-        host_id: f.device_id,
+        host_id: d.device_id,
         fan: f.component_name,
-        host: f.name,
-        domain: f.resource_domain,
-        ip: f.ip_address,
+        host: d.name,
+        domain: d.resource_domain,
+        ip: d.ip_address,
         health: f.unified_health_status
     })
     |> order_by(asc($.host), asc($.fan), asc($.host_id))

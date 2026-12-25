@@ -1,10 +1,10 @@
 data devices = query! {
-    from_union!(ic::PowerSupply, [ic::NETWORK_POWER_SUPPLY, ic::SERVER_POWER_SUPPLY] as p)
+    from_union!(ic::AbstractDevice + ic::WithPower, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE] as d)
+    |> connect(deny_none(d->power_supplies) as p)
     |> filter(deny_none(p.unified_health_status != ic::PowerAndSlotHealthStatus::Normal))
     |> filter(deny_none(p.unified_health_status != ic::PowerAndSlotHealthStatus::Unknown))
-    |> filter(is_some(p.device_id))
-    |> group_by({id: p.device_id, name: p.name, domain: p.resource_domain})
-    |> project({id: $.id, name: $.name, domain: $.domain, n: count()})
+    |> group_by(d)
+    |> project({id: d.device_id, name: d.name, domain: d.resource_domain, n: count()})
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()
 };
