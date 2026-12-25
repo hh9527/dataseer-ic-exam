@@ -1,0 +1,79 @@
+# 存储设备已包含 FC 交换机，联合来源只选互斥的父集。
+data ref = query! {
+    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
+    |> filter(d.name == "Core-SW-01")
+    |> project({
+        device_id: d.device_id,
+        name: d.name,
+        resource_domain: d.resource_domain,
+        manufacturer: d.manufacturer,
+        model: d.model,
+        unified_status: d.unified_status,
+        ip_address: d.ip_address
+    })
+};
+
+data ref_view = query! {
+    from(ref as r)
+    |> order_by(asc($.name), asc($.device_id))
+    |> fit_to_view()
+};
+
+data same_base = query! {
+    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
+    |> filter(exists(d.manufacturer, ref.manufacturer))
+    |> filter(!exists(d.device_id, ref.device_id))
+    |> project({
+        device_id: d.device_id,
+        name: d.name,
+        resource_domain: d.resource_domain,
+        manufacturer: d.manufacturer,
+        model: d.model,
+        unified_status: d.unified_status,
+        ip_address: d.ip_address
+    })
+};
+
+data same = query! {
+    from(same_base as s)
+    |> order_by(asc($.name), asc($.device_id))
+    |> fit_to_view()
+};
+
+data by_domain = query! {
+    from(same_base as s)
+    |> group_by({resource_domain: s.resource_domain})
+    |> project({resource_domain: s.resource_domain, n: count()})
+    |> order_by(desc($.n))
+};
+
+answer tree! {
+    Answer [
+        h1 ["与 Core-SW-01 厂商相同的设备列表"],
+        p ["口径：设备范围取网络、服务器、存储（含 FC 交换机）、光接入四个资源域的设备；以名称为 Core-SW-01 的设备的厂商为基准，列出厂商相同的其他设备，已排除 Core-SW-01 自身；厂商未登记（为空）的设备不参与匹配。"],
+        Grid(cols = 2) [
+            Kpi(label = "参照设备数（Core-SW-01）", note = "名称精确匹配") [UseValue(ref = ref_view.total_count)],
+            Kpi(label = "同厂商设备数", note = "不含 Core-SW-01 自身") [UseValue(ref = same.total_count)]
+        ],
+        h2 ["参照设备"],
+        Table(data = ref_view, spec = {
+            title: "参照设备（名称 = Core-SW-01）",
+            columns: [$.name, $.device_id, $.resource_domain, $.manufacturer, $.model, $.unified_status, $.ip_address],
+            labels: {name: "设备名称", device_id: "设备ID", resource_domain: "资源域", manufacturer: "厂商", model: "型号", unified_status: "统一状态", ip_address: "IP地址"}
+        }),
+        h2 ["同厂商设备列表"],
+        Table(data = same, spec = {
+            title: "与 Core-SW-01 厂商相同的设备（不含 Core-SW-01 自身）",
+            columns: [$.name, $.device_id, $.resource_domain, $.manufacturer, $.model, $.unified_status, $.ip_address],
+            labels: {name: "设备名称", device_id: "设备ID", resource_domain: "资源域", manufacturer: "厂商", model: "型号", unified_status: "统一状态", ip_address: "IP地址"}
+        }),
+        h2 ["同厂商设备按资源域分布"],
+        BarChart(data = by_domain, spec = {
+            title: "同厂商设备按资源域分布",
+            category: $.resource_domain,
+            value: $.n,
+            x_label: "资源域",
+            value_label: "设备数"
+        })
+    ]
+};

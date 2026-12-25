@@ -1,0 +1,41 @@
+data devices = query! {
+    from(ic::POWER_SUPPLIES as p)
+    |> filter(is_some(p.unified_health_status))
+    |> filter((p.unified_health_status != ic::PowerAndSlotHealthStatus::Normal) |> unwrap_or(False))
+    |> filter((p.unified_health_status != ic::PowerAndSlotHealthStatus::Unknown) |> unwrap_or(False))
+    |> filter(is_some(p.device_id))
+    |> group_by({device_id: p.device_id, name: p.name, domain: p.resource_domain, site: p.site_name})
+    |> project({
+        device_id: $.device_id,
+        name: $.name,
+        domain: $.domain,
+        site: $.site,
+        n: count()
+    })
+    |> order_by(desc($.n), asc($.name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["异常电源所在设备列表"],
+        Kpi(label = "存在异常电源的设备数", note = "有健康状态既非未知也非正常的电源的宿主设备，按设备去重") [UseValue(ref = devices.total_count)],
+        Table(data = devices, spec = {
+            columns: [$.name, $.domain, $.site, $.n],
+            labels: {
+                name: "宿主设备名称",
+                domain: "资源域",
+                site: "所属站点",
+                n: "异常电源数"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["异常电源：电源统一健康状态既不是“正常”（Normal）、也不是“未知”（Unknown）的电源；健康状态为空的电源不算。"],
+                li ["电源范围：电源全集，覆盖网络电源插槽、服务器电源模块（PSU）和存储电源模块。"],
+                li ["结果以宿主设备去重列出，每台设备一行，并给出该设备上的异常电源数量。"],
+                li ["按当前台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

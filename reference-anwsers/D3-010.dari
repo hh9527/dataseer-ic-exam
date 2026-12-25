@@ -1,0 +1,71 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data today_window = time_range(day_range(date_of(ctx.now, ctx.tz), ctx.tz).start, ctx.now);
+
+data iface_today = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, today_window))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as dev)
+    |> connect(deny_none(dev->site) as site)
+    |> filter(site.site_name == "江州总部")
+    |> filter(is_some(k.inbound_bandwidth_utilization))
+    |> group_by(p)
+    |> project({
+        port_id: p.id,
+        port_name: p.name,
+        interface_type: p.interface_type,
+        device_id: dev.id,
+        device_name: dev.name,
+        avg_in: avg(k.inbound_bandwidth_utilization)
+    })
+};
+
+data iface_total = query! { from(iface_today as i) |> count() };
+
+# 窗口平均的输入是接口均值，按设备身份划分比较范围。
+data over_base = query! {
+    from(iface_today as i)
+    |> filter(deny_none(i.avg_in > avg(i.avg_in, i.device_id)))
+};
+
+data over = query! {
+    from(over_base as o)
+    |> order_by(desc($.avg_in), asc($.device_name), asc($.port_name))
+    |> fit_to_view()
+};
+
+data dev_summary = query! {
+    from(iface_today as i)
+    |> group_by({device_id: i.device_id, device_name: i.device_name})
+    |> project({
+        device_id: i.device_id,
+        device_name: i.device_name,
+        iface_n: count(),
+        dev_avg_in: avg(i.avg_in)
+    })
+    |> order_by(desc($.dev_avg_in), asc($.device_name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["今天江州总部设备中，接口流入带宽利用率超过本设备接口平均的接口"],
+        p ["按会话时区取今天零点至查询时刻的有效采样。先求各接口均值，再对同一设备的接口均值等权平均。仅列出严格超过本设备平均值的接口。"],
+        Grid(cols = 2) [
+            Kpi(label = "江州总部今天有流入带宽利用率均值的接口数", note = "全部接口，含逻辑接口") [UseValue(ref = iface_total)],
+            Kpi(label = "超过本设备接口平均的接口数") [UseValue(ref = over.total_count)]
+        ],
+        h2 ["超过本设备接口平均的接口列表"],
+        Table(data = over, spec = {
+            title: "今天江州总部设备中流入带宽利用率超过本设备接口平均的接口",
+            columns: [$.device_name, $.port_name, $.port_id, $.interface_type, $.avg_in],
+            labels: {device_name: "设备名称", port_name: "接口名称", port_id: "接口ID", interface_type: "接口类型", avg_in: "今日流入带宽利用率"}
+        }),
+        h2 ["各设备接口平均（对照）"],
+        Table(data = dev_summary, spec = {
+            title: "江州总部各网络设备今天的接口流入带宽利用率均值（各接口等权）",
+            columns: [$.device_name, $.device_id, $.iface_n, $.dev_avg_in],
+            labels: {device_name: "设备名称", device_id: "设备ID", iface_n: "今天有均值的接口数", dev_avg_in: "本设备接口平均"}
+        })
+    ]
+};

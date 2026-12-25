@@ -1,0 +1,44 @@
+# 先取最新采样，避免用更早的有效值替代最新缺测。
+data latest_mem = query! {
+    from(ic::DEVICE_MEMORY_SAMPLES as s)
+    |> filter(s.resource_domain == ic::ResourceDomain::Server || s.resource_domain == ic::ResourceDomain::Storage)
+    |> project({
+        device: s.device_id,
+        ts: s.ts,
+        usage: s.memory_usage
+    })
+    |> top_per({device: $.device}, desc($.ts), 1)
+};
+
+data hot_devices = query! {
+    latest_mem
+    |> filter($.usage > Percent(80))
+};
+
+data fan_rows = query! {
+    from(ic::FANS as f)
+    |> filter(exists(f.device_id, hot_devices.device))
+    |> project({
+        device: f.device_id,
+        device_name: f.name,
+        resource_domain: f.resource_domain,
+        fan_name: f.component_name,
+        health: f.unified_health_status
+    })
+};
+
+data fan_page = query! {
+    fan_rows
+    |> order_by(asc($.device_name), asc($.fan_name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最新内存使用率超过 80% 的服务器和存储设备风扇"],
+        Table(data = fan_page, spec = {
+            columns: [$.device_name, $.resource_domain, $.fan_name, $.health],
+            labels: {device_name: "所属设备", resource_domain: "资源域", fan_name: "风扇", health: "健康状态"}
+        })
+    ]
+};

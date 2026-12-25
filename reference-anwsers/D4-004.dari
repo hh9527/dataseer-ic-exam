@@ -1,0 +1,47 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data today_window = time_range(day_range(date_of(ctx.now, ctx.tz), ctx.tz).start, ctx.now);
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+
+data hits = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, today_window))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> group_by(p)
+    |> project({
+        port_name: p.name,
+        device_name: d.name,
+        site_name: s.site_name,
+        avg_util: avg(k.inbound_bandwidth_utilization),
+        sample_count: count(k.inbound_bandwidth_utilization)
+    })
+    |> filter($.avg_util < Percent(10))
+};
+
+data page = query! {
+    hits
+    |> order_by(asc($.avg_util), asc($.port_name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["今天江州总部 接口接收带宽利用率 < 10% 的接口"],
+        p ["统计区间：今天（本地自然日 00:00）至 ", UseValue(ref = ctx.now, format = ts_format), "。"],
+        p ["取江州总部每个接口今天的有效采样均值，仅列出均值低于 10% 的接口。"],
+        Kpi(label = "符合条件的接口数", note = "今日平均接收带宽利用率 < 10%") [UseValue(ref = page.total_count)],
+        Table(data = page, spec = {
+            title: "接口清单（按今日平均接收带宽利用率升序）",
+            columns: [$.port_name, $.device_name, $.site_name, $.avg_util, $.sample_count],
+            labels: {
+                port_name: "接口名称",
+                device_name: "设备名称",
+                site_name: "站点",
+                avg_util: "今日平均接收带宽利用率",
+                sample_count: "今日采样数"
+            }
+        })
+    ]
+};

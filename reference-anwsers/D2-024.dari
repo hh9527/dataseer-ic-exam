@@ -1,0 +1,54 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data dev_rank = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter(is_some(k.inbound_bandwidth_utilization))
+    |> group_by(d)
+    |> project({
+        device_id: d.id,
+        device_name: d.name,
+        avg_inbound_util: avg(k.inbound_bandwidth_utilization)
+    })
+    |> order_by(desc($.avg_inbound_util), asc($.device_id))
+    |> top(5)
+};
+
+# 先按设备身份关联排名，再从登记接口全集中分组计数和取样。
+data ports = query! {
+    from(ic::NETWORK_PORT as p)
+    |> connect(deny_none(p->device) as d)
+    |> project({device: d.id, name: d.name, port: p.id, label: p.name})
+    |> connect(deny_none(dev_rank) as r)
+    |> project({device: $.device, name: $.name, port: $.port, label: $.label, score: r.avg_inbound_util})
+};
+
+data totals = query! {
+    ports
+    |> group_by({device: $.device})
+    |> project({device: $.device, name: $.name, score: $.score, n: count()})
+    |> order_by(desc($.score), asc($.device))
+    |> top(5)
+};
+
+data sample = query! {
+    ports
+    |> top_per({device: $.device}, asc($.label), 4, asc($.port))
+    |> order_by(desc($.score), asc($.device), asc($.label), asc($.port))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 7 天平均流入带宽利用率最高的五台网络设备"],
+        Table(data = totals, spec = {
+            columns: [$.device, $.name, $.score, $.n],
+            labels: {device: "设备 ID", name: "设备", score: "平均流入带宽利用率", n: "登记接口总数"}
+        }),
+        h2 ["每台设备按接口名和身份升序列出前四个登记接口"],
+        Table(data = sample, spec = {columns: [$.device, $.name, $.label, $.port], labels: {device: "设备 ID", name: "设备", label: "接口", port: "接口 ID"}})
+    ]
+};

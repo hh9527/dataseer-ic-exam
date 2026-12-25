@@ -1,0 +1,51 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+data counts = query! {
+    from(ic::TERMINAL_DEVICE as t)
+    |> filter(is_some(t.access_target_id))
+    |> group_by({dev: t.access_target_id})
+    |> project({dev: $.dev, n: count()})
+};
+
+# 保留并列第一的全部设备，独立求每台设备的 CPU 峰值。
+data maximum = query! {
+    from(counts as c)
+    |> group_by({})
+    |> project({n: max(c.n)})
+    |> into_one()
+};
+
+data leaders = query! {
+    from(counts as c)
+    |> filter(deny_none(c.n == maximum.n))
+    |> project({dev: c.dev, n: c.n})
+};
+
+data devices = query! {
+    from(ic::ALL_DEVICES as d)
+    |> filter(exists(d.device_id, leaders.dev))
+    |> project({device: d.device_id, name: d.name})
+    |> order_by(asc($.device))
+    |> fit_to_view()
+};
+
+data peaks = query! {
+    from(ic::DEVICE_CPU_SAMPLES as c)
+    |> filter(in_range(c.ts, window))
+    |> filter(exists(c.device_id, leaders.dev))
+    |> filter(is_some(c.cpu_usage))
+    |> project({device: c.device_id, name: c.name, ts: c.ts, cpu: c.cpu_usage})
+    |> top_per({device: $.device}, desc($.cpu), 1, asc($.ts))
+    |> order_by(asc($.device))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        Kpi(label = "最多接入终端数") [UseValue(ref = maximum.n)],
+        h2 ["接入数并列第一的设备全部列出"],
+        Table(data = devices, spec = {columns: [$.device, $.name], labels: {device: "设备 ID", name: "设备"}}),
+        h2 ["最近 24 小时 CPU 峰值及首次出现时间（仅含有效采样）"],
+        Table(data = peaks, spec = {columns: [$.name, $.cpu, $.ts], labels: {name: "设备", cpu: "CPU 峰值", ts: "发生时间"}, formats: {ts: {time_zone: ctx.tz, date_style: DateStyle::DateTime}}})
+    ]
+};

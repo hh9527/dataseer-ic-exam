@@ -1,0 +1,79 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+
+data port_hits = query! {
+    from(ic::PON_PORT_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> filter((k.optical_module_temperature > DegreesCelsius(40)) |> unwrap_or(False))
+    |> filter((k.transmit_optical_power < Dbm(-1.77)) |> unwrap_or(False))
+    |> connect(deny_none(k->device) as d)
+    |> group_by({port_id: k.res_id, device: d.name, port: k.port_name})
+    |> project({
+        port_id: $.port_id,
+        device: $.device,
+        port: $.port,
+        n: count(),
+        max_temp: max(k.optical_module_temperature),
+        min_tx: min(k.transmit_optical_power)
+    })
+    |> order_by(asc($.device), asc($.port), asc($.port_id))
+    |> fit_to_view()
+};
+
+data onu_hits = query! {
+    from(ic::PON_ONU_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> filter((k.optical_module_temperature > DegreesCelsius(40)) |> unwrap_or(False))
+    |> filter((k.transmit_optical_power < Dbm(-1.77)) |> unwrap_or(False))
+    |> connect(deny_none(k->onu) as u)
+    |> group_by(u)
+    |> project({
+        device: u.name,
+        n: count(),
+        max_temp: max(k.optical_module_temperature),
+        min_tx: min(k.transmit_optical_power)
+    })
+    |> order_by(asc($.device))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["温度大于 40 度且发送功率 < -1.77 dBm 的光模块所在的设备和接口"],
+        p ["最近 24 小时（从查询时刻往前滚 24 小时，含起点不含终点，截至 ", UseValue(ref = ctx.now, format = ts_format), "）内，同一条光模块采样同时满足光模块温度 > 40℃ 且发送光功率 < -1.77 dBm 的光模块。"],
+        Grid(cols = 2) [
+            Kpi(label = "PON 端口数（达标）") [UseValue(ref = port_hits.total_count)],
+            Kpi(label = "ONU 数（达标）") [UseValue(ref = onu_hits.total_count)]
+        ],
+        h2 ["PON 端口侧（PON_PORT_KPI）"],
+        Table(data = port_hits, spec = {
+            columns: [$.device, $.port, $.n, $.max_temp, $.min_tx],
+            labels: {
+                device: "设备",
+                port: "接口",
+                n: "达标采样点数",
+                max_temp: "最高光模块温度",
+                min_tx: "最低发送光功率"
+            }
+        }),
+        h2 ["ONU 侧（PON_ONU_KPI，设备级光模块采样）"],
+        Table(data = onu_hits, spec = {
+            columns: [$.device, $.n, $.max_temp, $.min_tx],
+            labels: {
+                device: "ONU 设备",
+                n: "达标采样点数",
+                max_temp: "最高光模块温度",
+                min_tx: "最低发送光功率"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["数据来源：光模块温度与发送光功率只按 PON 端口 KPI（PON_PORT_KPI）与 ONU 侧 KPI（PON_ONU_KPI）两张表回答；其余光模块台账无温度和发送功率字段，未纳入。"],
+                li ["判定：同一条采样行同时满足光模块温度 > 40℃ 且发送光功率 < -1.77 dBm（严格大于、严格小于）；同一端口或 ONU 不同时刻分别达标不算。"],
+                li ["时间窗口：最近 24 小时（从查询时刻往前滚 24 小时，含起点不含终点）。"],
+                li ["结果按设备、接口列出（同一端口或 ONU 只列一次），并给出达标采样点数及窗口内的最高温度、最低发送功率。"]
+            ]
+        ]
+    ]
+};

@@ -1,0 +1,39 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(1));
+
+data hits = query! {
+    from(ic::NETWORK_DEVICE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> filter((k.memory_usage > Percent(10)) |> unwrap_or(False))
+    |> connect(deny_none(k->device) as d)
+    |> group_by(d)
+    |> project({
+        id: d.id,
+        name: d.name,
+        device_class: d.device_class,
+        samples: count(),
+        peak: max(k.memory_usage),
+        last_ts: max(k.ts)
+    })
+    |> order_by(desc($.peak), asc($.name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["内存利用率大于 10% 的网络设备"],
+        p ["统计口径：最近 1 天（从查询时刻向前滚动 24 小时）内，网络设备整机内存利用率采样值严格大于 10% 的网络设备，按设备身份去重，同一设备只计一次。表中给出每台设备在窗口内的达标采样数、内存利用率峰值和最近一次达标采样时间。"],
+        Kpi(label = "符合条件网络设备数") [UseValue(ref = hits.total_count)],
+        Table(data = hits, spec = {
+            columns: [$.name, $.id, $.device_class, $.samples, $.peak, $.last_ts],
+            labels: {
+                name: "设备名称",
+                id: "设备ID",
+                device_class: "设备类型",
+                samples: "达标采样数",
+                peak: "内存利用率峰值",
+                last_ts: "最近达标采样时间"
+            }
+        })
+    ]
+};

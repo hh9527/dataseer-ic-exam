@@ -1,0 +1,64 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data daily = query! {
+    from(ic::PON_OLT as o)
+    |> connect(deny_none(o->tenant) as t)
+    |> filter(t.name == "江南云栖数字科技有限公司")
+    |> connect(allow_none(o->site) as s)
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by({olt: o, day: time_bucket(k.ts, BucketUnit::Day, ctx.tz)})
+    |> project({
+        olt_id: o.id,
+        olt_name: o.name,
+        ip: o.ip_address,
+        model: o.product_name,
+        manufacturer: o.manufacturer,
+        site_name: s.site_name,
+        unified_status: o.unified_status,
+        day: $.day,
+        daily_mean: avg(k.unreachable_rate)
+    })
+};
+
+# 第二次分组只需要 OLT 身份，台账属性由身份决定。
+data ranked = query! {
+    daily
+    |> group_by({olt_id: $.olt_id})
+    |> project({
+        olt_id: $.olt_id,
+        olt_name: $.olt_name,
+        ip: $.ip,
+        model: $.model,
+        manufacturer: $.manufacturer,
+        site_name: $.site_name,
+        unified_status: $.unified_status,
+        valid_days: count(),
+        unreachable_rate: avg($.daily_mean)
+    })
+    |> order_by(desc($.unreachable_rate))
+    |> top(5, asc($.olt_id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["江南云栖数字科技有限公司 · 最近 7 天不可达比率 TOP5 的 OLT"],
+        p ["取最近 7 天的有效采样，按会话时区划分自然日。先算每台 OLT 的日均值，再对有数据的各天等权平均。比率相同按 OLT ID 升序。"],
+        Table(data = ranked, spec = {
+            title: "不可达比率 TOP5 OLT",
+            columns: [$.olt_name, $.ip, $.model, $.manufacturer, $.site_name, $.unified_status, $.valid_days, $.unreachable_rate],
+            labels: {
+                olt_name: "OLT 名称",
+                ip: "管理 IP",
+                model: "型号",
+                manufacturer: "厂商",
+                site_name: "所属站点",
+                unified_status: "统一状态",
+                valid_days: "有效采样天数",
+                unreachable_rate: "不可达比率"
+            }
+        })
+    ]
+};

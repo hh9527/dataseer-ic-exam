@@ -1,0 +1,37 @@
+data device_agg = query! {
+    from(ic::DISKS as disk)
+    |> filter(disk.capacity < TB(1))
+    |> filter(disk.site_name == "江州总部")
+    |> group_by({
+        device_id: disk.device_id,
+        device_name: disk.name,
+        ip_address: disk.ip_address,
+        resource_domain: disk.resource_domain
+    })
+    |> project({
+        device_id: $.device_id,
+        device_name: $.device_name,
+        ip_address: $.ip_address,
+        resource_domain: $.resource_domain,
+        disk_count: count()
+    })
+};
+
+data device_page = query! {
+    device_agg
+    |> order_by(asc($.device_name), asc($.ip_address))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部下硬盘容量 <1T 的设备的 IP"],
+        p ["口径：“硬盘容量 <1T”指单块硬盘的容量 capacity < 1 TB（严格小于）；设备名下存在至少一块容量小于 1TB 的硬盘即命中，设备按身份去重。站点取硬盘宿主设备的站点为“江州总部”，硬盘范围为硬盘全集（服务器硬盘 + 存储硬盘）。"],
+        Kpi(label = "命中的设备台数") [UseValue(ref = device_page.total_count)],
+        h2 ["设备 IP 列表"],
+        Table(data = device_page, spec = {
+            columns: [$.ip_address, $.device_name, $.resource_domain, $.disk_count],
+            labels: {ip_address: "IP地址", device_name: "设备名称", resource_domain: "资源域", disk_count: "小于1T的硬盘数"}
+        })
+    ]
+};

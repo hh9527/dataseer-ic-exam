@@ -1,0 +1,28 @@
+data faulty = query! {
+    from(ic::POWER_SUPPLIES as ps)
+    |> filter(deny_none(ps.unified_health_status == ic::PowerAndSlotHealthStatus::Fault))
+    |> project({device: deny_none(ps.device_id)})
+    |> distinct()
+};
+
+# 每台设备无论有几个故障电源，都只判断一次归属。先按接口取最新采样，再汇总速率。
+data traffic = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter((d.manufacturer == ic::Manufacturer::Huawei) |> unwrap_or(False))
+    |> filter((d.unified_status == ic::DeviceStatus::Normal) |> unwrap_or(False))
+    |> filter(exists(d.id, faulty.device))
+    |> project({port: k.res_id, ts: k.ts,
+                in_rate: k.inbound_byte_rate, out_rate: k.outbound_byte_rate})
+    |> top_per({port: $.port}, desc($.ts), 1)
+    |> group_by({})
+    |> project({both_sum: sum($.in_rate) + sum($.out_rate)})
+    |> into_one()
+};
+
+answer tree! {
+    Answer [
+        Kpi(label = "有故障电源的在线华为设备接口双向速率合计（字节/秒）") [UseValue(ref = traffic.both_sum)]
+    ]
+};

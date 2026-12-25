@@ -1,0 +1,32 @@
+data multi_pairs = query! {
+    from(ic::PHYSICAL_LINK as l)
+    |> filter(exists(l->endpoint_sites as s, s.site_name == "D5-多链路测试站点"))
+    |> filter(is_some(l.endpoint_device_id_low) && is_some(l.endpoint_device_id_high))
+    |> group_by({
+        low_id: l.endpoint_device_id_low,
+        high_id: l.endpoint_device_id_high,
+        low_name: l.endpoint_device_low,
+        high_name: l.endpoint_device_high
+    })
+    |> project({
+        low_id: $.low_id,
+        high_id: $.high_id,
+        low_name: $.low_name,
+        high_name: $.high_name,
+        links: count_distinct(l.id)
+    })
+    |> filter(deny_none($.low_id != $.high_id))
+    |> filter($.links > 1)
+    |> order_by(desc($.links), asc($.low_name), asc($.high_name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["D5-多链路测试站点涉及的多链路设备对"],
+        Table(data = multi_pairs, spec = {
+            columns: [$.low_name, $.high_name, $.links],
+            labels: {low_name: "设备一", high_name: "设备二", links: "物理链路数"}
+        })
+    ]
+};

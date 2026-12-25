@@ -1,0 +1,74 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+
+data samples = query! {
+    from(ic::NETWORK_BOARD_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->slot) as b)
+    |> filter(b.function_type == ic::NetworkSlotFunctionType::Other)
+    |> connect(deny_none(b->device) as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> project({
+        ts: k.ts,
+        device_name: d.name,
+        device_id: d.id,
+        board_name: b.name,
+        board_id: b.id,
+        cpu_usage: k.cpu_usage
+    })
+};
+
+data board_total = query! { samples |> count_distinct($.board_id) };
+
+data device_total = query! { samples |> count_distinct($.device_id) };
+
+data sample_page = query! {
+    samples
+    |> order_by(asc($.ts), asc($.device_name), asc($.board_name))
+    |> fit_to_view()
+};
+
+data series_names = query! {
+    samples
+    |> project({value: $.board_id, device: $.device_name, component: $.board_name})
+    |> distinct()
+    |> order_by(asc($.value))
+    |> top(100)
+};
+
+data series = query! {
+    samples
+    |> group_by({board_id: $.board_id, ts: $.ts})
+    |> project({board_id: $.board_id, ts: $.ts, cpu_usage: avg($.cpu_usage)})
+    |> pivot({index: $.ts, columns: $.board_id, values: $.cpu_usage})
+    |> fit_to_view({columns: [desc(window_measure($.cpu_usage)), asc($.board_id)]})
+};
+
+report trend_report = tree! {
+    Report(title = "江州总部单板 CPU 利用率趋势") [
+        h1 ["江州总部的单板 CPU 利用率趋势（采样级，最近 1 天）"],
+        p ["取江州总部最近 24 小时标记为板卡的插槽，按原始采样时间列出 CPU 利用率。"],
+        Grid(cols = 3) [
+            Kpi(label = "采样点数") [UseValue(ref = sample_page.total_count)],
+            Kpi(label = "单板数") [UseValue(ref = board_total)],
+            Kpi(label = "设备台数") [UseValue(ref = device_total)]
+        ],
+        p ["图中每块板卡在每个采样时刻占一个点。同一时刻有多条记录时取均值。超过十块时按窗口均值选线，明细保留原始记录。"],
+        LineChart(data = series, spec = {
+            title: "单板 CPU 利用率（采样级）",
+            value_label: "利用率（%）",
+            value_labels: {board_id: $.board_id.lookup!(series_names, ["device", "component"])},
+            formats: {ts: ts_format}
+        }),
+        h2 ["单板级采样序列"],
+        Table(data = sample_page, spec = {
+            columns: [$.ts, $.device_name, $.device_id, $.board_name, $.board_id, $.cpu_usage],
+            labels: {ts: "采样时间", device_id: "设备 ID", board_id: "单板 ID", device_name: "所属设备", board_name: "单板", cpu_usage: "CPU利用率"},
+            formats: {ts: ts_format}
+        })
+    ]
+};
+
+answer tree! { Answer [UseReport(ref = trend_report)] };

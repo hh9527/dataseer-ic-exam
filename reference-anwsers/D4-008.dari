@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+
+data window = rolling_range(ctx.now, days(1));
+data latest_cpu = query! {
+    from(ic::DEVICE_CPU_SAMPLES as d)
+    |> filter(in_range(d.ts, window))
+    |> filter(d.resource_domain == ic::ResourceDomain::NetworkDevice)
+    |> filter(d.name == "Core-SW-01")
+    |> project({device: d.device_id, name: d.name, domain: d.resource_domain, ts: d.ts, cpu: d.cpu_usage})
+    |> top_per({device: $.device}, desc($.ts), 1)
+    |> order_by(asc($.device))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["Core-SW-01 最近 24 小时内最新 CPU 采样"],
+        Table(data = latest_cpu, spec = {
+            columns: [$.name, $.ts, $.cpu],
+            labels: {name: "设备", ts: "采样时间", cpu: "CPU 利用率"},
+            formats: {ts: ts_format}
+        })
+    ]
+};

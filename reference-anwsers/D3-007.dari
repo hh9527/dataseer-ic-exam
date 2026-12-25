@@ -1,0 +1,63 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(7));
+data w_start = window.start;
+data w_end = window.end;
+
+data dev_avg = query! {
+    from(ic::NETWORK_DEVICE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->device) as d)
+    |> filter(is_some(k.cpu_usage))
+    |> group_by(d)
+    |> project({
+        device_id: d.id,
+        device_name: d.name,
+        avg_cpu: avg(k.cpu_usage),
+        samples: count()
+    })
+};
+
+# 全局聚合产生恰好一行，均值仍可能为空。下游直接引用结果列。
+data fleet_row = query! {
+    from(dev_avg as x)
+    |> group_by({})
+    |> project({fleet_avg: avg(x.avg_cpu), devices: count()})
+    |> into_one()
+};
+
+data over_avg_view = query! {
+    from(dev_avg as x)
+    |> filter(deny_none(x.avg_cpu > fleet_row.fleet_avg))
+    |> order_by(desc($.avg_cpu), asc($.device_name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 7 天平均 CPU 利用率超过全网平均的网络设备列表"],
+        Note(title = "统计口径") [
+            p ["时间窗口：从查询时刻往前滚动 7 天，左闭右开 [now-7天, now)：", UseValue(ref = w_start), " 至 ", UseValue(ref = w_end), "。"],
+            p ["网络设备：网络设备整机 KPI（NETWORK_DEVICE_KPI）的 cpu_usage（网络设备整机 CPU 利用率，单次观测采样）。"],
+            p ["设备平均 CPU 利用率：窗口内该设备全部 cpu_usage 采样求平均。"],
+            p ["全网平均：设备级——先按设备取窗口均值，再对（窗口内有 CPU 采样的）网络设备的设备均值等权平均。"],
+            p ["筛选：设备平均 CPU 利用率严格大于全网平均的网络设备；按设备平均 CPU 利用率降序，同值按设备名称升序。"]
+        ],
+        Grid(cols = 2) [
+            Kpi(label = "全网平均 CPU 利用率（设备级）", note = "设备窗口均值的等权平均") [
+                UseValue(ref = fleet_row.fleet_avg)
+            ],
+            Kpi(label = "参与全网平均的网络设备数") [UseValue(ref = fleet_row.devices)]
+        ],
+        Table(data = over_avg_view, spec = {
+            title: "最近 7 天平均 CPU 利用率超过全网平均的网络设备",
+            columns: [$.device_name, $.device_id, $.avg_cpu, $.samples],
+            labels: {
+                device_name: "设备名称",
+                device_id: "设备 ID",
+                avg_cpu: "最近 7 天平均 CPU 利用率",
+                samples: "采样记录数"
+            }
+        }),
+        p ["符合条件的网络设备数：", UseValue(ref = over_avg_view.total_count), "。"]
+    ]
+};

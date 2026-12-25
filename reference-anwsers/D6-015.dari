@@ -1,0 +1,45 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data ranked = query! {
+    from(ic::SERVER_DEVICE as s)
+    |> connect(allow_none(s->site) as st)
+    |> connect(deny_none(s->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.system_power))
+    |> group_by(s)
+    |> project({
+        device_id: s.id,
+        device_name: s.name,
+        device_ip: s.ip_address,
+        model: s.product_name,
+        manufacturer: s.manufacturer,
+        site_name: st.site_name,
+        unified_status: s.unified_status,
+        samples: count(),
+        avg_system_power: avg(k.system_power)
+    })
+    |> order_by(desc($.avg_system_power))
+    |> top(3, asc($.device_id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 1 天设备功率最高的 3 台设备（服务器）"],
+        p ["按服务器最近 24 小时有效整机功率采样的算术平均值降序排列，同值按设备 ID 升序。"],
+        Table(data = ranked, spec = {
+            title: "最近 1 天设备功率最高的 3 台设备",
+            columns: [$.device_name, $.device_ip, $.model, $.manufacturer, $.site_name, $.unified_status, $.samples, $.avg_system_power],
+            labels: {
+                device_name: "设备名称",
+                device_ip: "管理 IP",
+                model: "型号",
+                manufacturer: "厂商",
+                site_name: "所属站点",
+                unified_status: "统一状态",
+                samples: "有效采样点数",
+                avg_system_power: "平均整机功率（W）"
+            }
+        })
+    ]
+};

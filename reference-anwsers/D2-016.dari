@@ -1,0 +1,48 @@
+data matched = query! {
+    from(ic::PHYSICAL_LINK as l)
+    |> filter(
+        (l.a_device_name == "Core-SW-01" && l.a_port_name == "GigabitEthernet0/0/1")
+        || (l.z_device_name == "Core-SW-01" && l.z_port_name == "GigabitEthernet0/0/1")
+    )
+    |> project({
+        link_id: l.id,
+        link_status: l.status,
+        a_device: l.a_device_name,
+        a_port: l.a_port_name,
+        z_device: l.z_device_name,
+        z_port: l.z_port_name
+    })
+};
+
+data peer = query! {
+    matched
+    |> project({
+        link_id: $.link_id,
+        link_status: $.link_status,
+        peer_device: case_when(
+            (($.a_device == "Core-SW-01") && ($.a_port == "GigabitEthernet0/0/1")) |> unwrap_or(False),
+            $.z_device,
+            $.a_device
+        ),
+        peer_port: case_when(
+            (($.a_device == "Core-SW-01") && ($.a_port == "GigabitEthernet0/0/1")) |> unwrap_or(False),
+            $.z_port,
+            $.a_port
+        )
+    })
+    |> order_by(asc($.peer_device), asc($.peer_port))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["Core-SW-01 的 GigabitEthernet0/0/1 接口连接的对端设备和接口"],
+        p ["口径：在物理链路台账中取两端任意一端为（设备名 Core-SW-01、端口名 GigabitEthernet0/0/1）的链路，取链路另一端的设备名与端口名作为对端设备和对端接口。"],
+        Kpi(label = "匹配的物理链路数") [UseValue(ref = peer.total_count)],
+        h2 ["对端设备与接口"],
+        Table(data = peer, spec = {
+            columns: [$.peer_device, $.peer_port, $.link_status, $.link_id],
+            labels: {peer_device: "对端设备", peer_port: "对端接口", link_status: "链路状态", link_id: "链路ID"}
+        })
+    ]
+};

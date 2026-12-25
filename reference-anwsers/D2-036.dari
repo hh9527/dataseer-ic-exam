@@ -1,0 +1,93 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data ts_format = { time_zone: TimeZone("UTC"), date_style: DateStyle::DateTime };
+
+data window = rolling_range(ctx.now, days(7));
+
+data hit_switches = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "D2-AP接入测试站点")
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(exists(d->links as l,
+        exists(l->attached_network_devices as peer, peer.device_class == ic::DeviceClass::Ap)))
+    |> project({device_id: d.id, device_name: d.name})
+};
+
+data hit_switch_page = query! {
+    hit_switches
+    |> order_by(asc($.device_name))
+    |> fit_to_view()
+};
+
+# 以接口身份和小时确定采样粒度，名称用于图例。
+data hourly = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.inbound_bandwidth_utilization))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter(exists(d.id, hit_switches.device_id))
+    |> group_by({
+        id: p.id,
+        device_name: d.name,
+        interface_name: p.name,
+        hour_bucket: time_bucket(k.ts, BucketUnit::Hour)
+    })
+    |> project({
+        port_id: $.id,
+        device_name: $.device_name,
+        interface_name: $.interface_name,
+        hour_bucket: $.hour_bucket,
+        avg_inbound_util: avg(k.inbound_bandwidth_utilization),
+        sample_count: count()
+    })
+};
+
+data trend = query! {
+    hourly
+    |> order_by(asc($.device_name), asc($.interface_name), asc($.port_id), asc($.hour_bucket))
+    |> fit_to_view()
+};
+
+data series_names = query! {
+    hourly
+    |> project({value: $.port_id, device: $.device_name, component: $.interface_name})
+    |> distinct()
+    |> order_by(asc($.value))
+    |> top(100)
+};
+
+data series = query! {
+    hourly
+    |> project({port_id: $.port_id, hour_bucket: $.hour_bucket, avg_inbound_util: $.avg_inbound_util})
+    |> pivot({index: $.hour_bucket, columns: $.port_id, values: $.avg_inbound_util})
+    |> fit_to_view({columns: [desc(window_measure($.avg_inbound_util)), asc($.port_id)]})
+};
+
+report trend_report = tree! {
+    Report(title = "接入 AP 的交换机接口接收带宽利用率趋势") [
+        h1 ["D2-AP接入测试站点中接入了 AP 的交换机的接口接收带宽利用率趋势"],
+        p ["仅统计站点内通过物理链路接入 AP 的交换机。按交换机接口和 UTC 整点小时汇总最近 7 天的有效采样，缺采留空。"],
+        Kpi(label = "命中交换机台数") [UseValue(ref = hit_switch_page.total_count)],
+        p ["图中每条线对应一个接口，超过十条时按窗口均值选线，明细按全部接口统计。"],
+        LineChart(data = series, spec = {
+            title: "接口接收带宽利用率（UTC 小时均值）",
+            value_label: "利用率（%）",
+            value_labels: {port_id: $.port_id.lookup!(series_names, ["device", "component"])},
+            formats: {hour_bucket: ts_format}
+        }),
+        h2 ["命中交换机"],
+        Table(data = hit_switch_page, spec = {
+            columns: [$.device_name],
+            labels: {device_name: "交换机名称"}
+        }),
+        h2 ["接口接收带宽利用率趋势（UTC 小时桶均值）"],
+        Table(data = trend, spec = {
+            columns: [$.device_name, $.interface_name, $.hour_bucket, $.avg_inbound_util, $.sample_count],
+            labels: {device_name: "交换机名称", interface_name: "接口名称", hour_bucket: "UTC小时桶", avg_inbound_util: "小时均值(接收带宽利用率)", sample_count: "采样点数"},
+            formats: {hour_bucket: ts_format}
+        })
+    ]
+};
+
+answer tree! { Answer [UseReport(ref = trend_report)] };

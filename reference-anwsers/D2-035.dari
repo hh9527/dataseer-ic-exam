@@ -1,0 +1,95 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(7));
+
+data top_tenant = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(is_some(a.main_device_id))
+    |> connect(deny_none(a->main_device) as d)
+    |> connect(deny_none(d->tenant) as t)
+    |> group_by(t)
+    |> project({
+        tenant: t.id,
+        tenant_name: t.name,
+        alarms: count_distinct(a.alarm_sequence_number)
+    })
+    |> order_by(desc($.alarms), asc($.tenant_name), asc($.tenant))
+    |> top(1)
+};
+
+# 用客户身份筛选告警后再按站点排名，避免不同客户的同名站点合并。
+data top_site = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(is_some(a.main_device_id))
+    |> connect(deny_none(a->main_device) as d)
+    |> connect(deny_none(d->tenant) as t)
+    |> filter(exists(t.id, top_tenant.tenant))
+    |> connect(deny_none(d->site) as s)
+    |> group_by({site: s.id, site_name: s.site_name})
+    |> project({
+        site: $.site,
+        site_name: $.site_name,
+        alarms: count_distinct(a.alarm_sequence_number)
+    })
+    |> order_by(desc($.alarms), asc($.site_name), asc($.site))
+    |> top(1)
+};
+
+data site_kpi = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as dev)
+    |> connect(deny_none(dev->site) as s)
+    |> filter(exists(s.id, top_site.site))
+    |> group_by({port: k.res_id, tenant: k.tenant_id, ts: k.ts})
+    |> project({
+        port: $.port,
+        tenant: $.tenant,
+        ts: $.ts,
+        in_rate: sum(k.inbound_byte_rate),
+        out_rate: sum(k.outbound_byte_rate)
+    })
+};
+
+data site_stats = query! {
+    site_kpi
+    |> group_by({})
+    |> project({
+        samples: count(),
+        in_total: sum($.in_rate),
+        out_total: sum($.out_rate),
+        bidir_total: sum($.in_rate) + sum($.out_rate)
+    })
+    |> into_one()
+};
+
+data site_row = query! { top_site |> into_opt() };
+data site_name = map_opt(site_row, $.site_name);
+
+answer tree! {
+    Answer [
+        h1 ["告警最多的客户 → 该客户名下告警最多的站点 → 站点网络设备接口最近 7 天流量/速率合计"],
+        p ["按设备归属统计全部告警，按告警编号去重，含已清除告警。先选客户，再选站点，同数时按名称升序。速率按最近 7 天的接口采样分别累加，单位为字节/秒。"],
+
+        h2 ["1. 告警条数最多的客户"],
+        Table(data = top_tenant, spec = {
+            columns: [$.tenant_name, $.alarms],
+            labels: {tenant_name: "客户", alarms: "告警条数"}
+        }),
+
+        h2 ["2. 该客户名下告警最多的站点"],
+        Table(data = top_site, spec = {
+            columns: [$.site_name, $.alarms],
+            labels: {site_name: "站点名称", alarms: "告警条数"}
+        }),
+
+        h2 ["3. 站点下网络设备接口最近 7 天流量/速率合计"],
+        p ["站点名称：", UseValue(ref = site_name)],
+        Grid(cols = 4) [
+            Kpi(label = "去重采样记录数") [UseValue(ref = site_stats.samples)],
+            Kpi(label = "入方向流量/速率合计（字节/秒）") [UseValue(ref = site_stats.in_total)],
+            Kpi(label = "出方向流量/速率合计（字节/秒）") [UseValue(ref = site_stats.out_total)],
+            Kpi(label = "双向流量/速率合计（字节/秒）") [UseValue(ref = site_stats.bidir_total)]
+        ]
+    ]
+};

@@ -1,0 +1,40 @@
+data latest_power = query! {
+    from(ic::SERVER_KPI as k)
+    |> connect(deny_none(k->device) as d)
+    |> project({
+        device_id: d.id,
+        device_name: d.name,
+        ip_address: d.ip_address,
+        ts: k.ts,
+        tenant: k.tenant_id,
+        power: k.system_power
+    })
+    |> top_per({device_id: $.device_id}, desc($.ts), 1, asc($.tenant))
+    |> filter($.power > Watts(800))
+    |> order_by(desc($.power), asc($.device_name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前设备功率大于 800 的服务器设备"],
+        Note(title = "统计口径") [
+            p ["设备功率取服务器整机 KPI（SERVER_KPI）的设备功率字段 system_power（Watts），不使用峰值功率或平均功率。"],
+            p ["“当前”取每台服务器设备按采样时间 ts 最新的一条采样的 system_power 值（最新一个采样值，不是一段时间平均）。"],
+            p ["筛选条件：该最新采样值 > 800 W（严格大于）；最新采样值为空的设备无法判断，不入选。"],
+            p ["设备范围为服务器设备；设备按设备身份去重，一台设备一行，列出设备名称、设备 IP、设备当前设备功率及对应采样时间。"]
+        ],
+        Table(data = latest_power, spec = {
+            title: "当前设备功率 > 800 W 的服务器设备",
+            columns: [$.device_name, $.ip_address, $.power, $.ts],
+            labels: {
+                device_name: "设备名称",
+                ip_address: "设备 IP",
+                power: "当前设备功率",
+                ts: "最新采样时间"
+            },
+            formats: {ts: {time_zone: TimeZone("UTC"), date_style: DateStyle::DateTime}}
+        }),
+        p ["符合条件的设备数：", UseValue(ref = latest_power.total_count), "。"]
+    ]
+};

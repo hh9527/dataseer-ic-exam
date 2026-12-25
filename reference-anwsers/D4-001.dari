@@ -1,0 +1,46 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data per_device = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> connect(deny_none(a->main_device) as dv)
+    |> group_by(dv)
+    |> project({device: dv.device_id, name: dv.name, domain: dv.resource_domain, n: count()})
+    |> order_by(desc($.n), asc($.device))
+    |> fit_to_view()
+};
+
+data alarm_total = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> count()
+};
+
+data unmatched = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> filter(!exists(a->main_device))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近一周每个设备的告警数量"],
+        Grid(cols = 3) [
+            Kpi(label = "最近一周告警数") [UseValue(ref = alarm_total)],
+            Kpi(label = "涉及设备数") [UseValue(ref = per_device.total_count)],
+            Kpi(label = "未匹配主设备的告警数") [UseValue(ref = unmatched)]
+        ],
+        Table(data = per_device, spec = {
+            columns: [$.name, $.domain, $.n],
+            labels: {name: "设备名称", domain: "资源域", n: "告警数"}
+        }),
+        Note(title = "统计口径") [
+            p ["时间范围：截至查询时刻的滚动一周（最近 7 天 [now-7天, now)），按告警发生时间 occur_utc 判断。"],
+            p ["告警范围：窗口内发生的告警均计入，包括已清除的告警。"],
+            p ["设备归属：按告警的主设备（main_device）归属，每条告警至多匹配一台主设备；未匹配主设备的告警单独计数，不进入设备清单。"],
+            p ["告警数：按主设备身份统计其告警条数，按告警数从高到低排序（并列时按设备身份升序）。"]
+        ]
+    ]
+};

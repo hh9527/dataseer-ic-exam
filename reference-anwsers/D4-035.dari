@@ -1,0 +1,79 @@
+data ctx = context! { now: Context::Now };
+data window = time_window(ctx.now, TimeZone("UTC"), {unit: TimeUnit::Hour, count: 24, mode: WindowMode::Complete});
+data w_start = window.start;
+data w_end = window.end;
+data hour_format = { time_zone: TimeZone("UTC"), date_style: DateStyle::DateTime };
+
+data iface_rank = query! {
+    from(ic::NETWORK_DEVICE as nd)
+    |> filter(nd.unified_status == ic::DeviceStatus::Normal || nd.unified_status == ic::DeviceStatus::Alarm)
+    |> connect(deny_none(nd->ports) as p)
+    |> connect(deny_none(p->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.inbound_byte_rate))
+    |> group_by({port_id: p.id, iface: p.name, device: nd.name})
+    |> project({
+        port_id: $.port_id,
+        device: $.device,
+        iface: $.iface,
+        mean_rate: avg(k.inbound_byte_rate),
+        samples: count()
+    })
+    |> order_by(desc($.mean_rate))
+    |> top(10, asc($.port_id))
+};
+
+data trend = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.inbound_byte_rate))
+    |> filter(exists(k.res_id, iface_rank.port_id))
+    |> group_by({port_id: k.res_id, hour: time_bucket(k.ts, BucketUnit::Hour)})
+    |> project({
+        port_id: $.port_id,
+        hour: $.hour,
+        rate: avg(k.inbound_byte_rate)
+    })
+    |> pivot({
+        index: $.hour,
+        columns: $.port_id,
+        values: $.rate,
+        max_columns: 10,
+        rank_columns: [desc(window_measure($.rate)), asc($.port_id)]
+    })
+    |> fit_to_view()
+};
+
+report trend_report = tree! {
+    Report(title = "在线网络设备接口接收速率趋势") [
+        h1 ["在线网络设备的接口接收速率趋势"],
+        Note(title = "统计口径") [
+            p ["在线网络设备：设备台账 unified_status 为 Normal（正常）或 Alarm（告警），即当前通信状态为在线的网络设备。"],
+            p ["接口：网络设备接口全量（物理接口 + 逻辑接口，NETWORK_PORT）。接收速率取入方向字节速率 inbound_byte_rate（字节/秒）。"],
+            p ["时间窗口：最近 24 个完整 UTC 小时，", UseValue(ref = w_start, format = hour_format), " 至 ", UseValue(ref = w_end, format = hour_format), "（左闭右开），按 UTC 小时桶分组。"],
+            p ["每个小时桶内，该接口的接收速率取该小时全部 inbound_byte_rate 采样的算术平均。"],
+            p ["接口过多时按窗口均值（窗口内该接口全部 inbound_byte_rate 采样的平均）降序选前 10 条接口（同值按接口 ID 升序），每条接口一条趋势线。"]
+        ],
+        LineChart(data = trend, spec = {
+            title: "在线网络设备接口接收速率趋势（最近 24 个完整 UTC 小时，按窗口均值前 10 条接口）",
+            x_label: "UTC 小时",
+            value_label: "入方向字节速率（字节/秒）",
+            value_labels: {port_id: $.port_id.lookup!(iface_rank, ["device", "iface"])},
+            formats: {hour: hour_format}
+        }),
+        h2 ["按窗口均值选出的前 10 条接口"],
+        Table(data = iface_rank, spec = {
+            title: "在线网络设备接口（按窗口均值前 10 条）",
+            columns: [$.device, $.iface, $.port_id, $.mean_rate, $.samples],
+            labels: {
+                device: "设备名称",
+                iface: "接口名称",
+                port_id: "接口 ID",
+                mean_rate: "窗口均值（入方向字节速率，字节/秒）",
+                samples: "窗口内采样记录数"
+            }
+        })
+    ]
+};
+
+answer tree! { Answer [UseReport(ref = trend_report)] };

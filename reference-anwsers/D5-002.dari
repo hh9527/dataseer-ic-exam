@@ -1,0 +1,19 @@
+data online_classes = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> filter(d.unified_status == ic::DeviceStatus::Normal)
+    |> group_by(deny_none(d.device_class))
+    |> project({device_class: d.device_class})
+    |> order_by(asc($.device_class))
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部当前正常在线的网络设备类别"],
+        Table(data = online_classes, spec = {
+            columns: [$.device_class],
+            labels: {device_class: "设备类别"}
+        })
+    ]
+};
