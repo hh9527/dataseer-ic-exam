@@ -1,0 +1,19 @@
+data rows = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> project({id: d.device_id, name: d.name, ip: d.ip_address, status: d.unified_status, vendor: d.manufacturer, domain: d.resource_domain, cls: d.resource_class})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["全网受管设备清单"],
+        p ["覆盖网络、服务器、存储（含 FC 交换机）、光接入（OLT 和 ONU）及协作设备。排除接入终端和分光器，协作设备厂商留空。按名称和标识升序，受展示上限限制，表内只列本页记录，命中总数含未展示部分。"],
+        Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
+        p ["表格每页展示 10 行，末页按实际余量展示。超过一页的记录因页面容量限制分批显示。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.id, $.ip, $.status, $.vendor, $.domain, $.cls],
+            labels: {name: "设备名称", id: "设备标识", ip: "管理IP", status: "统一状态", vendor: "厂商", domain: "所属域", cls: "分类"}
+        })
+    ]
+};

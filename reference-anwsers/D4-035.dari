@@ -6,16 +6,16 @@ data hour_format = { time_zone: TimeZone("UTC"), date_style: DateStyle::DateTime
 
 data iface_rank = query! {
     from(ic::NETWORK_DEVICE as nd)
-    |> filter(nd.unified_status == ic::DeviceStatus::Normal || nd.unified_status == ic::DeviceStatus::Alarm)
+    |> filter(nd.unified_status == ic::DeviceStatus::Normal)
     |> connect(deny_none(nd->ports) as p)
     |> connect(deny_none(p->kpis) as k)
     |> filter(in_range(k.ts, window))
     |> filter(is_some(k.inbound_byte_rate))
-    |> group_by({port_id: p.id, iface: p.name, device: nd.name})
+    |> group_by(p)
     |> project({
-        port_id: $.port_id,
-        device: $.device,
-        iface: $.iface,
+        port_id: p.id,
+        device: nd.name,
+        iface: p.name,
         mean_rate: avg(k.inbound_byte_rate),
         samples: count()
     })
@@ -48,7 +48,7 @@ report trend_report = tree! {
     Report(title = "在线网络设备接口接收速率趋势") [
         h1 ["在线网络设备的接口接收速率趋势"],
         Note(title = "统计口径") [
-            p ["在线网络设备：设备台账 unified_status 为 Normal（正常）或 Alarm（告警），即当前通信状态为在线的网络设备。"],
+            p ["在线网络设备：设备台账 unified_status 为 Normal（正常），即当前通信状态为在线的网络设备。"],
             p ["接口：网络设备接口全量（物理接口 + 逻辑接口，NETWORK_PORT）。接收速率取入方向字节速率 inbound_byte_rate（字节/秒）。"],
             p ["时间窗口：最近 24 个完整 UTC 小时，", UseValue(ref = w_start, format = hour_format), " 至 ", UseValue(ref = w_end, format = hour_format), "（左闭右开），按 UTC 小时桶分组。"],
             p ["每个小时桶内，该接口的接收速率取该小时全部 inbound_byte_rate 采样的算术平均。"],

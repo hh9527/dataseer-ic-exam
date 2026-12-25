@@ -1,0 +1,43 @@
+data nodes = query! {
+    from(ic::STORAGE_CONTROLLER as c)
+    |> connect(allow_none(c->device) as dev)
+    |> project({
+        id: c.id,
+        name: c.name,
+        device: dev.name,
+        role: c.role,
+        running: c.running_status,
+        health: c.health_status,
+        model: c.model,
+        firmware: c.firmware_version
+    })
+    |> order_by(asc($.device), asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["存储设备控制器（节点）信息"],
+        p ["以下为存储设备上的控制器（节点）台账信息，按所属存储设备、控制器名称排序。"],
+        Kpi(label = "控制器总数") [UseValue(ref = nodes.total_count)],
+        Table(data = nodes, spec = {
+            columns: [$.name, $.device, $.role, $.running, $.health, $.model, $.firmware],
+            labels: {
+                name: "控制器名称",
+                device: "所属存储设备",
+                role: "角色",
+                running: "运行状态",
+                health: "健康状态",
+                model: "型号",
+                firmware: "固件版本"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：存储设备上的控制器（存储节点）台账，每台控制器一行。"],
+                li ["通过控制器所属存储设备关联展示其宿主设备名称；无宿主匹配的控制器也会保留。"],
+                li ["信息字段包括控制器名称、所属存储设备、角色、运行状态、健康状态、型号与固件版本。"]
+            ]
+        ]
+    ]
+};

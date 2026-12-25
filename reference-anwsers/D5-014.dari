@@ -1,0 +1,21 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data yday = day_range(yesterday, ctx.tz);
+
+data over_devices = query! {
+    from(ic::NETWORK_SLOT as s)
+    |> connect(deny_none(s->device) as d)
+    |> connect(deny_none(s->board_kpis) as k)
+    |> filter(in_range(k.ts, yday))
+    |> group_by(s)
+    |> project({slot_id: s.id, device_id: d.id, avg_cpu: avg(k.cpu_usage)})
+    |> filter(deny_none($.avg_cpu > Percent(80)))
+    |> count_distinct($.device_id)
+};
+
+answer tree! {
+    Answer [
+        p ["按会话时区取昨天全天，按所属设备和单板身份计算各板平均值。同一设备有多块达标单板时只计一次。"],
+        Kpi(label = "昨天平均 CPU 利用率大于 80% 的单板所在设备数") [UseValue(ref = over_devices)]
+    ]
+};

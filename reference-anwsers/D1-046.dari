@@ -1,0 +1,17 @@
+data total = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> connect(deny_none(a->main_network_device) as d)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> connect(deny_none(d->tenant) as t)
+    |> filter(t.name == "江州市澄川精密制造有限公司")
+    |> filter(contains(d.id, "162291") || deny_none(contains(d.serial_number, "162291")))
+    |> count_distinct(d.id)
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司有告警的交换机"],
+        p ["按告警关联的交换机编号或序列号包含 162291 筛选，同一台设备只计一次。告警自身流水号不参与筛选。"],
+        Kpi(label = "符合条件的交换机数") [UseValue(ref = total)]
+    ]
+};

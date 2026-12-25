@@ -1,0 +1,18 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data window = time_range(at_time(yesterday, "06:30", ctx.tz), at_time(yesterday, "14:30", ctx.tz));
+
+data result = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> group_by({})
+    |> project({peak: max(k.outbound_byte_rate)})
+    |> into_one()
+};
+
+answer tree! {
+    Answer [
+        p ["按会话时区取昨天 06:30 至 14:30 的实际采样，含起点、不含终点。"],
+        Kpi(label = "全网接口最大发送速率（字节/秒）") [UseValue(ref = result.peak)]
+    ]
+};

@@ -1,0 +1,17 @@
+data link_count = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.mac_address == "9E-CB-73-D5-00-48")
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> connect(deny_none(d->links) as l)
+    |> filter(l.transmission_speed == "10000")
+    |> project({id: l.id})
+    |> count_distinct($.id)
+};
+
+answer tree! {
+    Answer [
+        p ["按链路标称速率 10000 Mbps 筛选，任一端匹配即纳入，按链路去重。"],
+        Kpi(label = "江州总部 MAC 为 9E-CB-73-D5-00-48 的网络设备关联的万兆物理链路数") [UseValue(ref = link_count)]
+    ]
+};

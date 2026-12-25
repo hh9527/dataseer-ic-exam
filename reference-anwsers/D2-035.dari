@@ -28,37 +28,24 @@ data top_site = query! {
     |> top(1)
 };
 
-data site_kpi = query! {
+# 接口采样的主键是端口、租户和时间。每个接口只取所属设备，站点排名只选一个站点，
+# 因此每条采样至多命中一次，直接计数和求和。
+data site_stats = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as dev)
     |> connect(deny_none(dev->site) as s)
     |> filter(exists(s.id, top_site.site))
-    |> group_by({port: k.res_id, tenant: k.tenant_id, ts: k.ts})
-    |> project({
-        port: $.port,
-        tenant: $.tenant,
-        ts: $.ts,
-        in_rate: sum(k.inbound_byte_rate),
-        out_rate: sum(k.outbound_byte_rate)
-    })
-};
-
-data site_stats = query! {
-    site_kpi
     |> group_by({})
     |> project({
         samples: count(),
-        in_total: sum($.in_rate),
-        out_total: sum($.out_rate),
-        bidir_total: sum($.in_rate) + sum($.out_rate)
+        in_total: sum(k.inbound_byte_rate),
+        out_total: sum(k.outbound_byte_rate),
+        bidir_total: sum(k.inbound_byte_rate) + sum(k.outbound_byte_rate)
     })
     |> into_one()
 };
-
-data site_row = query! { top_site |> into_opt() };
-data site_name = map_opt(site_row, $.site_name);
 
 answer tree! {
     Answer [
@@ -78,7 +65,6 @@ answer tree! {
         }),
 
         h2 ["3. 站点下网络设备接口最近 7 天流量/速率合计"],
-        p ["站点名称：", UseValue(ref = site_name)],
         Grid(cols = 4) [
             Kpi(label = "去重采样记录数") [UseValue(ref = site_stats.samples)],
             Kpi(label = "入方向流量/速率合计（字节/秒）") [UseValue(ref = site_stats.in_total)],

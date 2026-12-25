@@ -12,8 +12,8 @@ data top_ifaces = query! {
     |> connect(deny_none(p->device) as d)
     |> connect(deny_none(d->site) as st)
     |> filter(st.site_name == "江州总部")
-    |> group_by({iface_id: k.res_id, iface: k.interface_name, device: d.name})
-    |> project({iface_id: $.iface_id, iface: $.iface, device: $.device, avg_rate: avg(k.inbound_byte_rate), samples: count()})
+    |> group_by(p)
+    |> project({iface_id: p.id, iface: p.name, device: d.name, avg_rate: avg(k.inbound_byte_rate), samples: count()})
     |> order_by(desc($.avg_rate), asc($.iface_id))
     |> top(4)
 };

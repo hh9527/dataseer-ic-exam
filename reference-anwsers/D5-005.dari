@@ -1,0 +1,12 @@
+data result = query! {
+    from(ic::SERVER_DISK as d)
+    |> project({manufacturer: d.manufacturer})
+    |> count_distinct($.manufacturer)
+};
+
+answer tree! {
+    Answer [
+        p ["仅按服务器硬盘台账中已登记的厂商去重。"],
+        Kpi(label = "服务器硬盘的厂商数") [UseValue(ref = result)]
+    ]
+};

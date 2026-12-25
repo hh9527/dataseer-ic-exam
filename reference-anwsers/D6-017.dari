@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(30));
+
+data rows = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> connect(deny_none(d->main_alarms) as a)
+    |> filter(a.severity == ic::AlarmSeverity::Critical)
+    |> filter(in_range(a.occur_utc, window))
+    |> group_by(d)
+    |> project({id: d.device_id, name: d.name, domain: d.resource_domain, n: count()})
+    |> order_by(desc($.n))
+    |> top(5, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 30 天紧急告警最多的 5 台设备"],
+        p ["按告警发生时间统计各域设备的紧急告警，含已清除记录。并列按设备 ID 升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.domain, $.id, $.n],
+            labels: {name: "设备名称", domain: "设备域", id: "设备 ID", n: "紧急告警条数"}
+        })
+    ]
+};

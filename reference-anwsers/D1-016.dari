@@ -1,0 +1,31 @@
+data total = query! { from(ic::SERVER_OPTICAL_MODULE as m) |> count() };
+
+data dist = query! {
+    from(ic::SERVER_OPTICAL_MODULE as m)
+    |> group_by({status: m.health_status})
+    |> project({status: $.status, n: count()})
+    |> order_by(desc($.n), asc($.status))
+};
+
+answer tree! {
+    Answer [
+        h1 ["服务器光模块运行状态分布"],
+        Kpi(label = "服务器光模块总数") [UseValue(ref = total)],
+        PieChart(data = dist, spec = {
+            title: "服务器光模块运行状态分布",
+            x: $.status,
+            value: $.n
+        }),
+        Table(data = dist, spec = {
+            columns: [$.status, $.n],
+            labels: {status: "运行状态", n: "光模块数量"}
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：服务器上的光模块台账，每行一个光模块。"],
+                li ["运行状态：按服务器光模块的运行状态 operStatus 分档，模型中对应 health_status，不使用管理状态。"],
+                li ["按当前状态统计，不做时间过滤；每个光模块计 1 个。"]
+            ]
+        ]
+    ]
+};

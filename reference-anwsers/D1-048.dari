@@ -1,0 +1,21 @@
+data rows = query! {
+    from(ic::STORAGE_PORT as p)
+    |> filter(deny_none(convert!(p.operating_speed, BitsPerSecond) != p.bandwidth))
+    |> connect(allow_none(p->device) as d)
+    |> project({device: d.name, port: p.name, speed: p.operating_speed, bandwidth: p.bandwidth, id: p.id})
+    |> order_by(asc($.device), asc($.port), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["运行速率与登记带宽不一致的存储端口"],
+        p ["含存储阵列与 FC 交换机。运行速率按 1 Mbit/s 等于 1000000 bit/s 换算后比较，任一侧缺值则排除。明细受展示上限限制，按设备、端口和标识分页。"],
+        Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
+        p ["表格每页展示 10 行，末页按实际余量展示。超过一页的记录因页面容量限制分批显示。"],
+        Table(data = rows, spec = {
+            columns: [$.device, $.port, $.speed, $.bandwidth],
+            labels: {device: "存储设备", port: "端口", speed: "运行速率(Mbit/s)", bandwidth: "登记带宽(bit/s)"}
+        })
+    ]
+};

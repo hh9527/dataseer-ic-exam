@@ -1,0 +1,23 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data win = time_range(day_range(date_of(ctx.now, ctx.tz), ctx.tz).start, ctx.now);
+
+data rows = query! {
+    from(ic::DEVICE_MEMORY_SAMPLES as k)
+    |> filter(in_range(k.ts, win))
+    |> filter(k.site_name == "江州总部")
+    |> filter(k.memory_usage > Percent(80) && k.cpu_usage > Percent(80))
+    |> project({domain: k.resource_domain, id: k.device_id, name: k.name})
+    |> distinct()
+    |> order_by(asc($.name), asc($.domain), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部今天同一采样点内存和 CPU 利用率均超过 80% 的设备"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.domain],
+            labels: {name: "设备名称", domain: "资源域"}
+        })
+    ]
+};

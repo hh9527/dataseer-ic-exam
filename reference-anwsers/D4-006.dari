@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data rows = query! {
+    from(ic::DEVICE_MEMORY_SAMPLES as s)
+    |> filter(s.resource_domain == ic::ResourceDomain::NetworkDevice)
+    |> filter(in_range(s.ts, window))
+    |> project({device: s.device_id, name: s.name, ts: s.ts, usage: s.memory_usage})
+    |> top_per({device: $.device}, desc($.ts), 1)
+    |> filter(is_some($.usage))
+    |> order_by(desc($.usage), asc($.device))
+    |> top(10)
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前内存利用率最高的 10 台网络设备"],
+        p ["取查询时刻之前 24 小时内每台设备的最新采样，最新值缺失的设备不参与排名。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ts, $.usage],
+            labels: {name: "设备", ts: "最新采样时间", usage: "内存利用率"}, formats: {ts: stamp}
+        })
+    ]
+};

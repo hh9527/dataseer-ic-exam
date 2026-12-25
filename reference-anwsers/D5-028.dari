@@ -1,0 +1,13 @@
+data result = query! {
+    from(ic::SERVER_DEVICE as d)
+    |> filter(d.classification == ic::ServerClass::Rack)
+    |> filter(exists(d->processors as p, p.manufacturer == ic::Manufacturer::Intel))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["同一服务器装有多颗 Intel 处理器也只计一次。"],
+        Kpi(label = "装有 Intel 处理器的机架服务器数") [UseValue(ref = result)]
+    ]
+};

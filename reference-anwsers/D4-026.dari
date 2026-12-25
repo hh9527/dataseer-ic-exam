@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, minutes(60));
+
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data net_cpu_trend = query! {
+    from(ic::NETWORK_DEVICE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.cpu_usage))
+    |> group_by({ts: k.ts})
+    |> project({ts: $.ts, avg_cpu: avg(k.cpu_usage), samples: count()})
+    |> order_by(asc($.ts))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近一个小时网络设备平均 CPU 利用率趋势"],
+        p ["按实际采样时刻计算网络设备平均值。"],
+        if net_cpu_trend.total_count == 0 [p ["最近一小时没有有效采样。"]] else [
+            if net_cpu_trend.total_count == 1 [p ["只有一个有效采样时刻，无法判断变化方向。"]] else []
+        ],
+        Kpi(label = "有效采样时刻数") [UseValue(ref = net_cpu_trend.total_count)],
+        LineChart(data = net_cpu_trend, spec = {x: $.ts, value: $.avg_cpu, value_label: "平均 CPU 利用率", formats: {ts: stamp}})
+    ]
+};

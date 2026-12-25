@@ -1,0 +1,14 @@
+data alarm_count = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(a.severity == ic::AlarmSeverity::Major)
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+    |> connect(deny_none(a->main_network_device) as d)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["严重告警按重要档统计，每条告警计一次。"],
+        Kpi(label = "网络设备未清除的重要级别告警数") [UseValue(ref = alarm_count)]
+    ]
+};

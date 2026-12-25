@@ -1,0 +1,19 @@
+data rows = query! {
+    from(ic::TERMINAL_DEVICE as t)
+    |> filter(exists(t->access_network_device as d, d.name == "Acc-SW-01"))
+    |> group_by(deny_none(t.vendor))
+    |> project({vendor: t.vendor})
+    |> order_by(asc($.vendor))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["Acc-SW-01 接入终端的厂商"],
+        p ["按登记的接入关系统计，不限终端状态。"],
+        Table(data = rows, spec = {
+            columns: [$.vendor],
+            labels: {vendor: "终端厂商"}
+        })
+    ]
+};

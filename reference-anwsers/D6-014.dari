@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(30));
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by(o)
+    |> project({id: o.id, name: o.name, ip: o.ip_address, version: o.software_version, rate: avg(k.unreachable_rate)})
+    |> order_by(desc($.rate))
+    |> top(1, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 30 天平均不可达比率最高的 OLT 的软件版本"],
+        p ["软件版本取网元操作系统版本。逐台从全部有效采样求算术平均，缺样不补零。并列按设备 ID 升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ip, $.version],
+            labels: {name: "OLT 名称", ip: "管理 IP", version: "网元操作系统版本"}
+        })
+    ]
+};

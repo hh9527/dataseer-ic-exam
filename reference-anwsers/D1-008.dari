@@ -1,0 +1,25 @@
+data total = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> count()
+};
+
+data dist = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> group_by({domain: d.resource_domain, cls: d.resource_class})
+    |> project({domain: $.domain, cls: $.cls, n: count()})
+    |> order_by(desc($.n), asc($.domain), asc($.cls))
+};
+
+report summary = tree! {
+    Report(title = "全网设备类型分布") [
+        h1 ["全网设备类型分布"],
+        p ["网络、服务器、存储、光接入和协作设备各按身份计数。FC 交换机只归存储，光接入只计 OLT 和 ONU，排除终端和分光器。存储按子类，其余按各域设备分类。"],
+        Kpi(label = "受管设备总数") [UseValue(ref = total)],
+        Table(data = dist, spec = {
+            columns: [$.domain, $.cls, $.n],
+            labels: {domain: "资源域", cls: "设备类型", n: "设备数"}
+        })
+    ]
+};
+
+answer tree! { Answer [UseReport(ref = summary)] };

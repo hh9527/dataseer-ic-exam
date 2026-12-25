@@ -1,0 +1,44 @@
+data neighbors = query! {
+    from(ic::ALL_DEVICES as d)
+    |> filter(d.resource_domain == ic::ResourceDomain::NetworkDevice)
+    |> filter(d.name == "Core-SW-01")
+    |> connect(deny_none(d->links) as l)
+    |> connect(deny_none(l->attached_devices) as n)
+    |> filter(n.device_id != d.device_id)
+    |> group_by(n)
+    |> project({
+        id: n.device_id,
+        name: n.name,
+        domain: n.resource_domain,
+        cls: n.resource_class,
+        status: n.unified_status,
+        n_links: count()
+    })
+    |> order_by(asc($.name), asc($.domain), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["Core-SW-01 连接了哪些设备"],
+        Kpi(label = "与 Core-SW-01 有物理链路连接的设备数", note = "双向物理链路的对端设备，按设备去重，不含自身") [UseValue(ref = neighbors.total_count)],
+        Table(data = neighbors, spec = {
+            columns: [$.name, $.domain, $.cls, $.status, $.n_links],
+            labels: {
+                name: "设备名称",
+                domain: "资源域",
+                cls: "设备分类",
+                status: "设备统一状态",
+                n_links: "连接链路数"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["Core-SW-01 按网络设备名称精确匹配。"],
+                li ["通过物理链路（PHYSICAL_LINK）找到与 Core-SW-01 相连的对端设备，链路两端（A 端、Z 端）都算，排除 Core-SW-01 自身。"],
+                li ["对端设备按设备身份去重，同一台设备通过多条链路相连只列一次；连接链路数为其与 Core-SW-01 之间的物理链路条数。"],
+                li ["按当前链路台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

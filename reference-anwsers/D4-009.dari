@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data rows = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> filter(a.alarm_name == "配置变更未保存")
+    |> connect(deny_none(a->main_device) as d)
+    |> group_by(d)
+    |> project({device: d.device_id, name: d.name, domain: d.resource_domain, alarms: count()})
+    |> order_by(desc($.alarms), asc($.device))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 24 小时发生过配置变更未保存告警的设备"],
+        p ["按主设备身份去重，含已清除的告警。"],
+        Kpi(label = "设备数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.name, $.domain, $.device, $.alarms],
+            labels: {name: "设备", domain: "资源域", device: "设备标识", alarms: "告警条数"}
+        })
+    ]
+};

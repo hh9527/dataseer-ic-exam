@@ -1,0 +1,26 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, hours(1));
+
+data rows = query! {
+    from(ic::SERVER_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.peak_power))
+    |> connect(deny_none(k->device) as d)
+    |> group_by(d)
+    |> project({id: d.id, name: d.name, peak: max(k.peak_power)})
+    |> order_by(desc($.peak))
+    |> top(1, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 1 小时峰值功率最高的服务器"],
+        p ["逐台取窗口内最高峰值功率，并列按服务器 ID 升序取第一台。"],
+        if rows.total_count == 0 [p ["最近 1 小时没有可用于排名的服务器峰值功率采样。"]] else [
+            Table(data = rows, spec = {
+                columns: [$.id, $.name, $.peak],
+                labels: {id: "服务器 ID", name: "名称", peak: "峰值功率"}
+            })
+        ]
+    ]
+};

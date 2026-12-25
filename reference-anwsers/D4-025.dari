@@ -1,0 +1,23 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(3));
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> filter(in_subnet(o.ip_address_ipv4, "10.99.0.0/16") |> unwrap_or(False))
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by({day: time_bucket(k.ts, BucketUnit::Day, ctx.tz), olt: o.id})
+    |> project({day: $.day, olt: $.olt, rate: avg(k.unreachable_rate)})
+    |> pivot({index: $.day, columns: $.olt, values: $.rate, max_columns: 5,
+              rank_columns: [desc(first_last_decline($.rate)), asc($.olt)]})
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["10.99.0.0/16 网段近 72 小时不可达比率降幅最大的 5 台 OLT"],
+        p ["按客户端自然日计算有效采样均值，缺采日留空。至少有两天有效且首日均值高于末日的设备参与排名，按百分点降幅降序、设备 ID 升序选线。"],
+        LineChart(data = rows, spec = {value_label: "日均不可达比率", formats: {day: {time_zone: ctx.tz, date_style: DateStyle::Date}}})
+    ]
+};

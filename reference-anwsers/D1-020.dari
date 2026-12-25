@@ -1,0 +1,19 @@
+data total = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(exists(d->accessed_terminals))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["接入了终端的网络设备数"],
+        Kpi(label = "接入了终端的网络设备数", note = "存在接入终端的网络设备，按设备去重") [UseValue(ref = total)],
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：网络设备中，有接入终端通过其接入的设备（终端的接入设备关系指向该网络设备）。"],
+                li ["按设备身份去重计数，每台设备计 1 个。"],
+                li ["按当前终端与设备台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

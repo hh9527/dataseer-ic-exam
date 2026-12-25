@@ -1,0 +1,18 @@
+data ranked = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> filter(is_some(d.capacity))
+    |> project({id: d.id, name: d.name, value: d.capacity})
+    |> order_by(asc($.value), asc($.id))
+    |> nth(3)
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前总容量第三低的存储设备"],
+        p ["全部存储子类型均纳入，排除缺失值。按台账总容量升序排列，并列按设备标识升序，取第 3 位。候选不足时该名次为空。"],
+        Table(data = ranked, spec = {
+            columns: [$.name, $.id, $.value],
+            labels: {name: "存储设备", id: "设备标识", value: "总容量"}
+        })
+    ]
+};

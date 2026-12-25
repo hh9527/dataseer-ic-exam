@@ -1,0 +1,71 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data hits = query! {
+    from(ic::NETWORK_DEVICE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->device) as d)
+    |> filter(k.cpu_usage > Percent(98))
+    |> group_by(d)
+    |> project({id: d.id, name: d.name, n: count()})
+    |> filter($.n > 5)
+};
+
+data devices = query! {
+    hits
+    |> order_by(desc($.n), asc($.id))
+    |> fit_to_view()
+};
+
+data samples = query! {
+    from(ic::NETWORK_DEVICE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->device) as d)
+    |> filter(exists(d.id, hits.id))
+    |> project({ts: k.ts, id: d.id, name: d.name, value: k.cpu_usage})
+};
+
+data details = query! {
+    samples
+    |> order_by(asc($.ts), asc($.id))
+    |> fit_to_view()
+};
+
+data names = query! {
+    samples
+    |> project({value: $.id, label: $.name})
+    |> distinct()
+    |> order_by(asc($.value))
+    |> top(100)
+};
+
+data series = query! {
+    samples
+    |> group_by({id: $.id, ts: $.ts})
+    |> project({id: $.id, ts: $.ts, value: avg($.value)})
+    |> pivot({index: $.ts, columns: $.id, values: $.value})
+    |> fit_to_view({columns: [desc(window_measure($.value)), asc($.id)]})
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近一天 CPU 利用率超过 98% 多于 5 次的网络设备趋势"],
+        Kpi(label = "达标设备数") [UseValue(ref = devices.total_count)],
+        Table(data = devices, spec = {
+            columns: [$.name, $.id, $.n],
+            labels: {name: "设备", id: "设备标识", n: "超过98%的次数"}
+        }),
+        p ["最近 24 小时含起点、不含查询时刻。按设备保留原始采样时刻，同一时刻重复采样在图中取均值。超过十条曲线时按窗口均值选线，明细按时间分页。"],
+        LineChart(data = series, spec = {
+            title: "最近一天 CPU 利用率超过 98% 多于 5 次的网络设备趋势",
+            value_label: "CPU利用率(%)",
+            value_labels: {id: $.id.lookup!(names, ["label"])},
+            formats: {ts: {time_zone: ctx.tz, date_style: DateStyle::DateTime}}
+        }),
+        Kpi(label = "采样点数") [UseValue(ref = details.total_count)],
+        Table(data = details, spec = {
+            columns: [$.ts, $.name, $.id, $.value],
+            labels: {ts: "采样时间", name: "设备", id: "设备标识", value: "CPU利用率(%)"}
+        })
+    ]
+};

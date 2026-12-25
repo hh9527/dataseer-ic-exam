@@ -1,0 +1,33 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data confirmed = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+    |> filter(is_some(a.acknowledge_utc))
+    |> project({
+        alarm_name: a.alarm_name,
+        acknowledge_user: a.acknowledge_user,
+        acknowledge_utc: a.acknowledge_utc,
+        seq: a.alarm_sequence_number
+    })
+};
+
+data confirmed_count = query! { confirmed |> count() };
+data confirmed_list = query! {
+    confirmed
+    |> order_by(desc($.acknowledge_utc), asc($.seq))
+    |> top(20)
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前未清除告警中最近确认的 20 条"],
+        p ["按确认时间从晚到早排列，同一时刻按告警序号升序。"],
+        Kpi(label = "已确认告警总数") [UseValue(ref = confirmed_count)],
+        Table(data = confirmed_list, spec = {
+            columns: [$.seq, $.alarm_name, $.acknowledge_user, $.acknowledge_utc],
+            labels: {seq: "告警序号", alarm_name: "告警名称", acknowledge_user: "确认人", acknowledge_utc: "确认时间"},
+            formats: {acknowledge_utc: stamp}
+        })
+    ]
+};

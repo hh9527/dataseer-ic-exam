@@ -1,0 +1,17 @@
+data omci_link_count = query! {
+    from(ic::PON_OLT as o)
+    |> filter(o.software_version == "V3.2")
+    |> connect(deny_none(o->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> connect(deny_none(o->links) as l)
+    |> filter(l.created_from == ic::PhysicalLinkSource::Omci)
+    |> project({id: l.id})
+    |> count_distinct($.id)
+};
+
+answer tree! {
+    Answer [
+        p ["按网元操作系统版本和链路发现方式筛选，任一端匹配即纳入，按链路去重。"],
+        Kpi(label = "江州总部 V3.2 OLT 的 OMCI 物理链路数") [UseValue(ref = omci_link_count)]
+    ]
+};

@@ -1,0 +1,17 @@
+data normal_links = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.software_version == "V3.2")
+    |> connect(deny_none(d->tenant) as t)
+    |> filter(t.name == "江州市澄川精密制造有限公司")
+    |> connect(deny_none(d->links) as l)
+    |> filter(l.status == ic::PhysicalLinkStatus::Normal)
+    |> project({id: l.id})
+    |> count_distinct($.id)
+};
+
+answer tree! {
+    Answer [
+        p ["按网元操作系统版本筛选，任一端匹配即纳入，同一链路只计一次。"],
+        Kpi(label = "江州市澄川精密制造有限公司 V3.2 网络设备的正常物理链路数") [UseValue(ref = normal_links)]
+    ]
+};

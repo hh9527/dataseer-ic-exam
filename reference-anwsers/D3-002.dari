@@ -1,0 +1,37 @@
+data ref = query! {
+    from(ic::SERVER_DEVICE as d)
+    |> filter(d.name == "江州计算-01")
+    |> project({name: d.name, id: d.id, value: d.product_name})
+};
+
+data reference = query! {
+    ref
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+data matches = query! {
+    from(ic::SERVER_DEVICE as d)
+    |> filter(exists(d.product_name, ref.value))
+    |> filter(!exists(d.id, ref.id))
+    |> project({name: d.name, id: d.id, value: d.product_name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["与江州计算-01型号相同的设备"],
+        p ["按名称精确定位参照设备。在服务器中按型号完整匹配，排除参照设备自身。"],
+        h2 ["参照设备"],
+        Table(data = reference, spec = {
+            columns: [$.name, $.id, $.value],
+            labels: {name: "设备名称", id: "设备标识", value: "型号"}
+        }),
+        Kpi(label = "匹配设备数") [UseValue(ref = matches.total_count)],
+        Table(data = matches, spec = {
+            columns: [$.name, $.id, $.value],
+            labels: {name: "设备名称", id: "设备标识", value: "型号"}
+        })
+    ]
+};

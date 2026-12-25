@@ -1,0 +1,19 @@
+data rows = query! {
+    from(ic::TERMINAL_DEVICE as t)
+    |> filter(t.mac_address == "9E-CB-73-D2-00-17")
+    |> connect(allow_none(t->access_network_device) as d)
+    |> project({id: t.id, terminal: t.name, switch_name: d.name, port: t.access_port_name})
+    |> order_by(asc($.terminal), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["终端 D2-同MAC终端-01 的接入交换机与端口"],
+        p ["MAC 地址 9E-CB-73-D2-00-17 对应多个终端。下表列出全部匹配项，接入端口保留登记原名。"],
+        Table(data = rows, spec = {
+            columns: [$.terminal, $.switch_name, $.port],
+            labels: {terminal: "终端名称", switch_name: "接入交换机", port: "接入端口"}
+        })
+    ]
+};

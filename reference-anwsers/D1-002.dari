@@ -1,0 +1,20 @@
+data total = query! {
+    from(ic::POWER_SUPPLIES as p)
+    |> filter((p.unified_health_status == ic::PowerAndSlotHealthStatus::Normal) |> unwrap_or(False))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["正常电源的数量"],
+        Kpi(label = "正常电源数", note = "健康状态为“正常”的电源数量") [UseValue(ref = total)],
+        Note(title = "统计口径") [
+            ul [
+                li ["电源范围：电源全集，覆盖网络电源插槽、服务器电源模块和存储电源模块。"],
+                li ["正常判定：按电源健康状态为“正常”（Normal）判断。"],
+                li ["计数方式：按电源自身身份计数，每个电源计 1 个。"],
+                li ["存储电源的健康状态与运行状态相互独立，本口径只按健康状态“正常”统计。"]
+            ]
+        ]
+    ]
+};

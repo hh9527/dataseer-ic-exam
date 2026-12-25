@@ -1,0 +1,29 @@
+data device_agg = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> connect(deny_none(d->main_alarms) as a)
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+    |> filter(
+        a.alarm_name == "管理通道不可达"
+        || a.alarm_name == "链路质量下降"
+        || a.alarm_name == "配置变更未保存"
+    )
+    |> group_by(d)
+    |> project({id: d.id, device_name: d.name, ip_address: d.ip_address,
+                unified_status: d.unified_status, alarm_count: count()})
+    |> order_by(desc($.alarm_count), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部当前命中任一指定告警的交换机"],
+        p ["仅统计尚未清除的管理通道不可达、链路质量下降或配置变更未保存告警，每台交换机只列一次。"],
+        Table(data = device_agg, spec = {
+            columns: [$.device_name, $.ip_address, $.unified_status, $.alarm_count],
+            labels: {device_name: "交换机", ip_address: "管理地址", unified_status: "状态", alarm_count: "告警数"}
+        })
+    ]
+};

@@ -1,0 +1,17 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(30));
+
+data alarm_count = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> filter(contains(a.alarm_source_name, "Core-SW"))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近一个月网元名称包含 Core-SW 的告警数量"],
+        p ["按发生时间计数，含已清除告警。"],
+        Kpi(label = "告警条数") [UseValue(ref = alarm_count)]
+    ]
+};

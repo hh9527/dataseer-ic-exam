@@ -1,0 +1,20 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data min_value = query! {
+    from(ic::PON_OLT as o)
+    |> filter(o.product_name == "MA5800")
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by({})
+    |> project({rate: min(k.unreachable_rate)})
+    |> into_one()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近7天设备型号为 MA5800 的 OLT 的不可达比率最小值"],
+        Kpi(label = "实际采样最小值") [UseValue(ref = min_value.rate)]
+    ]
+};

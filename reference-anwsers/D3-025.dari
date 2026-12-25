@@ -1,0 +1,40 @@
+data ref = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.ip_address == "10.136.252.182")
+    |> project({id: d.id, name: d.name, ip: d.ip_address})
+};
+
+data reference = query! {
+    ref
+    |> order_by(asc($.id))
+    |> fit_to_view()
+};
+
+data matches = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.software_version < "V3.2")
+    |> filter(!exists(d.id, ref.id))
+    |> project({name: d.name, id: d.id, version: d.software_version, kind: d.device_class})
+    |> order_by(asc($.version), asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["与 10.136.252.182 同大类且网元操作系统版本低于 V3.2 的设备"],
+        p ["按 IP 精确定位网络设备。候选覆盖全部网络设备分类，排除参照设备自身和缺失版本，按字符串字典序严格比较网元操作系统版本。"],
+        Table(data = reference, spec = {
+            columns: [$.name, $.ip],
+            labels: {name: "参照网络设备", ip: "管理IP"}
+        }),
+        if reference.total_count > 0 [
+            Kpi(label = "符合条件的网络设备数") [UseValue(ref = matches.total_count)],
+            Table(data = matches, spec = {
+                columns: [$.name, $.id, $.kind, $.version],
+                labels: {name: "网络设备", id: "设备标识", kind: "分类", version: "网元操作系统版本"}
+            })
+        ] else [
+            p ["未找到该 IP 对应的网络设备，无法确定参照大类。"]
+        ]
+    ]
+};

@@ -1,0 +1,19 @@
+data rows = query! {
+    from(ic::SERVER_POWER_SUPPLY as p)
+    |> filter(p.rated_power > Watts(240))
+    |> connect(deny_none(p->device) as d)
+    |> group_by(d)
+    |> project({id: d.id, name: d.name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["至少一块电源额定功率大于 240 W 的设备"],
+        Table(data = rows, spec = {
+            columns: [$.name],
+            labels: {name: "设备名称"}
+        })
+    ]
+};

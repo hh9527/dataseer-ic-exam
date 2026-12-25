@@ -1,0 +1,20 @@
+data total = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter((a.severity == ic::AlarmSeverity::Critical) |> unwrap_or(False))
+    |> filter((a.cleared == ic::AlarmCleared::Uncleared) |> unwrap_or(False))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前紧急告警条数"],
+        Kpi(label = "当前紧急告警", note = "告警级别为紧急、且当前未清除的告警记录条数") [UseValue(ref = total)],
+        Note(title = "统计口径") [
+            ul [
+                li ["告警范围：当前告警（活跃告警），只统计未清除的记录，已清除的告警不计入。"],
+                li ["紧急告警：告警级别为“紧急”（Critical）。"],
+                li ["按告警记录条数计数，每一条告警计 1 条。"]
+            ]
+        ]
+    ]
+};

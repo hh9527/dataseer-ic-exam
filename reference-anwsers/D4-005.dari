@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, minutes(60));
+
+data rows = query! {
+    from(ic::DEVICE_CPU_SAMPLES as s)
+    |> filter(in_range(s.ts, window))
+    |> filter(s.site_name == "江州总部")
+    |> filter(is_some(s.cpu_usage))
+    |> group_by({device: s.device_id, name: s.name, domain: s.resource_domain})
+    |> project({device: $.device, name: $.name, domain: $.domain, usage: max(s.cpu_usage), samples: count()})
+    |> order_by(desc($.usage), asc($.device))
+    |> top(2)
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部最近一小时 CPU 峰值前两台设备"],
+        p ["按设备统计有效采样，利用率相同按设备身份升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.domain, $.usage, $.samples],
+            labels: {name: "设备", domain: "资源域", usage: "CPU 峰值", samples: "有效采样数"}
+        })
+    ]
+};

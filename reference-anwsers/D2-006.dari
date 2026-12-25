@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data rows = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(a.severity == ic::AlarmSeverity::Major)
+    |> filter(in_range(a.occur_utc, window))
+    |> connect(deny_none(a->main_server_device) as d)
+    |> filter(exists(d->site as s, s.site_name == "江州总部"))
+    |> group_by(d)
+    |> project({id: d.id, name: d.name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部近 7 天发生过重要告警的服务器（含已清除）"],
+        Table(data = rows, spec = {
+            columns: [$.name],
+            labels: {name: "设备名称"}
+        })
+    ]
+};

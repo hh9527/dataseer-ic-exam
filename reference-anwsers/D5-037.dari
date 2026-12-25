@@ -1,0 +1,14 @@
+data result = query! {
+    from(ic::SERVER_DEVICE as d)
+    |> filter(d.classification == ic::ServerClass::Rack)
+    |> filter(in_subnet(d.ip_address_ipv4, "10.136.0.0/16"))
+    |> connect(deny_none(d->main_alarms) as a)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["统计当前告警快照中的全部记录，含已清除告警。"],
+        Kpi(label = "10.136 网段机架服务器的告警条数") [UseValue(ref = result)]
+    ]
+};

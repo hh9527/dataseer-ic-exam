@@ -1,0 +1,26 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+data window = rolling_range(ctx.now, days(7));
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> filter(in_subnet(o.ip_address_ipv4, "10.136.0.0/16"))
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> project({id: o.id, name: o.name, ts: k.ts, rate: k.unreachable_rate})
+    |> order_by(desc($.rate))
+    |> top(3, asc($.ts), asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["10.136 网段 OLT 最近 7 天不可达比率最高的 3 次采样"],
+        p ["全网段统一排名，同一台 OLT 可以多次入榜。比率相同按采样时间、设备 ID 升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ts, $.rate],
+            formats: {ts: ts_format},
+            labels: {name: "OLT 名称", ts: "采样时刻", rate: "不可达比率"}
+        })
+    ]
+};

@@ -1,0 +1,23 @@
+data anchor = query! {
+    from(ic::PON_DEVICE as p)
+    |> filter(p.name == "10.88.0.91")
+    |> project({subnet_id: p.parent_subnet_id})
+};
+
+data rows = query! {
+    from(ic::PON_ONU as o)
+    |> filter(exists(o.parent_subnet_id, anchor.subnet_id))
+    |> project({id: o.id, name: o.name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["与名称为 10.88.0.91 的 PON 设备同子网的 ONU"],
+        Table(data = rows, spec = {
+            columns: [$.name],
+            labels: {name: "ONU 名称"}
+        })
+    ]
+};

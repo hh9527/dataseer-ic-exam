@@ -1,0 +1,19 @@
+data rows = query! {
+    from(ic::TERMINAL_DEVICE as t)
+    |> connect(deny_none(t->access_network_device) as d)
+    |> group_by(d)
+    |> project({device: d.id, name: d.name, terminals: count_distinct(t.id)})
+    |> order_by(desc($.terminals), asc($.device))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["各网络设备接入的终端数"],
+        p ["只列有终端接入的网络设备，按终端身份去重计数。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.device, $.terminals],
+            labels: {name: "网络设备", device: "设备标识", terminals: "接入终端数"}
+        })
+    ]
+};

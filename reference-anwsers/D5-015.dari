@@ -1,0 +1,23 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data window = day_range(yesterday, ctx.tz);
+
+data result = query! {
+    from(ic::SERVER_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.average_power))
+    |> group_by(k)
+    |> project({power: avg(k.average_power)})
+    |> group_by({})
+    |> project({sampled: count(), matched: count_if(deny_none($.power > Watts(10000)))})
+    |> into_one()
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天平均功率大于 10000 W 的服务器数"],
+        p ["按会话时区取昨天全天，逐台计算服务器平均功率。"],
+        Kpi(label = "达标服务器数") [UseValue(ref = result.matched)],
+        if result.sampled == 0 [p ["昨天没有有效功率采样。"]] else [if result.matched == 0 [p ["昨天有有效采样，所有服务器的平均功率均未超过 10000 W。"]] else []]
+    ]
+};

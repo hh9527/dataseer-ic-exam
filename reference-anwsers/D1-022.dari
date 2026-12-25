@@ -1,0 +1,19 @@
+data total = query! {
+    from(ic::SERVER_DISK as d)
+    |> filter((d.media_type == ic::ServerDiskMediaType::HardDiskDrive) |> unwrap_or(False))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["机械硬盘数量"],
+        Kpi(label = "机械硬盘数", note = "服务器硬盘中介质类型为“机械硬盘”的硬盘") [UseValue(ref = total)],
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：仅统计服务器硬盘。存储盘分类没有 HDD 档，不能由 SAS 或 SATA 接口推断为机械盘。"],
+                li ["“机械硬盘”取服务器硬盘介质类型的“机械硬盘”（HardDiskDrive）这一档；叠瓦式磁记录、固态硬盘另有分档，不计入。"],
+                li ["按当前硬盘台账快照，每块硬盘计 1 块。"]
+            ]
+        ]
+    ]
+};

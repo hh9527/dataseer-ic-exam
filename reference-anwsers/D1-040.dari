@@ -1,0 +1,37 @@
+data devices = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter((s.site_name == "江州总部") |> unwrap_or(False))
+    |> project({
+        id: d.device_id,
+        name: d.name,
+        ip: d.ip_address,
+        domain: d.resource_domain,
+        cls: d.resource_class
+    })
+    |> order_by(asc($.name), asc($.domain), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部下的设备名称、IP 地址和分类"],
+        Kpi(label = "江州总部下的设备数", note = "站点为江州总部的受管设备") [UseValue(ref = devices.total_count)],
+        Table(data = devices, spec = {
+            columns: [$.name, $.ip, $.domain, $.cls],
+            labels: {
+                name: "设备名称",
+                ip: "IP 地址",
+                domain: "资源域",
+                cls: "设备分类"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["按所属站点精确匹配江州总部，覆盖网络、服务器、存储（含 FC 交换机）和光接入 OLT/ONU。协作设备未提供站点关系，无法按站点筛选。"],
+                li ["分类同时给出资源域（资源域枚举）与设备分类（各域的设备分类 / 子类）。"],
+                li ["按设备名称排序；按当前台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

@@ -1,0 +1,21 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+data alarm_count = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> connect(deny_none(d->tenant) as t)
+    |> filter(t.name == "江州市澄川精密制造有限公司")
+    |> filter(d.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlashStorageDevice)
+    |> filter(d.device_version == "OceanStor 1.1.0.SPH8")
+    |> connect(deny_none(d->main_alarms) as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司闪存存储近 7 天告警数"],
+        p ["按台账主设备关系归属告警，仅以序列号上报且未解析到设备的记录未计入。"],
+        p ["按存储台账的设备版本（version）精确匹配 OceanStor 1.1.0.SPH8，按发生时间统计，含已清除告警。"],
+        Kpi(label = "告警条数") [UseValue(ref = alarm_count)]
+    ]
+};

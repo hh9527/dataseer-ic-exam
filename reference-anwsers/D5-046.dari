@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(30));
+
+data onu_list = query! {
+    from(ic::PON_ONU_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->onu) as o)
+    |> group_by(o)
+    |> project({device_id: o.id, name: o.name, avg_out_util: avg(k.outbound_bandwidth_utilization)})
+    |> filter(($.avg_out_util > Percent(10)) |> unwrap_or(False))
+    |> order_by(desc($.avg_out_util), asc($.name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 30 天平均发送带宽利用率超过 10% 的 ONU"],
+        p ["逐台计算有效采样的算术平均值，缺样不补零。"],
+        Table(data = onu_list, spec = {
+            columns: [$.device_id, $.name, $.avg_out_util],
+            labels: {device_id: "ONU ID", name: "ONU 名称", avg_out_util: "平均发送带宽利用率"}
+        })
+    ]
+};

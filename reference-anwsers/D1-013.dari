@@ -1,0 +1,53 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data samples = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter(d.name == "Core-SW-01")
+    |> project({ts: k.ts, id: p.id, name: p.name, value: k.inbound_byte_rate})
+};
+
+data details = query! {
+    samples
+    |> order_by(asc($.ts), asc($.id))
+    |> fit_to_view()
+};
+
+data names = query! {
+    samples
+    |> project({value: $.id, label: $.name})
+    |> distinct()
+    |> order_by(asc($.value))
+    |> top(100)
+};
+
+data series = query! {
+    samples
+    |> group_by({id: $.id, ts: $.ts})
+    |> project({id: $.id, ts: $.ts, value: avg($.value)})
+    |> pivot({index: $.ts, columns: $.id, values: $.value})
+    |> fit_to_view({columns: [desc(window_measure($.value)), asc($.id)]})
+};
+
+report summary = tree! {
+    Report(title = "Core-SW-01 最近一天接口接收速率趋势") [
+        h1 ["Core-SW-01 最近一天接口接收速率趋势"],
+        p ["最近 24 小时含起点、不含查询时刻。按接口保留原始采样时刻，同一时刻重复采样在图中取均值。超过十条曲线时按窗口均值选线，明细按时间分页。"],
+        LineChart(data = series, spec = {
+            title: "Core-SW-01 最近一天接口接收速率趋势",
+            value_label: "接收速率(B/s)",
+            value_labels: {id: $.id.lookup!(names, ["label"])},
+            formats: {ts: {time_zone: ctx.tz, date_style: DateStyle::DateTime}}
+        }),
+        Kpi(label = "采样点数") [UseValue(ref = details.total_count)],
+        Table(data = details, spec = {
+            columns: [$.ts, $.name, $.id, $.value],
+            labels: {ts: "采样时间", name: "接口", id: "接口标识", value: "接收速率(B/s)"}
+        })
+    ]
+};
+
+answer tree! { Answer [UseReport(ref = summary)] };

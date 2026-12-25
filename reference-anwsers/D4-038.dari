@@ -1,0 +1,23 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data window = rolling_range(ctx.now, days(30));
+
+data rows = query! {
+    from(ic::NETWORK_DEVICE_KPI as k)
+    |> connect(deny_none(k->device) as d)
+    |> filter(d.name == "Core-SW-01")
+    |> filter(in_range(k.ts, window))
+    |> project({ts: k.ts, rate: k.cpu_usage})
+    |> order_by(asc($.ts))
+    |> fit_to_view()
+};
+
+report trend_report = tree! {
+    Report(title = "Core-SW-01 近 30 天整机 CPU 利用率") [
+        p ["滚动窗口从 ", UseValue(ref = window.start, format = stamp), " 起至 ", UseValue(ref = window.end, format = stamp), " 前。按实际采样时刻展示，缺值不补零。"],
+        LineChart(data = rows, spec = {x: $.ts, value: $.rate, value_label: "CPU 利用率", formats: {ts: stamp}}),
+        Table(data = rows, spec = {labels: {ts: "采样时间", rate: "CPU 利用率"}, formats: {ts: stamp}})
+    ]
+};
+
+answer tree! { Answer [UseReport(ref = trend_report)] };

@@ -1,0 +1,19 @@
+data rows = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> connect(allow_none(d->ports) as a)
+    |> group_by(d)
+    |> project({id: d.id, name: d.name, n: count(a.id)})
+    |> order_by(desc($.n), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["每个网络设备的接口数量"],
+        p ["没有接口的网络设备也列出，数量记为 0。"],
+        Table(data = rows, spec = {
+            columns: [$.id, $.name, $.n],
+            labels: {id: "网络设备 ID", name: "网络设备名称", n: "接口数"}
+        })
+    ]
+};

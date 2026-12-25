@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data rows = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> connect(deny_none(a->main_server_device) as d)
+    |> filter(d.manufacturer == ic::Manufacturer::Huawei)
+    |> project({device: d.name, alarm: a.alarm_name, severity: a.severity, ts: a.occur_utc, id: a.alarm_sequence_number})
+    |> order_by(desc($.ts), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["华为服务器最近一天的告警"],
+        p ["按告警主设备关系筛选华为服务器。仅凭序列号上报且未关联到主设备的记录可能遗漏。取最近 24 小时内发生的告警，含起点、不含查询时刻，已清除的也计入。"],
+        Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.device, $.alarm, $.severity, $.ts, $.id],
+            labels: {device: "设备", alarm: "告警名称", severity: "级别", ts: "发生时间", id: "告警流水号"}
+        })
+    ]
+};

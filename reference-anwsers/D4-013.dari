@@ -1,0 +1,20 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(30));
+
+data avg_value = query! {
+    from(ic::PON_OLT as o)
+    |> filter(in_subnet(o.ip_address_ipv4, "10.99.0.0/16") |> unwrap_or(False))
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by({})
+    |> project({rate: avg(k.unreachable_rate)})
+    |> into_one()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近30天 10.99 网段下 OLT 的不可达比率平均值"],
+        Kpi(label = "实际采样平均值") [UseValue(ref = avg_value.rate)]
+    ]
+};

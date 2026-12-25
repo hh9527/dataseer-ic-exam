@@ -1,0 +1,28 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data rows = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+    |> connect(deny_none(a->main_network_device) as d)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> project({seq: a.alarm_sequence_number, alarm: a.alarm_name, level: a.severity,
+                occurred: a.occur_utc, cleared: a.cleared, device: d.name})
+    |> order_by(desc($.occurred), asc($.seq))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部交换机当前未清除告警"],
+        p ["按台账主设备关系归属告警，仅以序列号上报且未解析到设备的记录未计入。"],
+        p ["仅列当前未清除的告警，不限发生时间。"],
+        Kpi(label = "告警条数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.device, $.alarm, $.level, $.occurred, $.cleared, $.seq],
+            labels: {device: "交换机", alarm: "告警名称", level: "级别", occurred: "发生时间", cleared: "清除状态", seq: "告警序号"},
+            formats: {occurred: stamp}
+        })
+    ]
+};

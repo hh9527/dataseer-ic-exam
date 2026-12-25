@@ -1,0 +1,19 @@
+data rows = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> filter(exists(d->tenant as t, t.name == "江州市澄川精密制造有限公司"))
+    |> group_by(allow_none(d.resource_class))
+    |> project({category: d.resource_class, n: count()})
+    |> order_by(desc($.n), asc($.category))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司设备分类统计"],
+        p ["按业务分类统计全部受管设备，包含离线设备，排除接入终端。"],
+        Table(data = rows, spec = {
+            columns: [$.category, $.n],
+            labels: {category: "设备分类", n: "设备数"}
+        })
+    ]
+};

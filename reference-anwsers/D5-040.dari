@@ -1,0 +1,21 @@
+data by_severity = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+    |> connect(deny_none(a->main_network_device) as d)
+    |> filter(in_subnet(d.ip_address_ipv4, "10.0.0.0/8"))
+    |> group_by(deny_none(a.severity))
+    |> project({severity: $.severity, n: count()})
+    |> include_empty()
+    |> order_by(desc($.n), asc($.severity))
+};
+
+answer tree! {
+    Answer [
+        h1 ["10 网段网络设备的未清除告警分布"],
+        p ["按告警严重级别统计，没有未清除告警的级别记为 0。"],
+        Table(data = by_severity, spec = {
+            columns: [$.severity, $.n],
+            labels: {severity: "告警级别", n: "告警条数"}
+        })
+    ]
+};

@@ -1,0 +1,33 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data qualified = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> group_by(d)
+    |> project({id: d.id, mean: avg(k.inbound_bandwidth_utilization)})
+    |> filter(deny_none($.mean > Percent(90)))
+};
+
+data rows = query! {
+    from(ic::NETWORK_PORT as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter(exists(d.id, qualified.id))
+    |> project({device: d.name, name: p.name, id: p.id, kind: p.interface_type})
+    |> order_by(asc($.device), asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["平均接口流入带宽利用率超过 90% 的网络设备接口"],
+        p ["按设备汇总最近 24 小时的所有有效接口采样，均值严格超过 90% 时列出该设备的全部接口，包括无采样接口。"],
+        Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.device, $.name, $.id, $.kind],
+            labels: {device: "网络设备", name: "接口", id: "接口标识", kind: "接口类型"}
+        })
+    ]
+};

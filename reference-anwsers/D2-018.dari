@@ -1,0 +1,26 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data win = day_range(yesterday, ctx.tz);
+
+data rows = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(a.severity == ic::AlarmSeverity::Critical)
+    |> filter(in_range(a.occur_utc, win))
+    |> connect(deny_none(a->main_device) as d)
+    |> connect(deny_none(d->site) as s)
+    |> group_by(s)
+    |> project({site: s.id, name: s.site_name})
+    |> order_by(asc($.name), asc($.site))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天发生紧急告警的设备所属站点"],
+        p ["按客户端时区的昨日自然日统计，含已清除的紧急告警。"],
+        Table(data = rows, spec = {
+            columns: [$.name],
+            labels: {name: "站点"}
+        })
+    ]
+};

@@ -1,0 +1,53 @@
+data hits = query! {
+    from(ic::ALL_DEVICES as d)
+    |> filter((d.serial_number == "1111111111112") |> unwrap_or(False))
+    |> connect(allow_none(d->site) as s)
+    |> connect(allow_none(d->tenant) as t)
+    |> project({
+        name: d.name,
+        device_id: d.device_id,
+        domain: d.resource_domain,
+        cls: d.resource_class,
+        status: d.unified_status,
+        ip: d.ip_address,
+        mac: d.mac_address,
+        manufacturer: d.manufacturer,
+        model: d.model,
+        serial: d.serial_number,
+        site: s.site_name,
+        tenant: t.name
+    })
+    |> order_by(asc($.name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["序列号为 1111111111112 的设备信息"],
+        Kpi(label = "匹配设备数", note = "设备台账全集中序列号为 1111111111112 的设备") [UseValue(ref = hits.total_count)],
+        Table(data = hits, spec = {
+            columns: [$.name, $.device_id, $.domain, $.cls, $.status, $.ip, $.mac, $.manufacturer, $.model, $.serial, $.site, $.tenant],
+            labels: {
+                name: "设备名称",
+                device_id: "设备 ID",
+                domain: "资源域",
+                cls: "设备分类",
+                status: "设备统一状态",
+                ip: "IP 地址",
+                mac: "MAC 地址",
+                manufacturer: "厂商",
+                model: "型号",
+                serial: "序列号",
+                site: "所属站点",
+                tenant: "所属租户"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["按设备台账全集中序列号精确匹配“1111111111112”。"],
+                li ["设备信息含名称、设备 ID、资源域、设备分类、统一状态、IP/MAC、厂商、型号、序列号、所属站点和租户。"],
+                li ["按当前台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

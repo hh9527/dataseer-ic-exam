@@ -1,0 +1,22 @@
+data rows = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(d.ip_address == "172.16.37.2")
+    |> connect(deny_none(d->a_end_links) as l)
+    |> filter(l.direction == ic::PhysicalLinkDirection::Bidirectional)
+    |> project({id: l.id, link: l.name, peer: l.z_device_name, address: l.z_device_ip})
+    |> order_by(asc($.address), asc($.link), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部交换机 172.16.37.2 作为 A 端的双向链路"],
+        Table(data = rows, spec = {
+            columns: [$.address, $.peer, $.link],
+            labels: {address: "Z 端网元 IP", peer: "Z 端网元", link: "物理链路"}
+        })
+    ]
+};

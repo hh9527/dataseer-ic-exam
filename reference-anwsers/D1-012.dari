@@ -1,0 +1,35 @@
+data total = query! {
+    from(ic::PHYSICAL_LINK as l)
+    |> filter((l.status == ic::PhysicalLinkStatus::Fault) |> unwrap_or(False))
+    |> connect(deny_none(l->attached_devices) as d)
+    |> count_distinct(d.device_id)
+};
+
+data by_domain = query! {
+    from(ic::PHYSICAL_LINK as l)
+    |> filter((l.status == ic::PhysicalLinkStatus::Fault) |> unwrap_or(False))
+    |> connect(deny_none(l->attached_devices) as d)
+    |> group_by({domain: d.resource_domain})
+    |> project({domain: $.domain, n: count_distinct(d.device_id)})
+    |> order_by(desc($.n), asc($.domain))
+};
+
+answer tree! {
+    Answer [
+        h1 ["异常（故障）状态链路的设备数量"],
+        Kpi(label = "故障链路涉及的设备数", note = "链路状态为“故障”的链路两端设备，按设备去重") [UseValue(ref = total)],
+        h2 ["按资源域分布"],
+        Table(data = by_domain, spec = {
+            columns: [$.domain, $.n],
+            labels: {domain: "资源域", n: "设备数"}
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["异常状态：只取链路状态为“故障”（Fault）的物理链路；离线、未知、未管理状态不计入。"],
+                li ["设备数量：取故障链路两端连接的设备，按设备身份去重，同一台设备只计 1 台（不数链路条数）。"],
+                li ["链路两端设备都计入，设备来自链路两端设备台账（协作设备无物理链路关系）。"],
+                li ["按当前链路状态判断，不查历史记录。"]
+            ]
+        ]
+    ]
+};

@@ -1,0 +1,18 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data today = date_of(ctx.now, ctx.tz);
+data day_start = day_range(today, ctx.tz).start;
+data cutoff = at_time(today, "11:40", ctx.tz);
+
+data server_count = query! {
+    from(ic::SERVER_DEVICE as s)
+    |> filter(s.create_time >= day_start && s.create_time < ctx.now && s.create_time < cutoff)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["今天11点40分之前添加的服务器设备数量"],
+        p ["今天零点起统计到 11:40 或查询时刻，以较早者为准，不含终点。"],
+        Kpi(label = "服务器台数") [UseValue(ref = server_count)]
+    ]
+};

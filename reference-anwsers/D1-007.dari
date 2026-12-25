@@ -1,0 +1,18 @@
+data rows = query! {
+    from(ic::TERMINAL_DEVICE as t)
+    |> project({id: t.id, name: t.name, ip: t.ip_address, status: t.status})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["接入终端列表"],
+        p ["列出终端台账中的全部终端，采用终端自身的当前接入状态。"],
+        Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ip, $.status],
+            labels: {name: "终端名称", ip: "IP地址", status: "接入状态"}
+        })
+    ]
+};

@@ -1,0 +1,27 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+data window = rolling_range(ctx.now, days(30));
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> filter(o.product_name == "MA5800")
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> project({id: o.id, name: o.name, ip: o.ip_address, ts: k.ts, rate: k.unreachable_rate})
+    |> wide_per({id: $.id, name: $.name, ip: $.ip}, desc($.rate), asc($.ts), 3)
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["型号为 MA5800 的 OLT 最近 30 天不可达比率前三次采样"],
+        p ["每台 OLT 一行，比率相同时按采样时刻从早到晚排列。不足三次的名次留空，没有有效采样的设备不列出。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ip, $.ts_1, $.rate_1, $.ts_2, $.rate_2, $.ts_3, $.rate_3],
+            formats: {ts_1: ts_format, ts_2: ts_format, ts_3: ts_format},
+            labels: {name: "OLT 名称", ip: "管理 IP", ts_1: "第 1 名采样时刻", rate_1: "第 1 名不可达比率", ts_2: "第 2 名采样时刻", rate_2: "第 2 名不可达比率", ts_3: "第 3 名采样时刻", rate_3: "第 3 名不可达比率"}
+        })
+    ]
+};

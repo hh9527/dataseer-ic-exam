@@ -1,0 +1,19 @@
+data flash_alarm_devices = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> filter(d.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlashStorageDevice)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "D5-统计口径测试站点")
+    |> filter(exists(d->main_alarms as a,
+        (a.alarm_name == "存储管理通道异常"
+            || a.alarm_name == "存储控制服务异常"
+            || a.alarm_name == "存储复制链路异常")
+        && a.cleared == ic::AlarmCleared::Uncleared))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["仅计企业闪存存储设备。存储管理通道异常、存储控制服务异常、存储复制链路异常任一告警未清除即计入，每台只计一次。"],
+        Kpi(label = "D5-统计口径测试站点命中指定告警的闪存存储设备数") [UseValue(ref = flash_alarm_devices)]
+    ]
+};

@@ -1,0 +1,48 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+data today = date_of(ctx.now, ctx.tz);
+data win = time_range(day_range(today, ctx.tz).start, ctx.now);
+
+data hits = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, win))
+    |> filter(k.outbound_bandwidth_utilization > Percent(98))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> project({
+        ts: k.ts,
+        port: k.res_id,
+        tenant: k.tenant_id,
+        device_id: d.id,
+        device_name: d.name,
+        interface_name: p.name,
+        outbound_util: k.outbound_bandwidth_utilization
+    })
+    |> distinct()
+};
+
+data hit_total = query! { hits |> count() };
+data device_total = query! { hits |> count_distinct($.device_id) };
+
+data page = query! {
+    hits
+    |> order_by(desc($.outbound_util), desc($.ts), asc($.port), asc($.tenant))
+    |> top(20)
+};
+
+answer tree! {
+    Answer [
+        h1 ["今天接口流出带宽利用率大于 98% 的设备与时间点"],
+        p ["口径：“今天”按客户端时区从今天零点到查询时刻，截至 ", UseValue(ref = ctx.now, format = ts_format), "；接口流出带宽利用率取 NETWORK_INTERFACE_KPI 的 outbound_bandwidth_utilization，筛选大于 98%（严格大于）；一条命中记录为一个采样时间点对应的设备与接口。"],
+        Grid(cols = 2) [
+            Kpi(label = "命中采样点数") [UseValue(ref = hit_total)],
+            Kpi(label = "命中设备台数") [UseValue(ref = device_total)]
+        ],
+        h2 ["按流出利用率降序展示前 20 条，利用率相同取较晚采样，随后按接口和租户身份升序"],
+        Table(data = page, spec = {
+            columns: [$.ts, $.device_name, $.interface_name, $.port, $.outbound_util],
+            labels: {ts: "时间点", device_name: "设备名称", interface_name: "接口", port: "接口标识", outbound_util: "流出带宽利用率"},
+            formats: {ts: ts_format}
+        })
+    ]
+};

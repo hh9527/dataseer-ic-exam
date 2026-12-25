@@ -1,0 +1,28 @@
+data counts = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> connect(deny_none(d->accessed_terminals) as t)
+    |> group_by(d)
+    |> project({id: d.id, n: count()})
+};
+
+data rows = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
+    |> project({id: d.device_id, name: d.name})
+    |> connect(allow_none(counts) as c)
+    |> project({id: $.id, name: $.name, n: c.n})
+    |> project({id: $.id, name: $.name, n: $.n |> unwrap_or(0)})
+    |> order_by(desc($.n), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["每个交换机的接入终端数量"],
+        p ["按登记的接入关系计数，不限终端状态。没有接入终端的交换机记为 0。"],
+        Table(data = rows, spec = {
+            columns: [$.id, $.name, $.n],
+            labels: {id: "交换机 ID", name: "交换机名称", n: "接入终端数"}
+        })
+    ]
+};

@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data window = time_range(at_time(yesterday, "06:30", ctx.tz), at_time(yesterday, "14:30", ctx.tz));
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by(o)
+    |> project({id: o.id, name: o.name, ip: o.ip_address, rate: avg(k.unreachable_rate)})
+    |> order_by(asc($.rate))
+    |> top(1, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天 06:30 至 14:30 平均不可达比率最低的 OLT"],
+        p ["按会话时区取昨天 06:30 至 14:30，含起点、不含终点。逐台从全部有效采样求算术平均，缺样不补零。并列按设备 ID 升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ip, $.rate],
+            labels: {name: "OLT 名称", ip: "管理 IP", rate: "平均不可达比率"}
+        })
+    ]
+};

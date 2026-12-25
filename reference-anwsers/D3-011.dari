@@ -1,0 +1,38 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data means = query! {
+    from(ic::SERVER_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->device) as d)
+    |> filter(is_some(k.memory_usage))
+    |> group_by(d)
+    |> project({id: d.id, name: d.name, mean: avg(k.memory_usage), samples: count()})
+};
+
+data baseline = query! {
+    from(means as m)
+    |> group_by({})
+    |> project({mean: avg(m.mean)})
+    |> into_one()
+};
+
+data matches = query! {
+    from(means as m)
+    |> filter(deny_none(m.mean > baseline.mean))
+    |> order_by(desc($.mean), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["全网最近 7 天平均内存利用率超过参照均值的服务器"],
+        p ["最近 7 天含起点、不含查询时刻。先按设备对有效采样求平均，再对全网内有采样的服务器均值等权平均。"],
+        Kpi(label = "全网内存利用率参照均值") [UseValue(ref = baseline.mean)],
+        Kpi(label = "严格超过参照值的设备数") [UseValue(ref = matches.total_count)],
+        Table(data = matches, spec = {
+            columns: [$.name, $.id, $.mean, $.samples],
+            labels: {name: "设备名称", id: "设备标识", mean: "平均利用率", samples: "采样数"}
+        })
+    ]
+};

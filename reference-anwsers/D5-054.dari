@@ -1,0 +1,23 @@
+data counts = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> group_by({})
+    |> project({
+        s: count_if(starts_with_exact(d.product_name, "S") |> unwrap_or(False)),
+        ce: count_if(starts_with_exact(d.product_name, "CE") |> unwrap_or(False))
+    })
+    |> into_one()
+};
+
+data series_counts = table([{series: "S", n: counts.s}, {series: "CE", n: counts.ce}]);
+
+answer tree! {
+    Answer [
+        h1 ["网络交换机系列分布"],
+        p ["按型号的大写前缀分类，空值、小写及其他前缀均不计入。"],
+        Table(data = series_counts, spec = {
+            columns: [$.series, $.n],
+            labels: {series: "系列", n: "数量"}
+        })
+    ]
+};

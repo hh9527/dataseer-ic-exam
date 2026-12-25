@@ -1,0 +1,31 @@
+data server = query! {
+    from(ic::SERVER_DISK as d)
+    |> group_by({})
+    |> project({
+        ssd: count_if(d.media_type == ic::ServerDiskMediaType::SolidStateDrive),
+        hdd: count_if(d.media_type == ic::ServerDiskMediaType::HardDiskDrive
+            || d.media_type == ic::ServerDiskMediaType::ShingledMagneticRecording)
+    })
+    |> into_one()
+};
+
+data ssd_storage = query! {
+    from(ic::STORAGE_DISK as d)
+    |> filter(d.disk_type == ic::StorageDiskType::Ssd || d.disk_type == ic::StorageDiskType::SsdCardOrNvmeSsd)
+    |> count()
+};
+
+data ssd_total = do { server.ssd + ssd_storage };
+
+data rows = table([{kind: "SSD", n: ssd_total}, {kind: "HDD", n: server.hdd}]);
+
+answer tree! {
+    Answer [
+        h1 ["SSD 与 HDD 数量"],
+        p ["SSD 合并服务器和存储盘，HDD 只计服务器机械盘（含叠瓦盘）。"],
+        Table(data = rows, spec = {
+            columns: [$.kind, $.n],
+            labels: {kind: "盘型", n: "数量"}
+        })
+    ]
+};

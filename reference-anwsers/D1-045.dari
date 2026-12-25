@@ -1,0 +1,47 @@
+data links = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter((d.ip_address == "10.136.253.12") |> unwrap_or(False))
+    |> filter((d.device_class == ic::DeviceClass::Lsw) |> unwrap_or(False))
+    |> connect(deny_none(d->site) as s)
+    |> filter((s.site_name == "江州总部") |> unwrap_or(False))
+    |> connect(deny_none(d->links) as l)
+    |> filter((l.created_from == ic::PhysicalLinkSource::Lldp) |> unwrap_or(False))
+    |> group_by(l)
+    |> project({
+        id: l.id,
+        name: l.name,
+        a_dev: l.a_device_name,
+        a_port: l.a_port_name,
+        z_dev: l.z_device_name,
+        z_port: l.z_port_name,
+        status: l.status
+    })
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部下 IP 10.136.253.12 的网络交换机上由 LLDP 发现的物理链路数量"],
+        Kpi(label = "LLDP 发现的物理链路数", note = "该网络交换机上来源为 LLDP 发现的物理链路，按链路身份去重") [UseValue(ref = links.total_count)],
+        Table(data = links, spec = {
+            columns: [$.name, $.a_dev, $.a_port, $.z_dev, $.z_port, $.status],
+            labels: {
+                name: "链路名称",
+                a_dev: "A 端设备",
+                a_port: "A 端接口",
+                z_dev: "Z 端设备",
+                z_port: "Z 端接口",
+                status: "链路状态"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["设备：IP 地址为 10.136.253.12、设备分类为网络交换机（Lsw）、所属站点为江州总部的网络设备。"],
+                li ["物理链路：该设备关联的物理链路（设备侧 links 关系）。"],
+                li ["LLDP 发现：链路来源（created_from）为“LLDP发现”（Lldp）。"],
+                li ["按链路身份去重计数，每条链路计 1 条；按当前链路台账快照。"]
+            ]
+        ]
+    ]
+};

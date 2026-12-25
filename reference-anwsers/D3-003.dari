@@ -1,0 +1,37 @@
+data ref = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> filter(d.name == "存储阵列-01")
+    |> project({name: d.name, id: d.id, value: d.device_version})
+};
+
+data reference = query! {
+    ref
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+data matches = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> filter(exists(d.device_version, ref.value))
+    |> filter(!exists(d.id, ref.id))
+    |> project({name: d.name, id: d.id, value: d.device_version})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["与存储阵列-01登记版本相同的设备"],
+        p ["按名称精确定位参照设备。在存储设备（含 FC 交换机）中按登记版本完整匹配，排除参照设备自身。"],
+        h2 ["参照设备"],
+        Table(data = reference, spec = {
+            columns: [$.name, $.id, $.value],
+            labels: {name: "设备名称", id: "设备标识", value: "登记版本"}
+        }),
+        Kpi(label = "匹配设备数") [UseValue(ref = matches.total_count)],
+        Table(data = matches, spec = {
+            columns: [$.name, $.id, $.value],
+            labels: {name: "设备名称", id: "设备标识", value: "登记版本"}
+        })
+    ]
+};

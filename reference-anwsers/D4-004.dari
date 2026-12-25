@@ -11,6 +11,7 @@ data hits = query! {
     |> filter(s.site_name == "江州总部")
     |> group_by(p)
     |> project({
+        port_id: p.id,
         port_name: p.name,
         device_name: d.name,
         site_name: s.site_name,
@@ -22,7 +23,7 @@ data hits = query! {
 
 data page = query! {
     hits
-    |> order_by(asc($.avg_util), asc($.port_name))
+    |> order_by(asc($.avg_util), asc($.port_name), asc($.port_id))
     |> fit_to_view()
 };
 

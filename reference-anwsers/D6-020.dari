@@ -1,0 +1,27 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data window = time_range(at_time(yesterday, "06:30", ctx.tz), at_time(yesterday, "14:30", ctx.tz));
+
+data rows = query! {
+    from(ic::NETWORK_PORT as p)
+    |> connect(allow_none(p->device) as d)
+    |> connect(deny_none(p->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.inbound_byte_rate))
+    |> group_by(p)
+    |> project({id: p.id, device: d.name, port: p.name, rate: avg(k.inbound_byte_rate)})
+    |> filter(deny_none($.rate > BytesPerSecond(100)))
+    |> order_by(desc($.rate))
+    |> top(10, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天 06:30 至 14:30 平均接收速率超过 100 字节/秒的前 10 个端口"],
+        p ["按会话时区取左闭右开窗口，每个接口按实际有效采样求平均，并列按接口 ID 升序。先求均值，再按原始字节/秒判断阈值。"],
+        Table(data = rows, spec = {
+            columns: [$.device, $.port, $.id, $.rate],
+            labels: {device: "所属设备", port: "接口名称", id: "接口 ID", rate: "平均接收速率（字节/秒）"}
+        })
+    ]
+};

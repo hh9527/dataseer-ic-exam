@@ -1,0 +1,20 @@
+data rows = query! {
+    from(ic::NETWORK_PORT as p)
+    |> filter(p.operational_status == ic::PortOperationalStatus::Down)
+    |> connect(deny_none(p->device) as d)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> group_by(d)
+    |> project({id: d.id, name: d.name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前至少有一个接口运行状态为 Down 的交换机"],
+        Table(data = rows, spec = {
+            columns: [$.name],
+            labels: {name: "设备名称"}
+        })
+    ]
+};

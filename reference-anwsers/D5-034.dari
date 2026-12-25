@@ -1,0 +1,12 @@
+data result = query! {
+    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
+    |> filter(exists(d->site as s, s.site_name == "江州总部"))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["统计网络、服务器、存储（含 FC 交换机）和光接入设备，不限状态。协作设备没有站点归属。"],
+        Kpi(label = "江州总部设备台数") [UseValue(ref = result)]
+    ]
+};

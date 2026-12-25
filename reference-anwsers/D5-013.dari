@@ -1,0 +1,15 @@
+data over_servers = query! {
+    from(ic::SERVER_POWER_SUPPLY as p)
+    |> connect(deny_none(p->device) as d)
+    |> group_by(d)
+    |> project({device_id: d.id, avg_rated: avg(p.rated_power)})
+    |> filter(($.avg_rated > Watts(500)) |> unwrap_or(False))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["按每台服务器所装电源的台账额定功率求平均，无需按昨天筛选。"],
+        Kpi(label = "电源平均额定功率大于 500 W 的服务器数") [UseValue(ref = over_servers)]
+    ]
+};

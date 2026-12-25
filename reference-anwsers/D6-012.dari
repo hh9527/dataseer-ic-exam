@@ -1,0 +1,27 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(30));
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(k.unreachable_rate >= Percent(0.7659))
+    |> group_by(o)
+    |> project({manufacturer: o.manufacturer, hits: count()})
+    |> filter($.hits > 1)
+    |> project({manufacturer: $.manufacturer})
+    |> distinct()
+    |> order_by(asc($.manufacturer))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 30 天不可达比率至少两次达到 0.7659% 的 OLT 厂商"],
+        p ["逐台统计达到阈值的采样次数，筛选出至少两次达标的 OLT，同一厂商只列一次。"],
+        Table(data = rows, spec = {
+            columns: [$.manufacturer],
+            labels: {manufacturer: "厂商"}
+        })
+    ]
+};

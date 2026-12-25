@@ -1,0 +1,51 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data means = query! {
+    from(ic::NETWORK_DEVICE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->device) as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "D3-等值站点")
+    |> filter(is_some(k.cpu_usage))
+    |> group_by(d)
+    |> project({id: d.id, name: d.name, mean: avg(k.cpu_usage), samples: count()})
+};
+
+data baseline = query! {
+    from(means as m)
+    |> group_by({})
+    |> project({mean: avg(m.mean)})
+    |> into_one()
+};
+
+data matches = query! {
+    from(means as m)
+    |> filter(deny_none(m.mean > baseline.mean))
+    |> order_by(desc($.mean), asc($.id))
+    |> fit_to_view()
+};
+
+data comparison = query! {
+    means
+    |> order_by(asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["D3-等值站点最近 7 天平均CPU利用率超过参照均值的网络设备"],
+        p ["最近 7 天含起点、不含查询时刻。先按设备对有效采样求平均，再对D3-等值站点内有采样的网络设备均值等权平均。"],
+        Kpi(label = "D3-等值站点CPU利用率参照均值") [UseValue(ref = baseline.mean)],
+        Kpi(label = "严格超过参照值的设备数") [UseValue(ref = matches.total_count)],
+        Table(data = matches, spec = {
+            columns: [$.name, $.id, $.mean, $.samples],
+            labels: {name: "设备名称", id: "设备标识", mean: "平均利用率", samples: "采样数"}
+        }),
+        p ["下表列出站点内各设备的均值。均值全都等于站点平均时，严格大于的设备为零。"],
+        Table(data = comparison, spec = {
+            columns: [$.name, $.mean],
+            labels: {name: "站内设备", mean: "平均CPU利用率"}
+        })
+    ]
+};

@@ -1,0 +1,32 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(7));
+
+data peaks = query! {
+    from(ic::PON_OLT as o)
+    |> filter(o.admin_status == ic::PonDeviceAdminStatus::Active)
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> group_by(o)
+    |> project({device_id: o.id, peak: max(k.cpu_usage)})
+};
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> filter(o.admin_status == ic::PonDeviceAdminStatus::Active)
+    |> project({device_id: o.id, name: o.name})
+    |> connect(allow_none(peaks) as p)
+    |> project({id: $.device_id, name: $.name, peak: p.peak})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["激活的 OLT 最近 7 天最高 CPU 利用率"],
+        p ["按管理状态筛选，缺少有效采样时留空。"],
+        Table(data = rows, spec = {
+            columns: [$.id, $.name, $.peak],
+            labels: {id: "OLT ID", name: "OLT 名称", peak: "最高 CPU 利用率"}
+        })
+    ]
+};

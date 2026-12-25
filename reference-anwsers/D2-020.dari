@@ -1,0 +1,54 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data win = time_range(at_time(yesterday, "06:30", ctx.tz), at_time(yesterday, "14:30", ctx.tz));
+
+data online = query! {
+    from(ic::NETWORK_ONLINE_KPI as k)
+    |> filter(in_range(k.ts, win))
+    |> connect(deny_none(k->device) as d)
+    |> filter(d.name == "Core-SW-01")
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> project({
+        ts: k.ts,
+        online_rate: k.online_rate
+    })
+};
+
+data online_total = query! { online |> count() };
+
+data online_stat = query! {
+    online
+    |> group_by({})
+    |> project({avg_rate: avg($.online_rate), min_rate: min($.online_rate), max_rate: max($.online_rate)})
+    |> into_one()
+};
+
+data online_page = query! {
+    online
+    |> order_by(asc($.ts))
+    |> fit_to_view()
+};
+
+report trend_report = tree! {
+    Report(title = "Core-SW-01 昨日在线率") [
+        h1 ["江州总部 Core-SW-01 昨天 06:30 至 14:30 的在线率趋势"],
+        p ["口径：“核心网络设备”指名为 Core-SW-01 的网络设备（位于江州总部）；“昨天”按客户端时区划界，窗口为当地昨天 06:30 至 14:30（左闭右开），即 ", UseValue(ref = win.start, format = ts_format), " 至 ", UseValue(ref = win.end, format = ts_format), "；在线率取网络设备在线率指标 NETWORK_ONLINE_KPI 的 online_rate，按采样时刻逐点展示（采样级，不聚合）。"],
+        Grid(cols = 3) [
+            Kpi(label = "采样点数") [UseValue(ref = online_total)],
+            Kpi(label = "平均在线率") [UseValue(ref = online_stat.avg_rate)],
+            Kpi(label = "最低在线率") [UseValue(ref = online_stat.min_rate)]
+        ],
+        LineChart(data = online_page, spec = {
+            x: $.ts,
+            value: $.online_rate,
+            title: "Core-SW-01 在线率趋势（昨天 06:30–14:30）",
+            x_label: "采样时间",
+            value_label: "在线率",
+            formats: {ts: ts_format}
+        })
+    ]
+};
+
+answer tree! { Answer [UseReport(ref = trend_report)] };

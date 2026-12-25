@@ -1,0 +1,44 @@
+data onus = query! {
+    from(ic::PON_OLT as o)
+    |> filter(o.name == "光接入设备-01")
+    |> connect(deny_none(o->onus) as u)
+    |> connect(allow_none(u->site) as site)
+    |> project({
+        id: u.id,
+        name: u.name,
+        status: u.unified_status,
+        admin: u.admin_status,
+        ip: u.ip_address,
+        model: u.product_name,
+        serial: u.serial_number,
+        site: site.site_name
+    })
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["光接入设备-01 下挂的 ONU"],
+        Kpi(label = "下挂 ONU 数", note = "以光接入设备-01（OLT）为父 OLT 的光网络单元") [UseValue(ref = onus.total_count)],
+        Table(data = onus, spec = {
+            columns: [$.name, $.status, $.admin, $.ip, $.model, $.serial, $.site],
+            labels: {
+                name: "ONU 名称",
+                status: "设备统一状态",
+                admin: "管理状态",
+                ip: "IP 地址",
+                model: "型号",
+                serial: "序列号",
+                site: "所属站点"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["光接入设备-01 按 OLT（光线路终端）设备名称精确匹配。"],
+                li ["“下挂的 ONU”：以该 OLT 为父 OLT 的光网络单元（OLT 的 onus 关系）。"],
+                li ["按 ONU 名称排序；按当前台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

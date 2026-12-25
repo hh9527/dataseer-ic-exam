@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data window = day_range(yesterday, ctx.tz);
+
+data rows = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> connect(deny_none(d->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.cpu_usage))
+    |> group_by(d)
+    |> project({id: d.id, name: d.name, ip: d.ip_address, category: d.device_type, mean: avg(k.cpu_usage)})
+    |> order_by(desc($.mean))
+    |> top(3, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天平均 CPU 利用率最高的 3 台存储设备"],
+        p ["按会话时区取昨天全天，存储设备含 FC 交换机。按设备对窗口内有效采样求平均，无有效采样的设备不参与排名。并列按设备 ID 升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ip, $.category, $.mean],
+            labels: {name: "设备名称", ip: "管理 IP", category: "设备类型", mean: "平均 CPU 利用率"}
+        })
+    ]
+};

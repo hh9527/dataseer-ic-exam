@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data window = day_range(yesterday, ctx.tz);
+
+data rows = query! {
+    from(ic::AP_RADIO_SSID_KPI as k)
+    |> connect(allow_none(k->device) as d)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.connected_terminals))
+    |> top_per({instance: k.res_id}, desc(k.connected_terminals), 1, asc(k.ts), asc(k.tenant_id))
+    |> project({id: k.res_id, ap: d.name, ssid: k.ssid_name, peak: k.connected_terminals})
+    |> order_by(desc($.peak))
+    |> top(3, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天单次连接终端数最高的 3 个 AP 射频 SSID 实例"],
+        p ["按会话时区取昨天全天，同名实例分别计算。每个实例取峰值采样所在行的 AP 和 SSID 名称，峰值重复时取最早记录。同峰值的实例按标识升序排列。"],
+        Table(data = rows, spec = {
+            columns: [$.ap, $.ssid, $.id, $.peak],
+            labels: {ap: "AP 名称", ssid: "SSID 名称", id: "实例标识", peak: "连接终端数峰值"}
+        })
+    ]
+};

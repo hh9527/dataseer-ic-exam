@@ -1,0 +1,49 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+
+data hit_ifaces = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter((d.ip_address == "10.137.171.74") |> unwrap_or(False))
+    |> filter((k.outbound_byte_rate > BytesPerSecond(250)) |> unwrap_or(False))
+    |> group_by(p)
+    |> project({
+        id: p.id,
+        port: p.name,
+        n_high: count(),
+        max_rate: max(k.outbound_byte_rate),
+        avg_rate: avg(k.outbound_byte_rate)
+    })
+    |> order_by(desc($.max_rate), asc($.port), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["IP 地址 10.137.171.74 的设备：最近一天发送速率大于 2kbps 的接口数量"],
+        p ["最近 1 天（从查询时刻往前滚 24 小时，含起点不含终点，截至 ", UseValue(ref = ctx.now, format = ts_format), "）内出现过发送速率大于 2 kbps 的接口，同一接口只算一次。"],
+        Kpi(label = "发送速率大于 2kbps 的接口数量", note = "最近 24 小时窗口内出现过发送速率 > 2 kbps 采样的接口数") [UseValue(ref = hit_ifaces.total_count)],
+        h2 ["达标接口明细"],
+        Table(data = hit_ifaces, spec = {
+            columns: [$.port, $.n_high, $.max_rate, $.avg_rate],
+            labels: {
+                port: "接口名称",
+                n_high: "达标采样点数",
+                max_rate: "最大发送速率",
+                avg_rate: "达标采样平均发送速率"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["设备：网络设备台账中 IP 地址为 10.137.171.74 的设备；接口为其网络接口。"],
+                li ["发送速率：接口发送方向的字节速率（每秒发送的字节数，outbound 字节速率）。"],
+                li ["阈值：2 kbps = 每秒 250 字节；窗口内出现过发送速率 > 250 字节/秒 的采样的接口即达标。"],
+                li ["时间窗口：最近 1 天（从查询时刻往前滚 24 小时，含起点不含终点）。"],
+                li ["同一接口只算一次；按接口身份去重。"]
+            ]
+        ]
+    ]
+};

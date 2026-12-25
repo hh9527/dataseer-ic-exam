@@ -1,0 +1,19 @@
+data total = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> filter((d.unified_status == ic::DeviceStatus::Offline) |> unwrap_or(False))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前离线的设备数量"],
+        Kpi(label = "当前离线设备数", note = "受管设备中当前统一状态为“离线”的设备台数") [UseValue(ref = total)],
+        Note(title = "统计口径") [
+            ul [
+                li ["设备范围：采用默认的受管设备，覆盖网络设备、服务器、存储设备、光接入 OLT/ONU、协作设备；不含接入终端和无源分光器。"],
+                li ["离线判定：按设备当前统一状态为“离线”（Offline）判断，包括两种离线状态码，排除未上线设备。"],
+                li ["计数方式：按设备身份去重，每台设备计 1 台。"]
+            ]
+        ]
+    ]
+};

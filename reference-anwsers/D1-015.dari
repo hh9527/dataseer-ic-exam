@@ -1,0 +1,39 @@
+data devices = query! {
+    from(ic::STORAGE_POWER_SUPPLY as p)
+    |> filter((p.running_status == ic::StoragePowerSupplyRunningStatus::Offline) |> unwrap_or(False))
+    |> connect(deny_none(p->device) as d)
+    |> connect(allow_none(d->site) as s)
+    |> group_by(d)
+    |> project({
+        id: d.id,
+        name: d.name,
+        site: s.site_name,
+        status: d.unified_status,
+        n_offline: count()
+    })
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["电源运行状态离线的设备"],
+        Kpi(label = "有电源运行状态离线的存储设备数", note = "存储电源模块运行状态为“离线”的宿主存储设备，按设备去重") [UseValue(ref = devices.total_count)],
+        Table(data = devices, spec = {
+            columns: [$.name, $.site, $.status, $.n_offline],
+            labels: {
+                name: "存储设备名称",
+                site: "所属站点",
+                status: "设备统一状态",
+                n_offline: "运行状态离线的电源数"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["只看存储电源模块的运行状态（running_status），“离线”档（Offline）；不看健康状态中的离线。"],
+                li ["结果按宿主存储设备去重列出，不列电源本身；每台设备附其运行状态为离线的电源数量。"],
+                li ["按当前运行状态判断，不查历史记录。"]
+            ]
+        ]
+    ]
+};

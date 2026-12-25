@@ -1,0 +1,27 @@
+data counts = query! {
+    from(ic::ALL_DEVICES as d)
+    |> connect(deny_none(d->tenant) as t)
+    |> group_by(t)
+    |> project({id: t.id, n: count()})
+};
+
+data rows = query! {
+    from(ic::TENANT as d)
+    |> project({id: d.id, name: d.name})
+    |> connect(allow_none(counts) as c)
+    |> project({id: $.id, name: $.name, n: c.n})
+    |> project({id: $.id, name: $.name, n: $.n |> unwrap_or(0)})
+    |> order_by(desc($.n), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["每个租户的设备数量"],
+        p ["统计网络、服务器、存储（含 FC 交换机）、光接入和协作设备，接入终端不计入。没有设备的租户记为 0。"],
+        Table(data = rows, spec = {
+            columns: [$.id, $.name, $.n],
+            labels: {id: "租户 ID", name: "租户名称", n: "设备数"}
+        })
+    ]
+};

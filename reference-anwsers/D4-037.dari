@@ -1,0 +1,35 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window3 = rolling_range(ctx.now, days(3));
+data window7 = rolling_range(ctx.now, days(7));
+
+data qualified_ids = query! {
+    from(ic::PON_OLT as o)
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window3))
+    |> filter(k.unreachable_rate >= Percent(99))
+    |> group_by(o)
+    |> project({olt_id: o.id, name: o.name, high_samples: count()})
+    |> filter($.high_samples > 1)
+};
+
+data max_per_olt = query! {
+    from(ic::PON_OLT as o)
+    |> filter(exists(o.id, qualified_ids.olt_id))
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window7))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by(o)
+    |> project({olt_id: o.id, name: o.name, max_rate: max(k.unreachable_rate), samples: count()})
+    |> order_by(desc($.max_rate), asc($.olt_id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["近 3 天当日不可达比率至少两次达到 99% 或以上的 OLT"],
+        Table(data = max_per_olt, spec = {
+            columns: [$.name, $.max_rate, $.samples],
+            labels: {name: "OLT", max_rate: "近 7 天最大当日不可达比率", samples: "近 7 天有效采样数"}
+        })
+    ]
+};

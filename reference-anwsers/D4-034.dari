@@ -1,0 +1,27 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data window = time_range(day_range(date_of(ctx.now, ctx.tz), ctx.tz).start, ctx.now);
+
+data rows = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> filter(a.alarm_name == "配置变更未保存")
+    |> connect(deny_none(a->main_network_device) as d)
+    |> project({seq: a.alarm_sequence_number, alarm: a.alarm_name, level: a.severity,
+                occurred: a.occur_utc, cleared: a.cleared, device: d.name})
+    |> order_by(desc($.occurred), asc($.seq))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["今天网络设备发生的配置变更未保存告警"],
+        p ["按发生时间统计至查询时刻之前，包含已清除告警。"],
+        Kpi(label = "告警条数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.device, $.alarm, $.level, $.occurred, $.cleared, $.seq],
+            labels: {device: "网络设备", alarm: "告警名称", level: "级别", occurred: "发生时间", cleared: "清除状态", seq: "告警序号"},
+            formats: {occurred: stamp}
+        })
+    ]
+};

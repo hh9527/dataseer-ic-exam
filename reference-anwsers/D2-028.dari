@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data win = time_range(at_time(yesterday, "06:30", ctx.tz), at_time(yesterday, "14:30", ctx.tz));
+
+data rows = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, win))
+    |> filter(k.outbound_bandwidth_utilization > Percent(98))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> group_by(d)
+    |> project({id: d.id, name: d.name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天 06:30 至 14:30 接口流出带宽利用率超过 98% 的设备"],
+        Table(data = rows, spec = {
+            columns: [$.name],
+            labels: {name: "设备名称"}
+        })
+    ]
+};

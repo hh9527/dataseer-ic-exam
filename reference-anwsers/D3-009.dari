@@ -1,0 +1,29 @@
+data baseline = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> filter(is_some(d.capacity))
+    |> group_by({})
+    |> project({mean: avg(d.capacity)})
+    |> into_one()
+};
+
+data matches = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> filter(is_some(d.capacity))
+    |> filter(deny_none(d.capacity < baseline.mean))
+    |> project({id: d.id, name: d.name, kind: d.device_subclass, capacity: d.capacity})
+    |> order_by(asc($.capacity), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["总容量低于全体存储设备平均值的设备"],
+        p ["按当前台账统计所有存储子类型，包括闪存、分布式和第三方存储。总容量缺失的设备不参与平均或比较。"],
+        Kpi(label = "平均总容量") [UseValue(ref = baseline.mean)],
+        Kpi(label = "总容量严格低于平均值的设备数") [UseValue(ref = matches.total_count)],
+        Table(data = matches, spec = {
+            columns: [$.name, $.kind, $.capacity],
+            labels: {name: "设备名称", kind: "存储子类", capacity: "总容量"}
+        })
+    ]
+};

@@ -1,0 +1,36 @@
+data ref = query! {
+    from(ic::SERVER_DISK as r)
+    |> filter(r.name == "D3-参照盘-01")
+    |> project({id: r.id, name: r.name, capacity: r.capacity})
+};
+
+data reference = query! {
+    ref
+    |> order_by(asc($.id))
+    |> fit_to_view()
+};
+
+data storage = query! {
+    from(ic::STORAGE_DISK as d)
+    |> filter(exists(d.capacity, ref.capacity))
+    |> connect(allow_none(d->device) as h)
+    |> project({id: d.id, name: d.name, host: h.name, capacity: d.capacity})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["与 D3-参照盘-01 等容量的存储硬盘"],
+        p ["按服务器硬盘 D3-参照盘-01 的登记容量匹配，统一以 MB 数值精确比较，排除空容量。候选仅限存储硬盘。"],
+        Table(data = reference, spec = {
+            columns: [$.name, $.capacity],
+            labels: {name: "参照硬盘", capacity: "容量(MB)"}
+        }),
+        Kpi(label = "存储硬盘数") [UseValue(ref = storage.total_count)],
+        Table(data = storage, spec = {
+            columns: [$.name, $.id, $.host, $.capacity],
+            labels: {name: "硬盘名称", id: "硬盘标识", host: "所属设备", capacity: "容量(MB)"}
+        })
+    ]
+};

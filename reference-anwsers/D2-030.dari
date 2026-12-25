@@ -1,0 +1,64 @@
+data online = query! {
+    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::PON_DEVICE] as d)
+    |> connect(deny_none(d->tenant) as s)
+    |> filter(s.name == "江州市澄川精密制造有限公司")
+    |> filter(d.unified_status == ic::DeviceStatus::Normal)
+    |> project({device: d.device_id})
+};
+
+data hit_terminals = query! {
+    from(ic::TERMINAL_DEVICE as t)
+    |> filter(exists(t.access_target_id, online.device))
+    |> project({
+        terminal: t.id,
+        terminal_name: t.name,
+        terminal_type: t.type,
+        terminal_status: t.status,
+        ip_address: t.ip_address,
+        mac_address: t.mac_address,
+        vendor: t.vendor,
+        access_device: t.access_target_id,
+        access_domain: t.access_resource_domain,
+        access_port: t.access_port_name
+    })
+    |> lookup_identity($.access_device, $.access_domain, "access_device_name")
+    |> order_by(asc($.terminal_name), asc($.terminal))
+};
+
+data terminal_view = query! { hit_terminals |> fit_to_view() };
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司各站点接入在线设备的终端列表"],
+        Note(title = "统计口径") [
+            ul [
+                li ["按接入设备所属租户筛选，覆盖所有站点。"],
+                li ["在线设备：终端所接入的设备（网络设备或 PON 设备）当前在线。设备在线按设备台账的状态快照 unified_status 判断，仅取“正常”档；不使用在线率等历史指标。"],
+                li ["接入设备按终端台账的多态接入引用解析（access_target_id 与 access_resource_domain），仅唯一命中接入设备时确定。"],
+                li ["同一终端按其身份去重。"]
+            ]
+        ],
+        Kpi(label = "符合条件的终端数") [UseValue(ref = terminal_view.total_count)],
+        h2 ["终端列表"],
+        Table(data = terminal_view, spec = {
+            columns: [
+                $.terminal_name, $.terminal, $.terminal_type, $.terminal_status,
+                $.ip_address, $.mac_address, $.vendor, $.access_device,
+                $.access_device_name, $.access_domain, $.access_port
+            ],
+            labels: {
+                terminal_name: "终端名称",
+                terminal: "终端ID",
+                terminal_type: "终端类型",
+                terminal_status: "终端状态",
+                ip_address: "IP地址",
+                mac_address: "MAC地址",
+                vendor: "厂商",
+                access_device: "接入设备ID",
+                access_device_name: "接入设备名称",
+                access_domain: "接入设备资源域",
+                access_port: "接入端口"
+            }
+        })
+    ]
+};

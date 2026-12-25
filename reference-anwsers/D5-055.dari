@@ -1,0 +1,17 @@
+data ports = query! {
+    from(ic::NETWORK_PORT as p)
+    |> group_by({})
+    |> project({down: count_if(p.operational_status == ic::PortOperationalStatus::Down), total: count()})
+    |> into_one()
+};
+
+data share = ratio(ports.down, ports.total);
+
+answer tree! {
+    Answer [
+        h1 ["当前 Down 接口占全部网络设备接口的比例"],
+        p ["按接口运行状态统计，分母包含所有网络设备接口，不限设备在线状态。"],
+        Kpi(label = "Down 接口占比") [UseValue(ref = share)],
+        p ["分子为 Down 接口数 ", UseValue(ref = ports.down), "，分母为全部接口数 ", UseValue(ref = ports.total), "。"]
+    ]
+};

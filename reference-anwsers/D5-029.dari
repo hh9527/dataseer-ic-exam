@@ -1,0 +1,12 @@
+data result = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.name == "Core-SW-01")
+    |> connect(deny_none(d->fans) as f)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        Kpi(label = "Core-SW-01 的风扇数量") [UseValue(ref = result)]
+    ]
+};

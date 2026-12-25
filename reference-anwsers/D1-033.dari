@@ -1,0 +1,62 @@
+data n_srv = query! {
+    from(ic::SERVER_DEVICE as d)
+    |> filter((d.classification == ic::ServerClass::Rack) |> unwrap_or(False))
+    |> filter((starts_with(d.ip_address, "10.136.")) |> unwrap_or(False))
+    |> count()
+};
+
+data procs = query! {
+    from(ic::SERVER_PROCESSOR as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter((d.classification == ic::ServerClass::Rack) |> unwrap_or(False))
+    |> filter((starts_with(d.ip_address, "10.136.")) |> unwrap_or(False))
+    |> project({
+        id: p.id,
+        server: d.name,
+        ip: d.ip_address,
+        cpu: p.name,
+        model: p.model,
+        freq: p.frequency,
+        manufacturer: p.manufacturer,
+        ptype: p.processor_type,
+        admin: p.admin_status,
+        health: p.health_status,
+        serial: p.serial_number,
+        slot: p.slot_number
+    })
+    |> order_by(asc($.server), asc($.cpu), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["IP 地址以 10.136. 为前缀的机架服务器的 CPU（处理器）信息"],
+        Grid(cols = 2) [
+            Kpi(label = "机架服务器数") [UseValue(ref = n_srv)],
+            Kpi(label = "处理器（CPU）数") [UseValue(ref = procs.total_count)]
+        ],
+        Table(data = procs, spec = {
+            columns: [$.server, $.ip, $.cpu, $.model, $.freq, $.manufacturer, $.ptype, $.admin, $.health, $.serial, $.slot],
+            labels: {
+                server: "服务器名称",
+                ip: "服务器 IP",
+                cpu: "处理器名称",
+                model: "型号",
+                freq: "频率",
+                manufacturer: "厂商",
+                ptype: "处理器类型",
+                admin: "管理状态",
+                health: "健康状态",
+                serial: "序列号",
+                slot: "槽位号"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["服务器范围：服务器分类为“机架服务器”（Rack）且 IP 地址以 10.136. 为前缀的服务器。"],
+                li ["CPU 信息：服务器处理器（CPU）硬件台账，每行一颗处理器，含型号、频率、厂商、处理器类型、管理状态、健康状态、序列号、槽位号等。"],
+                li ["按服务器名称、处理器名称排序；按当前台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

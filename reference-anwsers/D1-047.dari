@@ -1,0 +1,55 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(30));
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+
+data alarms = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> filter((a.classified_resource_type == ic::AlarmResourceClass::StorageHuaweiStorageDevice) |> unwrap_or(False))
+    |> connect(deny_none(a->main_storage_device) as d)
+    |> filter((d.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlashStorageDevice) |> unwrap_or(False))
+    |> filter((d.used_space == MB(7760896.0)) |> unwrap_or(False))
+    |> connect(deny_none(d->tenant) as t)
+    |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
+    |> project({
+        id: a.alarm_sequence_number,
+        alarm: a.alarm_name,
+        severity: a.severity,
+        occurred: a.occur_utc,
+        acknowledged: a.acknowledged,
+        device: d.name,
+        cls: a.classified_resource_type,
+        used: d.used_space
+    })
+    |> order_by(desc($.occurred), asc($.alarm), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司下，最近一个月内已用容量 7760896.0 兆字节的闪存存储设备产生的华为存储类告警"],
+        p ["最近 30 天（从查询时刻往前滚 30 天，含起点不含终点，截至 ", UseValue(ref = ctx.now, format = ts_format), "），按告警发生时间计。"],
+        Kpi(label = "符合条件的告警条数", note = "该租户下已用容量 7760896.0 兆字节的闪存存储设备为主设备、网元类别为华为存储的告警") [UseValue(ref = alarms.total_count)],
+        Table(data = alarms, spec = {
+            columns: [$.id, $.alarm, $.severity, $.occurred, $.acknowledged, $.device, $.cls, $.used],
+            labels: {
+                id: "告警流水号",
+                alarm: "告警名称",
+                severity: "告警级别",
+                occurred: "发生时间",
+                acknowledged: "确认状态",
+                device: "设备名称",
+                cls: "网元类别",
+                used: "已用容量"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["时间窗口：最近 30 天（从查询时刻往前滚 30 天，含起点不含终点），按告警发生时间（occur_utc）落入窗口。"],
+                li ["设备：存储设备中设备子类为“闪存存储设备”、已用容量等于 7760896.0 兆字节（MB）、且所属租户为“江州市澄川精密制造有限公司”。"],
+                li ["告警：主设备为该设备；告警登记的网元类别（classified_resource_type）为“华为存储设备”（StorageHuaweiStorageDevice）；包括已清除和未清除的告警。"],
+                li ["按告警发生时间倒序排列。"]
+            ]
+        ]
+    ]
+};

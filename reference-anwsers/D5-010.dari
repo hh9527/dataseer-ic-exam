@@ -1,0 +1,13 @@
+data result = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> group_by({})
+    |> project({capacity: avg(d.capacity)})
+    |> into_one()
+};
+
+answer tree! {
+    Answer [
+        p ["总容量是台账属性，按各台设备登记的总容量求平均，无需截取昨天的采样。"],
+        Kpi(label = "存储设备平均总容量") [UseValue(ref = result.capacity)]
+    ]
+};

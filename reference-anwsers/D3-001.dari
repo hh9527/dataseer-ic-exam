@@ -44,13 +44,13 @@ data by_domain = query! {
     from(same_base as s)
     |> group_by({resource_domain: s.resource_domain})
     |> project({resource_domain: s.resource_domain, n: count()})
-    |> order_by(desc($.n))
+    |> order_by(desc($.n), asc($.resource_domain))
 };
 
 answer tree! {
     Answer [
         h1 ["与 Core-SW-01 厂商相同的设备列表"],
-        p ["口径：设备范围取网络、服务器、存储（含 FC 交换机）、光接入四个资源域的设备；以名称为 Core-SW-01 的设备的厂商为基准，列出厂商相同的其他设备，已排除 Core-SW-01 自身；厂商未登记（为空）的设备不参与匹配。"],
+        p ["口径：设备范围取网络、服务器、存储（含 FC 交换机）、光接入四个资源域的设备（协作设备无厂商字段，排除）；以名称为 Core-SW-01 的设备的厂商为基准，列出厂商相同的其他设备，已排除 Core-SW-01 自身；厂商未登记（为空）的设备不参与匹配。"],
         Grid(cols = 2) [
             Kpi(label = "参照设备数（Core-SW-01）", note = "名称精确匹配") [UseValue(ref = ref_view.total_count)],
             Kpi(label = "同厂商设备数", note = "不含 Core-SW-01 自身") [UseValue(ref = same.total_count)]

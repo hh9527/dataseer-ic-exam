@@ -1,0 +1,18 @@
+data total = query! {
+    from(ic::DISKS as d)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前硬盘总数"],
+        Kpi(label = "硬盘总数", note = "服务器硬盘与存储硬盘的全部硬盘记录") [UseValue(ref = total)],
+        Note(title = "统计口径") [
+            ul [
+                li ["硬盘范围：硬盘全集，覆盖服务器硬盘和存储硬盘，每个硬盘计 1 块。"],
+                li ["“当前”：取当前硬盘台账快照，不做时间过滤。"],
+                li ["计数方式：按硬盘自身身份逐条计数。"]
+            ]
+        ]
+    ]
+};

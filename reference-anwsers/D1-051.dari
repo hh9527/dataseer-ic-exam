@@ -1,0 +1,25 @@
+data rows = query! {
+    from(ic::NETWORK_SLOT as s)
+    |> filter(s.card_kind == ic::SlotCardKind::MainBoard)
+    |> connect(deny_none(s->device) as d)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> connect(deny_none(d->tenant) as t)
+    |> filter(t.name == "江州市澄川精密制造有限公司")
+    |> connect(allow_none(s->frame) as f)
+    |> project({id: s.id, slot: s.native_id, name: s.name, device: d.name, frame: f.name, hw: s.hardware_version, sw: s.software_version})
+    |> order_by(asc($.device), asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司网络交换机主单板"],
+        p ["只列客户名下 LSW 的主单板，排除子卡。每块单板一行，未关联到机框时机框名留空。"],
+        Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
+        p ["表格每页展示 10 行，末页按实际余量展示。超过一页的记录因页面容量限制分批显示。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.device, $.frame, $.slot, $.hw, $.sw],
+            labels: {name: "单板名称", device: "所属交换机", frame: "机框", slot: "槽位标识", hw: "硬件版本", sw: "软件版本"}
+        })
+    ]
+};

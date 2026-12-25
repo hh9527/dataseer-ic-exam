@@ -1,0 +1,20 @@
+data total = query! {
+    from(ic::NETWORK_PHYSICAL_PORT as p)
+    |> filter((p.operational_status == ic::PortOperationalStatus::Down) |> unwrap_or(False))
+    |> count_distinct(p.id)
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前运行状态为 Down 的网络设备物理端口数"],
+        Kpi(label = "运行状态为 Down 的网络设备物理端口数", note = "网络设备物理端口中运行状态为 Down 的端口，按端口身份去重") [UseValue(ref = total)],
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：仅网络设备的物理端口（is_physical_port = true），不含逻辑接口，也不含服务器端口和存储端口。"],
+                li ["运行状态：端口当前运行状态（operational_status）为“Down”（停用/离线）。"],
+                li ["按端口身份去重计数，每个端口计 1 个；不是设备台数，不列端口清单。"],
+                li ["按当前端口台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

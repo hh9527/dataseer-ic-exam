@@ -1,0 +1,29 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = time_range(day_range(date_of(ctx.now, ctx.tz), ctx.tz).start, ctx.now);
+
+data rows = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->port) as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter(d.name == "Core-SW-01")
+    |> filter(is_some(k.outbound_bandwidth_utilization))
+    |> group_by(p)
+    |> project({
+        interface_id: p.id,
+        interface_name: p.name,
+        max_outbound_util: max(k.outbound_bandwidth_utilization)
+    })
+    |> order_by(desc($.max_outbound_util), asc($.interface_id))
+    |> top(1)
+};
+
+answer tree! {
+    Answer [
+        h1 ["Core-SW-01 今天截至查询时刻流出利用率最高的接口"],
+        Table(data = rows, spec = {
+            columns: [$.interface_name, $.max_outbound_util],
+            labels: {interface_name: "接口", max_outbound_util: "流出利用率峰值"}
+        })
+    ]
+};

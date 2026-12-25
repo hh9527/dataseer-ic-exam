@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now };
+data window = rolling_range(ctx.now, days(30));
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by(o)
+    |> project({id: o.id, name: o.name, ip: o.ip_address, version: o.device_version, rate: max(k.unreachable_rate)})
+    |> order_by(desc($.rate))
+    |> top(1, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 30 天单次不可达比率最高的 OLT 的设备版本"],
+        p ["取设备台账登记版本。逐台取有效采样的最大值。并列按设备 ID 升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ip, $.version],
+            labels: {name: "OLT 名称", ip: "管理 IP", version: "设备登记版本"}
+        })
+    ]
+};

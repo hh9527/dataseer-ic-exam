@@ -1,0 +1,61 @@
+data dev_count = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter((a.cleared == ic::AlarmCleared::Uncleared) |> unwrap_or(False))
+    |> connect(deny_none(a->main_network_device) as d)
+    |> connect(deny_none(d->tenant) as t)
+    |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
+    |> count_distinct(d.id)
+};
+
+data alarms = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter((a.cleared == ic::AlarmCleared::Uncleared) |> unwrap_or(False))
+    |> connect(deny_none(a->main_network_device) as d)
+    |> connect(deny_none(d->tenant) as t)
+    |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
+    |> project({
+        id: a.alarm_sequence_number,
+        alarm: a.alarm_name,
+        severity: a.severity,
+        occurred: a.occur_utc,
+        acknowledged: a.acknowledged,
+        device: d.name,
+        cls: d.device_class,
+        status: d.unified_status,
+        ip: d.ip_address
+    })
+    |> order_by(desc($.occurred), asc($.device), asc($.alarm), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司中网络设备的告警列表"],
+        Grid(cols = 2) [
+            Kpi(label = "告警设备数", note = "该租户下存在活跃告警的网络设备，按设备去重") [UseValue(ref = dev_count)],
+            Kpi(label = "当前告警条数") [UseValue(ref = alarms.total_count)]
+        ],
+        Table(data = alarms, spec = {
+            columns: [$.id, $.alarm, $.severity, $.occurred, $.acknowledged, $.device, $.cls, $.status, $.ip],
+            labels: {
+                id: "告警流水号",
+                alarm: "告警名称",
+                severity: "告警级别",
+                occurred: "发生时间",
+                acknowledged: "确认状态",
+                device: "设备名称",
+                cls: "设备分类",
+                status: "设备统一状态",
+                ip: "设备 IP"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["租户：网络设备所属租户名称为“江州市澄川精密制造有限公司”（按设备所属租户）。"],
+                li ["按告警主设备关系定位网络设备。仅凭序列号上报且未关联到主设备的记录可能遗漏。"],
+                li ["告警：当前未清除的活跃告警（告警级别不限）。"],
+                li ["按告警发生时间倒序排列。"]
+            ]
+        ]
+    ]
+};

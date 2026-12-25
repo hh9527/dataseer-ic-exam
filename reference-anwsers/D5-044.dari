@@ -1,0 +1,23 @@
+data neighbors = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.name == "Core-SW-01")
+    |> connect(deny_none(d->links) as l)
+    |> connect(deny_none(l->attached_network_devices) as n)
+    |> filter(n.id != d.id)
+    |> filter(n.device_class == ic::DeviceClass::Lsw)
+    |> project({id: n.id})
+};
+
+data result = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(exists(d.id, neighbors.id))
+    |> connect(deny_none(d->main_alarms) as a)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["不限物理链路状态，多条链路连接到同一邻居时只统计一次该设备的告警，含已清除记录。"],
+        Kpi(label = "与 Core-SW-01 直连的交换机上的告警条数") [UseValue(ref = result)]
+    ]
+};

@@ -1,0 +1,21 @@
+data abnormal_site = query! {
+    from(ic::PHYSICAL_LINK as l)
+    |> filter(l.status == ic::PhysicalLinkStatus::Fault
+        || l.status == ic::PhysicalLinkStatus::Offline)
+    |> connect(deny_none(l->endpoint_sites) as s)
+    |> group_by(s)
+    |> project({site_id: s.id, site_name: s.site_name, n: count_distinct(l.id)})
+    |> order_by(desc($.n), asc($.site_name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["存在异常物理链路的站点"],
+        p ["统计故障或离线链路，按两端所属站点分别归属，同站点内按链路身份去重。"],
+        Table(data = abnormal_site, spec = {
+            columns: [$.site_name, $.n],
+            labels: {site_name: "站点名称", n: "异常物理链路数"}
+        })
+    ]
+};

@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data leaders = query! {
+    from(ic::DEVICE_CPU_SAMPLES as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(k.site_name == "D3-参照测试站点")
+    |> filter(k.unified_status == ic::DeviceStatus::Normal)
+    |> filter(is_some(k.cpu_usage))
+    |> group_by({id: k.device_id, name: k.name, domain: k.resource_domain})
+    |> project({id: $.id, name: $.name, domain: $.domain, mean: avg(k.cpu_usage)})
+    |> order_by(desc($.mean), asc($.id))
+    |> top(2)
+};
+
+answer tree! {
+    Answer [
+        h1 ["D3-参照测试站点正常设备平均 CPU 利用率前两台"],
+        p ["纳入站内各类当前正常且最近 7 天有 CPU 采样的设备。按设备窗口均值降序，同值按设备标识升序。最高值有两台并列时两台均入选，不再取次高值。"],
+        Table(data = leaders, spec = {
+            columns: [$.name, $.id, $.domain, $.mean],
+            labels: {name: "设备名称", id: "设备标识", domain: "所属域", mean: "平均CPU利用率"}
+        })
+    ]
+};

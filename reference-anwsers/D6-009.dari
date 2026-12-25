@@ -1,0 +1,24 @@
+data ctx = context! { tz: Context::ClientTz };
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+data rows = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> connect(deny_none(d->kpis) as k)
+    |> filter(is_some(k.cpu_usage))
+    |> top_per(d, desc(k.ts), 1, asc(k.tenant_id))
+    |> project({id: d.id, name: d.name, ip: d.ip_address, ts: k.ts, cpu: k.cpu_usage})
+    |> order_by(asc($.cpu))
+    |> top(5, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["最新 CPU 利用率最低的 5 台网络交换机"],
+        p ["每台取最新一次有效采样，保留 0 值并按利用率从低到高排列。并列按设备 ID 升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ip, $.ts, $.cpu],
+            formats: {ts: ts_format},
+            labels: {name: "交换机名称", ip: "管理 IP", ts: "采样时刻", cpu: "CPU 利用率"}
+        })
+    ]
+};

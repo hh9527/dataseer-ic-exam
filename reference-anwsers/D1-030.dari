@@ -1,0 +1,45 @@
+data top5 = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> filter((d.device_type == ic::StorageDeviceType::StorageDevice) |> unwrap_or(False))
+    |> filter(is_some(d.free_space))
+    |> connect(allow_none(d->site) as site)
+    |> project({
+        id: d.id,
+        name: d.name,
+        free: d.free_space,
+        capacity: d.capacity,
+        used: d.used_space,
+        usage: d.storage_usage,
+        site: site.site_name,
+        status: d.unified_status
+    })
+    |> order_by(asc($.free), asc($.id))
+    |> top(5)
+};
+
+answer tree! {
+    Answer [
+        h1 ["剩余容量最低的 5 台存储阵列"],
+        p ["按存储设备的未用容量（空闲容量）升序取前 5 台存储阵列（不含存储 FC 交换机）。"],
+        Table(data = top5, spec = {
+            columns: [$.name, $.free, $.capacity, $.used, $.usage, $.site, $.status],
+            labels: {
+                name: "存储阵列名称",
+                free: "剩余容量（未用容量）",
+                capacity: "总容量",
+                used: "已用容量",
+                usage: "容量利用率",
+                site: "所属站点",
+                status: "设备统一状态"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["存储阵列：存储设备台账中设备类型为“存储设备”（StorageDevice）的设备，不含存储 FC 交换机。"],
+                li ["剩余容量：取台账上的未用容量（空闲容量）字段，不是使用率；剩余容量为空的设备不参与排名。"],
+                li ["按剩余容量升序（最低在前）取前 5 台；并列时按设备标识升序。"],
+                li ["按当前台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

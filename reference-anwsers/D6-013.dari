@@ -1,0 +1,18 @@
+data rows = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> group_by(allow_none(a.clear_category))
+    |> project({category: a.clear_category, n: count()})
+    |> filter($.n > 2)
+    |> order_by(desc($.n), asc($.category))
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前告警中超过 2 条的清除类别"],
+        p ["按当前告警快照逐条计数，包括已清除记录。"],
+        Table(data = rows, spec = {
+            columns: [$.category, $.n],
+            labels: {category: "清除类别", n: "告警条数"}
+        })
+    ]
+};

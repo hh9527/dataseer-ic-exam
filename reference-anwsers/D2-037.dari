@@ -1,0 +1,36 @@
+data ac_off_dev = query! {
+    from(ic::STORAGE_POWER_SUPPLY as p)
+    |> filter(p.power_type == ic::StoragePowerSupplyPowerType::AcPowerSupply)
+    |> filter(p.running_status == ic::StoragePowerSupplyRunningStatus::Offline)
+    |> connect(deny_none(p->device) as d)
+    |> group_by(d)
+    |> project({device_id: d.id})
+};
+
+data rows = query! {
+    from(ic::STORAGE_FAN as f)
+    |> connect(deny_none(f->device) as d)
+    |> filter(exists(d.id, ac_off_dev.device_id))
+    |> project({
+        id: f.id,
+        device_name: d.name,
+        fan_name: f.name,
+        fan_running_status: f.running_status,
+        fan_health_status: f.unified_health_status,
+        fan_run_level: f.run_level,
+        fan_type: f.fan_type
+    })
+    |> order_by(asc($.device_name), asc($.fan_name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["交流电源离线的存储设备的风扇状态"],
+        p ["每台存储设备只要有一个交流电源模块处于运行离线状态，就列出该设备的全部风扇。"],
+        Table(data = rows, spec = {
+            columns: [$.device_name, $.fan_name, $.fan_running_status, $.fan_health_status, $.fan_run_level, $.fan_type],
+            labels: {device_name: "存储设备", fan_name: "风扇名称", fan_running_status: "运行状态", fan_health_status: "健康状态", fan_run_level: "转速档位", fan_type: "风扇类型"}
+        })
+    ]
+};

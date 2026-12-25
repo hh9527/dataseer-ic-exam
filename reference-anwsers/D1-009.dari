@@ -1,0 +1,19 @@
+data rows = query! {
+    from(ic::SERVER_DEVICE as s)
+    |> filter(s.unified_status == ic::DeviceStatus::Alarm)
+    |> project({id: s.id, name: s.name, status: s.unified_status})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["状态异常的服务器"],
+        p ["异常只取设备状态的告警档，排除离线设备。"],
+        Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.name, $.status],
+            labels: {name: "服务器", status: "设备状态"}
+        })
+    ]
+};

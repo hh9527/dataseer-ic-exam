@@ -1,0 +1,39 @@
+data network = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter((a.cleared == ic::AlarmCleared::Uncleared)
+    |> unwrap_or(False))
+    |> connect(deny_none(a->main_network_device) as d)
+    |> filter(d.unified_status == ic::DeviceStatus::Alarm)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> project({device: d.name, alarm: a.alarm_name, severity: a.severity, ts: a.occur_utc, id: a.alarm_sequence_number})
+    |> order_by(desc($.ts), asc($.id))
+    |> fit_to_view()
+};
+
+data server = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter((a.cleared == ic::AlarmCleared::Uncleared)
+    |> unwrap_or(False))
+    |> connect(deny_none(a->main_server_device) as d)
+    |> filter(d.unified_status == ic::DeviceStatus::Alarm)
+    |> project({device: d.name, alarm: a.alarm_name, severity: a.severity, ts: a.occur_utc, id: a.alarm_sequence_number})
+    |> order_by(desc($.ts), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["状态异常的交换机与服务器告警"],
+        p ["按设备统一状态的告警档筛选，排除离线设备。分别列出网络交换机和服务器当前未清除的告警。"],
+        Kpi(label = "网络交换机告警条数") [UseValue(ref = network.total_count)],
+        Table(data = network, spec = {
+            columns: [$.device, $.alarm, $.severity, $.ts, $.id],
+            labels: {device: "设备", alarm: "告警名称", severity: "级别", ts: "发生时间", id: "告警流水号"}
+        }),
+        Kpi(label = "服务器告警条数") [UseValue(ref = server.total_count)],
+        Table(data = server, spec = {
+            columns: [$.device, $.alarm, $.severity, $.ts, $.id],
+            labels: {device: "设备", alarm: "告警名称", severity: "级别", ts: "发生时间", id: "告警流水号"}
+        })
+    ]
+};

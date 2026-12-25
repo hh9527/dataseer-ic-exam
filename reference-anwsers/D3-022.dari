@@ -1,0 +1,39 @@
+data ref = query! {
+    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(d.name == "存储阵列-01")
+    |> project({name: d.name, id: d.device_id, value: s.id, site: s.site_name})
+};
+
+data reference = query! {
+    ref
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+data matches = query! {
+    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(exists(s.id, ref.value))
+    |> filter(!exists(d.device_id, ref.id))
+    |> project({name: d.name, id: d.device_id, value: s.id, site: s.site_name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["与存储阵列-01站点相同的设备"],
+        p ["按名称精确定位参照设备。在网络、服务器、存储和光接入设备（协作设备无站点归属）中按站点完整匹配，排除参照设备自身。按站点标识比较。"],
+        h2 ["参照设备"],
+        Table(data = reference, spec = {
+            columns: [$.name, $.id, $.value, $.site],
+            labels: {name: "设备名称", id: "设备标识", value: "站点标识", site: "站点名称"}
+        }),
+        Kpi(label = "匹配设备数") [UseValue(ref = matches.total_count)],
+        Table(data = matches, spec = {
+            columns: [$.name, $.id, $.value, $.site],
+            labels: {name: "设备名称", id: "设备标识", value: "站点标识", site: "站点名称"}
+        })
+    ]
+};

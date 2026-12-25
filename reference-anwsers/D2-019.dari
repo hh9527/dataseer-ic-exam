@@ -1,0 +1,19 @@
+data rows = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> filter(d.unified_status == ic::DeviceStatus::Alarm)
+    |> connect(deny_none(d->tenant) as t)
+    |> group_by(t)
+    |> project({id: t.id, name: t.name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前有告警状态受管设备的客户"],
+        Table(data = rows, spec = {
+            columns: [$.name],
+            labels: {name: "客户名称"}
+        })
+    ]
+};

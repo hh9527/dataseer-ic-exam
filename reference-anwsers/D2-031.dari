@@ -1,0 +1,23 @@
+data rows = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+    |> connect(deny_none(a->main_device) as d)
+    |> connect(deny_none(d->tenant) as t)
+    |> filter(t.name == "江州市澄川精密制造有限公司")
+    |> group_by(d)
+    |> project({device: d.device_id, name: d.name, domain: d.resource_domain})
+    |> order_by(asc($.name), asc($.domain), asc($.device))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司当前有未清除告警的设备"],
+        p ["按主设备身份汇总所有设备域的未清除告警。"],
+        Kpi(label = "设备数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.name, $.domain, $.device],
+            labels: {name: "设备", domain: "资源域", device: "设备标识"}
+        })
+    ]
+};

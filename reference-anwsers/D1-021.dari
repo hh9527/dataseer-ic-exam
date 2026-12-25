@@ -1,0 +1,46 @@
+data offline_devices = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> connect(deny_none(d->tenant) as t)
+    |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
+    |> filter((d.unified_status == ic::DeviceStatus::Offline) |> unwrap_or(False))
+    |> connect(allow_none(d->site) as s)
+    |> project({
+        id: d.device_id,
+        name: d.name,
+        domain: d.resource_domain,
+        cls: d.resource_class,
+        ip: d.ip_address,
+        model: d.model,
+        manufacturer: d.manufacturer,
+        site: s.site_name
+    })
+    |> order_by(asc($.name), asc($.domain), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司下的离线设备"],
+        Kpi(label = "该租户的离线设备数", note = "租户名为“江州市澄川精密制造有限公司”的名下，设备统一状态为离线的设备") [UseValue(ref = offline_devices.total_count)],
+        Table(data = offline_devices, spec = {
+            columns: [$.name, $.domain, $.cls, $.ip, $.model, $.manufacturer, $.site],
+            labels: {
+                name: "设备名称",
+                domain: "资源域",
+                cls: "设备分类",
+                ip: "IP 地址",
+                model: "型号",
+                manufacturer: "厂商",
+                site: "所属站点"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["租户：租户名称精确匹配“江州市澄川精密制造有限公司”，取该租户名下的设备。"],
+                li ["离线设备：设备当前统一状态为“离线”（Offline）。"],
+                li ["设备范围：受管设备（网络、服务器、存储含 FC 交换机、光接入 OLT/ONU、协作设备），不含接入终端和无源分光器。"],
+                li ["按设备身份去重，每台设备计 1 台；明细按设备名称排序。"]
+            ]
+        ]
+    ]
+};

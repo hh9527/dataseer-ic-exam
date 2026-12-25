@@ -1,0 +1,55 @@
+data n_dev = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter((d.device_class == ic::DeviceClass::Firewall) |> unwrap_or(False))
+    |> connect(deny_none(d->tenant) as t)
+    |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
+    |> count()
+};
+
+data ifaces = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter((d.device_class == ic::DeviceClass::Firewall) |> unwrap_or(False))
+    |> connect(deny_none(d->tenant) as t)
+    |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
+    |> connect(deny_none(d->ports) as p)
+    |> project({
+        id: p.id,
+        device: d.name,
+        port: p.name,
+        ip: p.ip_address,
+        iftype: p.interface_type,
+        oper: p.operational_status,
+        admin: p.admin_status
+    })
+    |> order_by(asc($.device), asc($.port), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州市澄川精密制造有限公司下的网络防火墙接口 IP 地址"],
+        Grid(cols = 2) [
+            Kpi(label = "网络防火墙设备数") [UseValue(ref = n_dev)],
+            Kpi(label = "网络防火墙接口数") [UseValue(ref = ifaces.total_count)]
+        ],
+        Table(data = ifaces, spec = {
+            columns: [$.device, $.port, $.ip, $.iftype, $.oper, $.admin],
+            labels: {
+                device: "防火墙设备",
+                port: "接口名称",
+                ip: "接口 IP 地址",
+                iftype: "接口类型",
+                oper: "运行状态",
+                admin: "管理状态"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["租户：租户名称精确匹配“江州市澄川精密制造有限公司”。"],
+                li ["网络防火墙：网络设备中设备分类为“防火墙”（Firewall）的设备。"],
+                li ["接口：该网络设备的网络接口台账（含物理端口与逻辑接口），取其 IP 地址字段。"],
+                li ["按当前台账快照，不做时间过滤；按设备名称、接口名称排序。"]
+            ]
+        ]
+    ]
+};

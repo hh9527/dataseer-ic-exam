@@ -1,0 +1,46 @@
+data links = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter((d.device_version == "V3.2") |> unwrap_or(False))
+    |> connect(deny_none(d->site) as s)
+    |> filter((s.site_type == ic::SiteType::Online) |> unwrap_or(False))
+    |> connect(deny_none(d->links) as l)
+    |> group_by(l)
+    |> project({
+        id: l.id,
+        name: l.name,
+        a_dev: l.a_device_name,
+        a_port: l.a_port_name,
+        z_dev: l.z_device_name,
+        z_port: l.z_port_name,
+        status: l.status,
+        direction: l.direction
+    })
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["线上站点中软件版本为 V3.2 的网络设备所关联的链路"],
+        Kpi(label = "关联的物理链路数", note = "线上站点中软件版本为 V3.2 的网络设备所关联的物理链路，按链路身份去重") [UseValue(ref = links.total_count)],
+        Table(data = links, spec = {
+            columns: [$.name, $.a_dev, $.a_port, $.z_dev, $.z_port, $.status, $.direction],
+            labels: {
+                name: "链路名称",
+                a_dev: "A 端设备",
+                a_port: "A 端接口",
+                z_dev: "Z 端设备",
+                z_port: "Z 端接口",
+                status: "链路状态",
+                direction: "链路方向"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["网络设备：网络设备台账中登记版本（device_version）为 V3.2 的设备，且其所属站点为线上站点（site_type = Online）。"],
+                li ["所关联的链路：这些设备所连接的物理链路（设备侧 links 关系，链路两端方向都算）。"],
+                li ["链路按链路身份去重，一条链路只列一行；明细按链路名称排序。"]
+            ]
+        ]
+    ]
+};

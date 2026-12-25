@@ -1,0 +1,20 @@
+data rows = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
+    |> connect(allow_none(d->main_alarms) as a)
+    |> group_by(d)
+    |> project({id: d.device_id, name: d.name, n: count_if(a.cleared == ic::AlarmCleared::Uncleared)})
+    |> order_by(desc($.n), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["每个交换机的当前未清除告警数量"],
+        p ["没有当前未清除告警的交换机也列出，数量记为 0。"],
+        Table(data = rows, spec = {
+            columns: [$.id, $.name, $.n],
+            labels: {id: "交换机 ID", name: "交换机名称", n: "当前未清除告警数"}
+        })
+    ]
+};

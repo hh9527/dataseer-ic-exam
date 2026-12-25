@@ -1,0 +1,40 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data samples = query! {
+    from(ic::PON_OLT as o)
+    |> connect(deny_none(o->site) as st)
+    |> filter(st.site_name == "江州总部")
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> project({id: o.id, name: o.name, ts: k.ts, rate: k.unreachable_rate})
+};
+
+data trend = query! {
+    samples
+    |> group_by({ts: $.ts})
+    |> project({ts: $.ts, rate: avg($.rate)})
+    |> order_by(asc($.ts))
+    |> fit_to_view()
+};
+
+data rows = query! {
+    samples
+    |> order_by(asc($.ts), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部 OLT 近 24 小时不可达比率趋势"],
+        p ["按实际采样时间绘制同一时刻的均值，缺样不补点。表中保留每台 OLT 的原始采样。"],
+        LineChart(data = trend, spec = {x: $.ts, value: $.rate, value_label: "平均不可达比率", formats: {ts: stamp}}),
+        Table(data = rows, spec = {
+            columns: [$.ts, $.name, $.rate],
+            labels: {ts: "采样时间", name: "OLT", rate: "当日不可达比率"},
+            formats: {ts: stamp}
+        })
+    ]
+};

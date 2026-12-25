@@ -26,7 +26,7 @@ data device_page = query! {
 answer tree! {
     Answer [
         h1 ["江州总部下硬盘容量 <1T 的设备的 IP"],
-        p ["口径：“硬盘容量 <1T”指单块硬盘的容量 capacity < 1 TB（严格小于）；设备名下存在至少一块容量小于 1TB 的硬盘即命中，设备按身份去重。站点取硬盘宿主设备的站点为“江州总部”，硬盘范围为硬盘全集（服务器硬盘 + 存储硬盘）。"],
+        p ["口径：“硬盘容量 <1T”指单块硬盘的容量 capacity < 1 TB（1,000,000 MB，严格小于）；设备名下存在至少一块容量小于 1TB 的硬盘即命中，设备按身份去重。站点取硬盘宿主设备的站点为“江州总部”，硬盘范围为硬盘全集（服务器硬盘 + 存储硬盘）。"],
         Kpi(label = "命中的设备台数") [UseValue(ref = device_page.total_count)],
         h2 ["设备 IP 列表"],
         Table(data = device_page, spec = {

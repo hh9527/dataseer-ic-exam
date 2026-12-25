@@ -1,0 +1,18 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = time_range(day_range(date_of(ctx.now, ctx.tz), ctx.tz).start, ctx.now);
+
+data devices = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> filter(a.severity == ic::AlarmSeverity::Warning)
+    |> connect(deny_none(a->main_network_device) as d)
+    |> count_distinct(d.id)
+};
+
+answer tree! {
+    Answer [
+        h1 ["今天发生过提示告警的网络设备"],
+        p ["从客户端当地零点统计至查询时刻之前，含已清除告警，每台设备只计一次。"],
+        Kpi(label = "网络设备数") [UseValue(ref = devices)]
+    ]
+};

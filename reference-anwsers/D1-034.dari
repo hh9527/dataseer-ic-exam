@@ -1,0 +1,86 @@
+data net_mods = query! {
+    from(ic::NETWORK_OPTICAL_MODULE as m)
+    |> connect(deny_none(m->device) as d)
+    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
+    |> filter((starts_with(d.ip_address, "10.")) |> unwrap_or(False))
+    |> project({
+        id: m.id,
+        module: m.name,
+        device: d.name,
+        ip: d.ip_address,
+        manufacturer: m.manufacturer,
+        part: m.part_number,
+        serial: m.serial_number,
+        version: m.version
+    })
+    |> order_by(asc($.device), asc($.module), asc($.id))
+    |> fit_to_view()
+};
+
+data srv_mods = query! {
+    from(ic::SERVER_OPTICAL_MODULE as m)
+    |> connect(deny_none(m->device) as d)
+    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
+    |> filter((starts_with(d.ip_address, "10.")) |> unwrap_or(False))
+    |> project({
+        id: m.id,
+        module: m.name,
+        device: d.name,
+        ip: d.ip_address,
+        manufacturer: m.manufacturer,
+        part: m.part_number,
+        serial: m.serial_number,
+        health: m.health_status,
+        trans: m.transceiver_type,
+        admin: m.admin_status
+    })
+    |> order_by(asc($.device), asc($.module), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["10 网段在线设备的光模块"],
+        p ["宿主设备 IP 以 10. 开头、且设备统一状态为正常或告警的网络设备与服务器上的光模块。"],
+        Grid(cols = 2) [
+            Kpi(label = "网络设备光模块数") [UseValue(ref = net_mods.total_count)],
+            Kpi(label = "服务器光模块数") [UseValue(ref = srv_mods.total_count)]
+        ],
+        h2 ["网络设备光模块"],
+        Table(data = net_mods, spec = {
+            columns: [$.module, $.device, $.ip, $.manufacturer, $.part, $.serial, $.version],
+            labels: {
+                module: "光模块名称",
+                device: "宿主设备",
+                ip: "宿主 IP",
+                manufacturer: "厂商",
+                part: "型号",
+                serial: "序列号",
+                version: "版本"
+            }
+        }),
+        h2 ["服务器光模块"],
+        Table(data = srv_mods, spec = {
+            columns: [$.module, $.device, $.ip, $.manufacturer, $.part, $.serial, $.health, $.trans, $.admin],
+            labels: {
+                module: "光模块名称",
+                device: "宿主设备",
+                ip: "宿主 IP",
+                manufacturer: "厂商",
+                part: "型号",
+                serial: "序列号",
+                health: "健康状态",
+                trans: "收发器类型",
+                admin: "使能状态"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["10 网段：宿主设备 IPv4 地址以 10. 开头。"],
+                li ["在线：宿主设备统一状态为正常或告警。"],
+                li ["光模块范围：网络设备光模块与服务器光模块，按域分别展示。"],
+                li ["按当前台账快照，不做时间过滤；每个光模块计 1 个。"]
+            ]
+        ]
+    ]
+};

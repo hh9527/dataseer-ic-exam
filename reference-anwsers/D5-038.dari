@@ -1,0 +1,11 @@
+data normal_psu_count = query! {
+    from(ic::NETWORK_POWER_SUPPLY as p)
+    |> filter(p.unified_health_status == ic::PowerAndSlotHealthStatus::Normal)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        Kpi(label = "健康状态正常的网络设备电源数") [UseValue(ref = normal_psu_count)]
+    ]
+};

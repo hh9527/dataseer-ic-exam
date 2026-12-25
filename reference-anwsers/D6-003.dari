@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = time_window(ctx.now, ctx.tz, {unit: TimeUnit::Month, count: 1, mode: WindowMode::Rolling});
+
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> connect(deny_none(o->kpis) as k)
+    |> filter(in_range(k.ts, window))
+    |> filter(is_some(k.unreachable_rate))
+    |> group_by(o)
+    |> project({id: o.id, name: o.name, ip: o.ip_address, model: o.product_name, manufacturer: o.manufacturer, rate: avg(k.unreachable_rate)})
+    |> order_by(desc($.rate))
+    |> top(1, asc($.id))
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近一个月平均不可达比率最高的 OLT"],
+        p ["从查询时刻向前滚动一个月。逐台从全部有效采样求算术平均，缺样不补零。并列按设备 ID 升序。"],
+        Table(data = rows, spec = {
+            columns: [$.name, $.ip, $.model, $.manufacturer, $.rate],
+            labels: {name: "OLT 名称", ip: "管理 IP", model: "型号", manufacturer: "厂商", rate: "平均不可达比率"}
+        })
+    ]
+};

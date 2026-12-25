@@ -1,0 +1,15 @@
+data tenant_count = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(d.software_version == "V200R001C00SPC700")
+    |> connect(deny_none(d->tenant) as t)
+    |> project({id: t.id})
+    |> count_distinct($.id)
+};
+
+answer tree! {
+    Answer [
+        p ["按网元操作系统版本精确匹配，同一客户只计一次。"],
+        Kpi(label = "软件版本为 V200R001C00SPC700 的网络交换机所属客户数") [UseValue(ref = tenant_count)]
+    ]
+};

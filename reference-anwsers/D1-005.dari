@@ -1,0 +1,29 @@
+data nw = query! { from(ic::NETWORK_PORT as p) |> count() };
+data srv = query! { from(ic::SERVER_PORT as p) |> count() };
+data sto = query! { from(ic::STORAGE_PORT as p) |> count() };
+
+data total = do {
+    let a = nw;
+    let b = srv;
+    let c = sto;
+    a + b + c
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前端口总数"],
+        Grid(cols = 2) [
+            Kpi(label = "端口总数", note = "网络接口 + 服务器端口 + 存储端口") [UseValue(ref = total)],
+            Kpi(label = "网络接口", note = "含物理端口与逻辑接口") [UseValue(ref = nw)],
+            Kpi(label = "服务器端口") [UseValue(ref = srv)],
+            Kpi(label = "存储端口") [UseValue(ref = sto)]
+        ],
+        Note(title = "统计口径") [
+            ul [
+                li ["端口范围：三域端口都计入——网络接口（含物理端口与逻辑接口）、服务器端口、存储端口。"],
+                li ["“当前”：取当前端口台账快照，不做时间过滤；按各端口台账的记录逐条计数。"],
+                li ["总数 = 网络接口数 + 服务器端口数 + 存储端口数。"]
+            ]
+        ]
+    ]
+};

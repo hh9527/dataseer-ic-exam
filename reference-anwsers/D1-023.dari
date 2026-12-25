@@ -1,0 +1,48 @@
+data pcie_disks = query! {
+    from(ic::SERVER_DISK as d)
+    |> filter((d.interface_type == ic::ServerDiskInterfaceType::PcieType) |> unwrap_or(False))
+    |> connect(allow_none(d->device) as srv)
+    |> connect(allow_none(srv->site) as site)
+    |> project({
+        id: d.id,
+        name: d.name,
+        server: srv.name,
+        site: site.site_name,
+        capacity: d.capacity,
+        media: d.media_type,
+        manufacturer: d.manufacturer,
+        model: d.model,
+        health: d.unified_health_status,
+        serial: d.serial_number
+    })
+    |> order_by(asc($.server), asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["PCIe 接口的服务器硬盘"],
+        Kpi(label = "PCIe 接口硬盘数", note = "服务器硬盘中接口类型为 PCIe 类型的硬盘") [UseValue(ref = pcie_disks.total_count)],
+        Table(data = pcie_disks, spec = {
+            columns: [$.name, $.server, $.site, $.capacity, $.media, $.manufacturer, $.model, $.health, $.serial],
+            labels: {
+                name: "硬盘名称",
+                server: "所属服务器",
+                site: "所属站点",
+                capacity: "容量",
+                media: "介质类型",
+                manufacturer: "厂商",
+                model: "型号",
+                health: "健康状态",
+                serial: "序列号"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：服务器硬盘台账中接口类型为 PCIe的硬盘。存储盘未提供 PCIe 接口分类，无法按这一条件筛选。"],
+                li ["按硬盘自身身份逐条列出，每块硬盘计 1 块；按所属服务器、硬盘名称排序。"],
+                li ["按当前硬盘台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

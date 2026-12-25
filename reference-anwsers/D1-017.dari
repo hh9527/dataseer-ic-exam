@@ -1,0 +1,78 @@
+data flash = query! {
+    from(ic::STORAGE_DEVICE as s)
+    |> filter((s.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlashStorageDevice) |> unwrap_or(False))
+    |> connect(allow_none(s->site) as site)
+    |> project({
+        id: s.id,
+        name: s.name,
+        ip: s.ip_address,
+        manufacturer: s.manufacturer,
+        model: s.product_model,
+        status: s.unified_status,
+        site: site.site_name,
+        serial: s.serial_number
+    })
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+data distributed = query! {
+    from(ic::STORAGE_DEVICE as s)
+    |> filter((s.device_subclass == ic::StorageDeviceSubclass::DistributedStorageDevice) |> unwrap_or(False))
+    |> connect(allow_none(s->site) as site)
+    |> project({
+        id: s.id,
+        name: s.name,
+        ip: s.ip_address,
+        manufacturer: s.manufacturer,
+        model: s.product_model,
+        status: s.unified_status,
+        site: site.site_name,
+        serial: s.serial_number
+    })
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["闪存存储和分布式存储设备清单"],
+        Grid(cols = 2) [
+            Kpi(label = "闪存存储设备数") [UseValue(ref = flash.total_count)],
+            Kpi(label = "分布式存储设备数") [UseValue(ref = distributed.total_count)]
+        ],
+        h2 ["闪存存储设备"],
+        Table(data = flash, spec = {
+            columns: [$.name, $.ip, $.manufacturer, $.model, $.status, $.site, $.serial],
+            labels: {
+                name: "设备名称",
+                ip: "IP 地址",
+                manufacturer: "厂商",
+                model: "型号",
+                status: "设备统一状态",
+                site: "所属站点",
+                serial: "序列号"
+            }
+        }),
+        h2 ["分布式存储设备"],
+        Table(data = distributed, spec = {
+            columns: [$.name, $.ip, $.manufacturer, $.model, $.status, $.site, $.serial],
+            labels: {
+                name: "设备名称",
+                ip: "IP 地址",
+                manufacturer: "厂商",
+                model: "型号",
+                status: "设备统一状态",
+                site: "所属站点",
+                serial: "序列号"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：存储设备台账（含 FC 交换机）中按设备子类区分——闪存存储设备、分布式存储设备。"],
+                li ["分别按设备子类筛选，各自列出设备清单，按设备名称排序。"],
+                li ["按当前台账快照，不做时间过滤。"]
+            ]
+        ]
+    ]
+};

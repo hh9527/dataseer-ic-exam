@@ -1,0 +1,19 @@
+data reference = query! {
+    from(ic::ALL_DEVICES as d)
+    |> filter(d.name == "NoSuchDevice-99")
+    |> project({name: d.name, manufacturer: d.manufacturer})
+    |> order_by(asc($.name))
+    |> top(1)
+    |> into_opt()
+};
+
+answer tree! {
+    Answer [
+        h1 ["按 NoSuchDevice-99 的厂商查找设备"],
+        if let Some(row) = reference [
+            p ["参照设备的厂商为 ", UseValue(ref = row.manufacturer), "。"]
+        ] else [
+            p ["设备台账中不存在名称为 NoSuchDevice-99 的设备，无法取得参照厂商，未执行同厂商匹配。"]
+        ]
+    ]
+};

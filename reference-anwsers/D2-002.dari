@@ -1,0 +1,14 @@
+data rows = query! {
+    from(ic::SERVER_POWER_SUPPLY as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter(contains(d.name, "江州计算"))
+    |> filter(p.rated_power > Watts(300))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["名称包含「江州计算」的服务器"],
+        Kpi(label = "额定功率超过 300 W 的电源数") [UseValue(ref = rows)]
+    ]
+};

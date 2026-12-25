@@ -1,0 +1,44 @@
+data alarms = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter((a.cleared == ic::AlarmCleared::Uncleared) |> unwrap_or(False))
+    |> filter((ends_with(a.managed_object_name, "SNMPSIM_DF9EF05C89D8")) |> unwrap_or(False))
+    |> project({
+        id: a.alarm_sequence_number,
+        alarm: a.alarm_name,
+        severity: a.severity,
+        occurred: a.occur_utc,
+        acknowledged: a.acknowledged,
+        source: a.alarm_source_name,
+        obj: a.managed_object_name,
+        domain: a.reported_resource_domain
+    })
+    |> order_by(asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["下级资源对象名称以 SNMPSIM_DF9EF05C89D8 结尾的当前告警"],
+        Kpi(label = "当前告警条数", note = "下级资源对象名称以 SNMPSIM_DF9EF05C89D8 结尾的未清除告警") [UseValue(ref = alarms.total_count)],
+        Table(data = alarms, spec = {
+            columns: [$.id, $.alarm, $.severity, $.occurred, $.acknowledged, $.source, $.obj, $.domain],
+            labels: {
+                id: "告警流水号",
+                alarm: "告警名称",
+                severity: "告警级别",
+                occurred: "发生时间",
+                acknowledged: "确认状态",
+                source: "告警源",
+                obj: "下级资源对象名称",
+                domain: "资源域"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["下级资源对象名称：告警的 managed_object_name 字段（产生告警的网元下属资源对象名称），以 SNMPSIM_DF9EF05C89D8 结尾（文本结尾匹配）。"],
+                li ["当前告警：当前未清除的活跃告警。"],
+                li ["按告警流水号升序排列。"]
+            ]
+        ]
+    ]
+};

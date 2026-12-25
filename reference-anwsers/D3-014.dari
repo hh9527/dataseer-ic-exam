@@ -1,0 +1,20 @@
+data ranked = query! {
+    from(ic::ALL_DEVICES as d)
+    |> filter(d.unified_status == ic::DeviceStatus::Offline)
+    |> connect(deny_none(d->site) as s)
+    |> group_by(s)
+    |> project({id: s.id, name: s.site_name, value: count()})
+    |> order_by(desc($.value), asc($.id))
+    |> nth(2)
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前离线设备数量第二多的站点"],
+        p ["只计能关联到站点的设备，排除接入终端，FC 交换机只算一次。协作设备未提供站点关系，无法纳入站点排名。按站点当前离线设备数降序排列，并列按站点标识升序，取第 2 位。候选不足时该名次为空。"],
+        Table(data = ranked, spec = {
+            columns: [$.name, $.id, $.value],
+            labels: {name: "站点", id: "站点标识", value: "离线设备数"}
+        })
+    ]
+};

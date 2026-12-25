@@ -1,0 +1,39 @@
+data fans = query! {
+    from(ic::FANS as f)
+    |> filter((f.site_name == "江州总部") |> unwrap_or(False))
+    |> project({
+        host_id: f.device_id,
+        fan: f.component_name,
+        host: f.name,
+        domain: f.resource_domain,
+        ip: f.ip_address,
+        health: f.unified_health_status
+    })
+    |> order_by(asc($.host), asc($.fan), asc($.host_id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部下的风扇名称与状态"],
+        Kpi(label = "江州总部下的风扇数", note = "宿主设备站点为江州总部的风扇") [UseValue(ref = fans.total_count)],
+        Table(data = fans, spec = {
+            columns: [$.fan, $.host, $.domain, $.ip, $.health],
+            labels: {
+                fan: "风扇名称",
+                host: "宿主设备",
+                domain: "资源域",
+                ip: "宿主 IP",
+                health: "统一健康状态"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["江州总部：风扇宿主设备的站点名称为江州总部。"],
+                li ["风扇范围：风扇全集，覆盖网络风扇插槽、服务器风扇和存储风扇。"],
+                li ["状态信息取风扇的统一健康状态（unified_health_status）。"],
+                li ["按当前台账快照，不做时间过滤；每个风扇计 1 个。"]
+            ]
+        ]
+    ]
+};

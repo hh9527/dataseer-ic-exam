@@ -1,0 +1,22 @@
+data created = Instant("2026-10-27T14:07:36+08:00");
+data rows = query! {
+    from(ic::NETWORK_PORT as p)
+    |> connect(deny_none(p->device) as d)
+    |> filter(d.device_class == ic::DeviceClass::Router && d.manufacturer == ic::Manufacturer::Huawei)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.create_time == created)
+    |> filter(is_some(p.ip_address))
+    |> project({id: p.id, device: d.name, port: p.name, ip: p.ip_address})
+    |> order_by(asc($.device), asc($.port), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["上海时间 2026-10-27 14:07:36 创建的站点下华为路由器接口 IP"],
+        Table(data = rows, spec = {
+            columns: [$.device, $.port, $.ip],
+            labels: {device: "路由器", port: "接口", ip: "接口 IP"}
+        })
+    ]
+};

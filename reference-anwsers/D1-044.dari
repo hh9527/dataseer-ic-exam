@@ -1,0 +1,42 @@
+data flash = query! {
+    from(ic::STORAGE_DEVICE as s)
+    |> filter((s.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlashStorageDevice) |> unwrap_or(False))
+    |> connect(allow_none(s->site) as site)
+    |> project({
+        id: s.id,
+        name: s.name,
+        ip: s.ip_address,
+        manufacturer: s.manufacturer,
+        model: s.product_model,
+        status: s.unified_status,
+        site: site.site_name,
+        serial: s.serial_number
+    })
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["闪存存储设备列表"],
+        Kpi(label = "闪存存储设备数", note = "设备子类为闪存存储设备的存储设备") [UseValue(ref = flash.total_count)],
+        Table(data = flash, spec = {
+            columns: [$.name, $.ip, $.manufacturer, $.model, $.status, $.site, $.serial],
+            labels: {
+                name: "设备名称",
+                ip: "IP 地址",
+                manufacturer: "厂商",
+                model: "型号",
+                status: "设备统一状态",
+                site: "所属站点",
+                serial: "序列号"
+            }
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：存储设备台账中设备子类为“闪存存储设备”（EnterpriseFlashStorageDevice）的存储设备。"],
+                li ["按当前台账快照，不做时间过滤；按设备名称排序。"]
+            ]
+        ]
+    ]
+};

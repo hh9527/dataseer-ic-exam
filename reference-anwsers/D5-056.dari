@@ -24,6 +24,7 @@ data multi_pairs = query! {
 answer tree! {
     Answer [
         h1 ["D5-多链路测试站点涉及的多链路设备对"],
+        p ["任一端属于该站点即计入，不限链路状态。排除自环，两端互换视为同一对，按链路 ID 去重。链路数降序排列，并列时按两端名称升序排列。"],
         Table(data = multi_pairs, spec = {
             columns: [$.low_name, $.high_name, $.links],
             labels: {low_name: "设备一", high_name: "设备二", links: "物理链路数"}

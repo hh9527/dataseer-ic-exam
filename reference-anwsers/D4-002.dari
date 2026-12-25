@@ -11,15 +11,8 @@ data alarm_list = query! {
         seq: a.alarm_sequence_number,
         alarm_name: a.alarm_name,
         severity: a.severity,
-        occur_utc: a.occur_utc,
-        latest_occur_utc: a.latest_occur_utc,
-        cleared: a.cleared,
-        acknowledged: a.acknowledged,
-        main_device_id: a.main_device_id,
-        main_resource_domain: a.main_resource_domain,
-        reported_resource_domain: a.reported_resource_domain
+        occur_utc: a.occur_utc
     })
-    |> lookup_identity($.main_device_id, $.main_resource_domain, "device_name")
     |> order_by(desc($.occur_utc), asc($.seq))
     |> fit_to_view()
 };
@@ -28,8 +21,8 @@ answer tree! {
     Answer [
         h1 ["江州市澄川精密制造有限公司近 24 小时发生的告警"],
         Table(data = alarm_list, spec = {
-            columns: [$.alarm_name, $.severity, $.occur_utc, $.device_name],
-            labels: {alarm_name: "告警名称", severity: "级别", occur_utc: "发生时间", device_name: "主设备"},
+            columns: [$.alarm_name, $.severity, $.occur_utc],
+            labels: {alarm_name: "告警名称", severity: "级别", occur_utc: "发生时间"},
             formats: {occur_utc: ts_format}
         })
     ]

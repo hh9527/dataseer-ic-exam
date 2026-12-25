@@ -1,0 +1,12 @@
+data result = query! {
+    from(ic::ALL_DEVICES as d)
+    |> filter(d.unified_status == ic::DeviceStatus::Offline)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["仅计离线档，范围包括网络、服务器、存储（含 FC 交换机）、光接入和协作设备，接入终端不计入。"],
+        Kpi(label = "当前离线设备台数") [UseValue(ref = result)]
+    ]
+};

@@ -1,0 +1,20 @@
+data rows = query! {
+    from(ic::SERVER_DISK as d)
+    |> filter(d.unified_health_status == ic::DiskHealthStatus::Fault)
+    |> connect(deny_none(d->device) as dv)
+    |> group_by(dv)
+    |> project({id: dv.id, name: dv.name})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前有故障硬盘的服务器"],
+        p ["至少一块硬盘健康状态为故障才入选，未知或缺失的状态不计。"],
+        Table(data = rows, spec = {
+            columns: [$.name],
+            labels: {name: "设备名称"}
+        })
+    ]
+};

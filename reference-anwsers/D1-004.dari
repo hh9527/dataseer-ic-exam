@@ -1,0 +1,38 @@
+data by_status = query! {
+    from(ic::PON_ONU as o)
+    |> group_by({status: o.unified_status})
+    |> project({status: $.status, n: count()})
+    |> order_by(desc($.n), asc($.status))
+};
+
+data onus = query! {
+    from(ic::PON_ONU as o)
+    |> project({id: o.id, name: o.name, status: o.unified_status})
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["光网络单元（ONU）的运行状态"],
+        p ["以下为光网络单元台账中的当前设备统一状态。"],
+        h2 ["运行状态分布"],
+        Table(data = by_status, spec = {
+            columns: [$.status, $.n],
+            labels: {status: "运行状态", n: "ONU 数量"}
+        }),
+        h2 ["全部光网络单元明细"],
+        Kpi(label = "ONU 总数") [UseValue(ref = onus.total_count)],
+        Table(data = onus, spec = {
+            columns: [$.name, $.id, $.status],
+            labels: {name: "ONU 名称", id: "设备 ID", status: "运行状态"}
+        }),
+        Note(title = "统计口径") [
+            ul [
+                li ["对象范围：光网络单元（ONU），即光接入域中分类为 ONU 的设备。"],
+                li ["运行状态：取设备当前的统一状态（告警 / 正常 / 离线 / 未上线），未用在线率指标代替。"],
+                li ["明细表按 ONU 名称排序。"]
+            ]
+        ]
+    ]
+};

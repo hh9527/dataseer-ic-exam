@@ -1,0 +1,22 @@
+data created = Instant("2026-06-15T07:13:44Z");
+data rows = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.create_time == created)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(d.mac_address == "9E-CB-73-D2-00-32")
+    |> connect(deny_none(d->links) as l)
+    |> project({id: l.id, link: l.name, source: l.created_from})
+    |> order_by(asc($.link), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["指定站点交换机 9E-CB-73-D2-00-32 的物理链路来源"],
+        Table(data = rows, spec = {
+            columns: [$.link, $.source],
+            labels: {link: "链路", source: "来源"}
+        })
+    ]
+};

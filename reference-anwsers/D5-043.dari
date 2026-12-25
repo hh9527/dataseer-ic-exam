@@ -1,0 +1,14 @@
+data result = query! {
+    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
+    |> filter(d.manufacturer == ic::Manufacturer::Huawei)
+    |> connect(deny_none(d->main_alarms) as a)
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["统计网络、服务器、存储（含 FC 交换机）和光接入设备的告警。"],
+        Kpi(label = "华为设备当前未清除告警条数") [UseValue(ref = result)]
+    ]
+};

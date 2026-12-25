@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(1));
+
+data ranked = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> filter(a.severity == ic::AlarmSeverity::Critical)
+    |> connect(deny_none(a->main_device) as d)
+    |> group_by(d)
+    |> project({id: d.device_id, name: d.name, value: count()})
+    |> order_by(desc($.value), asc($.id))
+    |> nth(2)
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近一天紧急告警数量第二多的设备"],
+        p ["按告警主设备关系归属，已清除的告警也计入。仅凭序列号上报且未关联到主设备的记录可能影响排名。按过去 24 小时各设备发生的紧急告警数降序排列，并列按设备标识升序，取第 2 位。候选不足时该名次为空。"],
+        Table(data = ranked, spec = {
+            columns: [$.name, $.id, $.value],
+            labels: {name: "设备名称", id: "设备标识", value: "紧急告警数"}
+        })
+    ]
+};

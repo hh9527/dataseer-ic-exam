@@ -1,5 +1,4 @@
-# 存储设备已包含 FC 交换机，联合来源只选互斥的父集。
-data manufacturers = query! {
+data result = query! {
     from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
     |> filter(is_some(d.manufacturer))
     |> project({manufacturer: d.manufacturer})
@@ -7,5 +6,8 @@ data manufacturers = query! {
 };
 
 answer tree! {
-    Answer [Kpi(label = "当前已登记厂商数") [UseValue(ref = manufacturers)]]
+    Answer [
+        p ["合并网络、服务器、存储（含 FC 交换机）和光接入设备台账，同一厂商只计一次。协作设备未登记厂商，不参与统计。"],
+        Kpi(label = "当前已登记厂商数") [UseValue(ref = result)]
+    ]
 };

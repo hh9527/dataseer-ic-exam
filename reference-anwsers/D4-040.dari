@@ -1,0 +1,32 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data ap_latest = query! {
+    from(ic::NETWORK_AP_KPI as k)
+    |> connect(deny_none(k->device) as d)
+    |> filter(d.name == "D4-AP-122")
+    |> filter(d.device_class == ic::DeviceClass::Ap)
+    |> filter(is_some(k.associated_station_count))
+    |> project({
+        device_id: k.res_id,
+        tenant: k.tenant_id,
+        name: d.name,
+        ip: d.ip_address,
+        ts: k.ts,
+        station_count: k.associated_station_count
+    })
+    |> top_per({device: $.device_id}, desc($.ts), 1, asc($.tenant))
+    |> order_by(desc($.ts), asc($.name))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["名称为 D4-AP-122 的 AP 当前关联终端数量"],
+        Table(data = ap_latest, spec = {
+            columns: [$.name, $.station_count, $.ip, $.ts],
+            labels: {name: "AP 名称", station_count: "当前关联终端数量", ip: "IP 地址", ts: "最新采样时间"},
+            formats: {ts: stamp}
+        })
+    ]
+};

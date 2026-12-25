@@ -1,0 +1,24 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data ranked = query! {
+    from(ic::NETWORK_DEVICE_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->device) as d)
+    |> filter(is_some(k.cpu_usage))
+    |> group_by(d)
+    |> project({id: d.id, name: d.name, value: avg(k.cpu_usage)})
+    |> order_by(desc($.value), asc($.id))
+    |> nth(2)
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 7 天平均 CPU 利用率第二高的网络设备"],
+        p ["按过去 7 天每台网络设备全部有效 CPU 采样的算术平均值降序排列，并列按设备标识升序，取第 2 位。候选不足时该名次为空。"],
+        Table(data = ranked, spec = {
+            columns: [$.name, $.id, $.value],
+            labels: {name: "网络设备", id: "设备标识", value: "平均CPU利用率"}
+        })
+    ]
+};

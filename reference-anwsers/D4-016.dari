@@ -1,0 +1,18 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data today = date_of(ctx.now, ctx.tz);
+data yesterday = shift_date(today, CalendarUnit::Day, -1);
+data window = time_range(day_range(yesterday, ctx.tz).start, ctx.now);
+
+data alarm_count = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, window))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天0点到现在产生的告警条数"],
+        p ["按发生时间计数，含已清除告警。"],
+        Kpi(label = "告警条数") [UseValue(ref = alarm_count)]
+    ]
+};

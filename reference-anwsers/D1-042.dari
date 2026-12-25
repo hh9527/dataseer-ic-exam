@@ -1,0 +1,21 @@
+data rows = query! {
+    from(ic::NETWORK_FRAME as f)
+    |> connect(deny_none(f->device) as d)
+    |> connect(deny_none(d->site) as s)
+    |> filter(s.site_name == "江州总部")
+    |> project({id: f.id, name: f.name, device: d.name, status: f.unified_running_status})
+    |> order_by(asc($.device), asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["江州总部机框运行状态"],
+        p ["按宿主网络设备所属站点筛选，列出各机框当前运行状态。"],
+        Kpi(label = "符合条件的记录数") [UseValue(ref = rows.total_count)],
+        Table(data = rows, spec = {
+            columns: [$.device, $.name, $.status],
+            labels: {device: "网络设备", name: "机框名称", status: "运行状态"}
+        })
+    ]
+};

@@ -1,0 +1,18 @@
+data rows = query! {
+    from(ic::PON_OLT as o)
+    |> filter(exists(o->main_alarms as a, a.alarm_name == "OLT 管理通道异常" && a.cleared == ic::AlarmCleared::Uncleared))
+    |> group_by(deny_none(o.manufacturer))
+    |> project({manufacturer: o.manufacturer})
+    |> order_by(asc($.manufacturer))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["有未清除「OLT 管理通道异常」告警的 OLT 厂商"],
+        Table(data = rows, spec = {
+            columns: [$.manufacturer],
+            labels: {manufacturer: "厂商"}
+        })
+    ]
+};

@@ -1,0 +1,13 @@
+data result = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(exists(d->tenant as t, t.name == "江州市澄川精密制造有限公司" || t.name == "江南云栖数字科技有限公司"))
+    |> filter(exists(d->main_alarms as a, a.cleared == ic::AlarmCleared::Uncleared))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        Kpi(label = "澄川与江南云栖有未清除告警的网络交换机总台数") [UseValue(ref = result)]
+    ]
+};

@@ -1,0 +1,35 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data yesterday = day_range(shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1), ctx.tz);
+data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
+
+data healthy_devices = query! {
+    from(ic::STORAGE_DISK as d)
+    |> filter((d.unified_health_status == ic::DiskHealthStatus::Normal) |> unwrap_or(False))
+    |> connect(deny_none(d->device) as dev)
+    |> group_by(dev)
+    |> project({device_id: dev.id, name: dev.name})
+};
+
+data alarm_count = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(in_range(a.occur_utc, yesterday))
+    |> connect(deny_none(a->main_storage_device) as sd)
+    |> filter(exists(sd.id, healthy_devices.device_id))
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        h1 ["硬盘健康状态正常的存储设备昨天产生的告警条数"],
+        p ["昨天（当地自然日，", UseValue(ref = yesterday.start, format = ts_format), " 至 ", UseValue(ref = yesterday.end, format = ts_format), "）内发生的告警均计入，包括已清除的告警。"],
+        Kpi(label = "昨天产生的告警条数", note = "主设备为“硬盘健康状态正常”的存储设备的告警条数") [UseValue(ref = alarm_count)],
+        Note(title = "统计口径") [
+            ul [
+                li ["存储设备：至少有一块存储硬盘的健康状态为“正常”（Normal）的存储设备（不要求全部硬盘正常）。"],
+                li ["告警：告警发生时间在昨天（当地自然日，完整上一自然日，左闭右开），包括已清除的告警。"],
+                li ["按告警主设备关系定位存储设备。仅凭序列号上报且未关联到主设备的记录可能遗漏。"],
+                li ["按告警记录条数计数，每一条告警计 1 条。"]
+            ]
+        ]
+    ]
+};

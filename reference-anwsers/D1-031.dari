@@ -1,0 +1,23 @@
+data total = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> count()
+};
+
+data dist = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> group_by({domain: d.resource_domain})
+    |> project({domain: $.domain, n: count()})
+    |> order_by(desc($.n), asc($.domain))
+};
+
+answer tree! {
+    Answer [
+        h1 ["五类受管设备数量分布"],
+        p ["网络、服务器、存储、光接入和协作设备各按身份计数。FC 交换机只归存储，光接入只计 OLT 和 ONU，排除终端和分光器。仅展示有设备的类别。"],
+        Kpi(label = "受管设备总数") [UseValue(ref = total)],
+        Table(data = dist, spec = {
+            columns: [$.domain, $.n],
+            labels: {domain: "资源域", n: "设备数"}
+        })
+    ]
+};

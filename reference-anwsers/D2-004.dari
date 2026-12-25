@@ -26,24 +26,27 @@ data device_total = query! { samples |> count_distinct($.device_id) };
 
 data sample_page = query! {
     samples
-    |> order_by(asc($.ts), asc($.device_name), asc($.board_name))
+    |> order_by(asc($.ts), asc($.device_name), asc($.board_name), asc($.board_id))
     |> fit_to_view()
 };
 
 data series_names = query! {
     samples
-    |> project({value: $.board_id, device: $.device_name, component: $.board_name})
-    |> distinct()
-    |> order_by(asc($.value))
-    |> top(100)
+    |> filter(is_some($.cpu_usage))
+    |> group_by({value: $.board_id, device: $.device_name, component: $.board_name})
+    |> project({value: $.value, device: $.device, component: $.component, mean: avg($.cpu_usage)})
+    |> order_by(desc($.mean), asc($.value))
+    |> top(10)
 };
 
 data series = query! {
     samples
+    |> filter(exists($.board_id, series_names.value))
     |> group_by({board_id: $.board_id, ts: $.ts})
     |> project({board_id: $.board_id, ts: $.ts, cpu_usage: avg($.cpu_usage)})
-    |> pivot({index: $.ts, columns: $.board_id, values: $.cpu_usage})
-    |> fit_to_view({columns: [desc(window_measure($.cpu_usage)), asc($.board_id)]})
+    |> pivot({index: $.ts, columns: $.board_id, values: $.cpu_usage, max_columns: 10,
+              rank_columns: [desc(window_measure($.cpu_usage)), asc($.board_id)]})
+    |> fit_to_view()
 };
 
 report trend_report = tree! {
@@ -55,7 +58,7 @@ report trend_report = tree! {
             Kpi(label = "单板数") [UseValue(ref = board_total)],
             Kpi(label = "设备台数") [UseValue(ref = device_total)]
         ],
-        p ["图中每块板卡在每个采样时刻占一个点。同一时刻有多条记录时取均值。超过十块时按窗口均值选线，明细保留原始记录。"],
+        p ["按窗口有效采样均值降序选前十块单板，同值按单板 ID 升序。图中同一时刻取均值，时间点较多时按区间显示均值。明细保留全部原始记录。"],
         LineChart(data = series, spec = {
             title: "单板 CPU 利用率（采样级）",
             value_label: "利用率（%）",

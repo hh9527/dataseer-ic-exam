@@ -1,0 +1,20 @@
+data matched_devices = query! {
+    from(ic::CURRENT_ALARM as a)
+    |> filter(a.alarm_name == "虚拟化服务异常"
+        || a.alarm_name == "系统盘空间不足"
+        || a.alarm_name == "设备温度过高")
+    |> filter(deny_none(a.reported_device_id != ""))
+    |> connect(deny_none(a->tenant) as t)
+    |> filter(t.name == "江州市澄川精密制造有限公司")
+    |> group_by(deny_none(a.reported_device_id))
+    |> project({n_kind: count_distinct(a.alarm_name)})
+    |> filter($.n_kind == 3)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        p ["按告警登记的客户筛选，含已清除记录。同一设备须同时出现虚拟化服务异常、系统盘空间不足、设备温度过高三类告警。"],
+        Kpi(label = "江州市澄川精密制造有限公司同时命中三类告警的设备数") [UseValue(ref = matched_devices)]
+    ]
+};

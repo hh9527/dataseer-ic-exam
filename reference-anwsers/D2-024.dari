@@ -38,12 +38,13 @@ data sample = query! {
     ports
     |> top_per({device: $.device}, asc($.label), 4, asc($.port))
     |> order_by(desc($.score), asc($.device), asc($.label), asc($.port))
-    |> fit_to_view()
+    |> top(20)
 };
 
 answer tree! {
     Answer [
         h1 ["最近 7 天平均流入带宽利用率最高的五台网络设备"],
+        p ["按设备全部有效接口采样的均值降序，同值按设备 ID 升序。接口总数包括没有采样的登记接口。"],
         Table(data = totals, spec = {
             columns: [$.device, $.name, $.score, $.n],
             labels: {device: "设备 ID", name: "设备", score: "平均流入带宽利用率", n: "登记接口总数"}

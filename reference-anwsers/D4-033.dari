@@ -1,0 +1,25 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data window = rolling_range(ctx.now, days(7));
+
+data rows = query! {
+    from(ic::NETWORK_INTERFACE_KPI as k)
+    |> connect(deny_none(k->port) as p)
+    |> filter(p.name == "GigabitEthernet0/0/1")
+    |> connect(deny_none(p->device) as d)
+    |> filter(d.name == "Core-SW-01")
+    |> filter(in_range(k.ts, window))
+    |> project({ts: k.ts, rate: k.outbound_bandwidth_utilization})
+    |> order_by(asc($.ts))
+    |> fit_to_view()
+};
+
+report trend_report = tree! {
+    Report(title = "Core-SW-01 的 GigabitEthernet0/0/1 近 7 天流出带宽利用率") [
+        p ["滚动窗口从 ", UseValue(ref = window.start, format = stamp), " 起至 ", UseValue(ref = window.end, format = stamp), " 前。按实际采样时刻展示，缺值不补零。"],
+        LineChart(data = rows, spec = {x: $.ts, value: $.rate, value_label: "流出带宽利用率", formats: {ts: stamp}}),
+        Table(data = rows, spec = {labels: {ts: "采样时间", rate: "流出带宽利用率"}, formats: {ts: stamp}})
+    ]
+};
+
+answer tree! { Answer [UseReport(ref = trend_report)] };

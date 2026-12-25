@@ -1,0 +1,22 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data window = rolling_range(ctx.now, days(7));
+
+data rows = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(d.device_class == ic::DeviceClass::Firewall)
+    |> filter(exists(d->main_alarms as a, in_range(a.occur_utc, window) && a.alarm_name == "配置变更未保存"))
+    |> project({id: d.id, alias: d.alias})
+    |> order_by(asc($.alias), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["最近 7 天发生过配置变更未保存告警的防火墙别名"],
+        p ["已清除的告警也计入，每台防火墙列一次，保留不同设备的相同别名。"],
+        Table(data = rows, spec = {
+            columns: [$.alias],
+            labels: {alias: "设备别名"}
+        })
+    ]
+};

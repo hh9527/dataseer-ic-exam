@@ -13,16 +13,18 @@ data traffic = query! {
     |> filter((d.manufacturer == ic::Manufacturer::Huawei) |> unwrap_or(False))
     |> filter((d.unified_status == ic::DeviceStatus::Normal) |> unwrap_or(False))
     |> filter(exists(d.id, faulty.device))
-    |> project({port: k.res_id, ts: k.ts,
+    |> project({port: k.res_id, ts: k.ts, tenant: k.tenant_id,
                 in_rate: k.inbound_byte_rate, out_rate: k.outbound_byte_rate})
-    |> top_per({port: $.port}, desc($.ts), 1)
+    |> top_per({port: $.port}, desc($.ts), 1, asc($.tenant))
     |> group_by({})
     |> project({both_sum: sum($.in_rate) + sum($.out_rate)})
     |> into_one()
 };
 
+data total_rate = traffic.both_sum |> unwrap_or(BytesPerSecond(0));
+
 answer tree! {
     Answer [
-        Kpi(label = "有故障电源的在线华为设备接口双向速率合计（字节/秒）") [UseValue(ref = traffic.both_sum)]
+        Kpi(label = "有故障电源的在线华为设备接口双向速率合计（字节/秒）") [UseValue(ref = total_rate)]
     ]
 };

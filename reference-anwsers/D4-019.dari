@@ -1,0 +1,30 @@
+data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data today = date_of(ctx.now, ctx.tz);
+data yesterday = shift_date(today, CalendarUnit::Day, -1);
+data window = time_range(at_time(yesterday, "06:30", ctx.tz), at_time(yesterday, "14:30", ctx.tz));
+
+data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
+data device_list = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> filter(exists(d->kpis as k, in_range(k.ts, window)))
+    |> connect(allow_none(d->site) as st)
+    |> project({
+        id: d.id,
+        name: d.name,
+        create_time: d.create_time,
+        site: st.site_name
+    })
+    |> order_by(asc($.name), asc($.id))
+    |> fit_to_view()
+};
+
+answer tree! {
+    Answer [
+        h1 ["昨天06:30至14:30期间有KPI数据的网络设备"],
+        Table(data = device_list, spec = {
+            columns: [$.name, $.create_time, $.site],
+            labels: {name: "设备名称", create_time: "接入时间（创建时间）", site: "所属站点"},
+            formats: {create_time: stamp}
+        })
+    ]
+};

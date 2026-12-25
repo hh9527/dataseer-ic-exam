@@ -1,0 +1,19 @@
+data servers = query! {
+    from(ic::SERVER_DEVICE as d)
+    |> count()
+};
+
+data storage = query! {
+    from(ic::STORAGE_DEVICE as d)
+    |> filter(d.device_type == ic::StorageDeviceType::StorageDevice)
+    |> count()
+};
+
+data result = servers + storage;
+
+answer tree! {
+    Answer [
+        p ["分别统计服务器和存储设备再相加，排除 FC 交换机。"],
+        Kpi(label = "服务器与存储设备合计台数") [UseValue(ref = result)]
+    ]
+};

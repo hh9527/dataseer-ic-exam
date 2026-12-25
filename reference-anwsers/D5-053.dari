@@ -1,0 +1,12 @@
+data result = query! {
+    from(ic::SITE as d)
+    |> filter(d.site_name == "D5-统计口径测试站点")
+    |> connect(deny_none(d->child_sites) as s)
+    |> count()
+};
+
+answer tree! {
+    Answer [
+        Kpi(label = "D5-统计口径测试站点的直接下级站点数") [UseValue(ref = result)]
+    ]
+};

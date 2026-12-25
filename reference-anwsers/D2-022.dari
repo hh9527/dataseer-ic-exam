@@ -1,0 +1,24 @@
+data by_site = query! {
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    |> filter(d.unified_status == ic::DeviceStatus::Offline)
+    |> connect(deny_none(d->site) as s)
+    |> group_by(s)
+    |> project({
+        site_id: s.id,
+        site_name: s.site_name,
+        offline_device_count: count()
+    })
+    |> order_by(desc($.offline_device_count), asc($.site_id))
+    |> top(5)
+};
+
+answer tree! {
+    Answer [
+        h1 ["当前离线受管设备最多的 5 个站点"],
+        p ["仅统计可归属到站点的离线设备。台数相同时按站点 ID 升序取前五。"],
+        Table(data = by_site, spec = {
+            columns: [$.site_id, $.site_name, $.offline_device_count],
+            labels: {site_id: "站点 ID", site_name: "站点", offline_device_count: "离线设备数"}
+        })
+    ]
+};
