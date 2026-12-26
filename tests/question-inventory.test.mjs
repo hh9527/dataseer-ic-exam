@@ -42,3 +42,17 @@ test('题库 README 的各卷题号数及合计与目录和 registry 一致', ()
   assert.equal(Number(documentedTotals[0][1]), total, 'README 合计应与题号总数一致');
   assert.match(readme, new RegExp(`共有 ${taskTexts.size} 个不同题面`));
 });
+
+test('D1 至 D6 的题面和参考答案按题号一一对应', () => {
+  for (const { id } of volumes.filter(({ id }) => /^D[1-6]$/.test(id))) {
+    const directory = new URL(`${id}/`, questions);
+    const names = readdirSync(directory);
+    const expected = names.filter(name => name.endsWith('.md') && name !== 'README.md')
+      .map(name => name.replace(/\.md$/, '.dari'));
+    const answers = names.filter(name => name.endsWith('.dari'));
+    assert.deepEqual(answers.sort(), expected.sort(), `${id} 卷参考答案与题面不匹配`);
+    for (const name of answers) {
+      assert.ok(readFileSync(new URL(name, directory), 'utf8').trim(), `${name} 参考答案为空`);
+    }
+  }
+});
