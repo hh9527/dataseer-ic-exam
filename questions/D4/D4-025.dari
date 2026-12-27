@@ -13,10 +13,10 @@ data samples = query! {
 
 data trend = query! {
     samples
-    |> group_by({ts: $.ts})
-    |> project({ts: $.ts, rate: avg($.rate)})
-    |> order_by(asc($.ts))
-    |> fit_to_view()
+    |> group_by({ts: $.ts, olt: $.id})
+    |> project({ts: $.ts, olt: $.olt, rate: avg($.rate)})
+    |> pivot({index: $.ts, columns: $.olt, values: $.rate})
+    |> fit_to_view({columns: [desc(window_measure($.rate)), asc($.olt)]})
 };
 
 data rows = query! {
@@ -28,11 +28,11 @@ data rows = query! {
 answer tree! {
     Answer [
         h1 ["10.99.0.0/16 网段最近 3 天 OLT 不可达比率趋势"],
-        p ["默认按原始采样时刻绘制序列，缺样不补点（与 D4-022 一致）。表中保留每台 OLT 的原始采样。"],
-        LineChart(data = trend, spec = {x: $.ts, value: $.rate, value_label: "平均不可达比率", formats: {ts: stamp}}),
+        p ["每台 OLT 按实际采样时刻单独绘制，缺样留空。曲线较多时优先展示窗口内平均不可达比率较高的设备，明细表保留全部设备的有效采样。"],
+        LineChart(data = trend, spec = {value_label: "不可达比率", formats: {ts: stamp}}),
         Table(data = rows, spec = {
-            columns: [$.ts, $.name, $.rate],
-            labels: {ts: "采样时间", name: "OLT", rate: "当日不可达比率"},
+            columns: [$.ts, $.id, $.name, $.rate],
+            labels: {ts: "采样时间", id: "OLT ID", name: "OLT 名称", rate: "不可达比率"},
             formats: {ts: stamp}
         })
     ]
