@@ -2,7 +2,7 @@ data online = query! {
     from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::PON_DEVICE] as d)
     |> connect(deny_none(d->tenant) as s)
     |> filter(s.name == "江州市澄川精密制造有限公司")
-    |> filter(d.unified_status == ic::DeviceStatus::Normal)
+    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
     |> project({device: d.device_id})
 };
 
@@ -33,7 +33,7 @@ answer tree! {
         Note(title = "统计口径") [
             ul [
                 li ["按接入设备所属租户筛选，覆盖所有站点。"],
-                li ["在线设备：终端所接入的设备（网络设备或 PON 设备）当前在线。设备在线按设备台账的状态快照 unified_status 判断，仅取“正常”档；不使用在线率等历史指标。"],
+                li ["在线设备：终端所接入的设备（网络设备或 PON 设备）当前在线。设备在线按设备台账的状态快照 unified_status 判断，默认取“正常”（Normal）和“告警”（Alarm）两档；不使用在线率等历史指标。"],
                 li ["接入设备按终端台账的多态接入引用解析（access_target_id 与 access_resource_domain），仅唯一命中接入设备时确定。"],
                 li ["同一终端按其身份去重。"]
             ]
