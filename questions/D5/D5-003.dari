@@ -1,7 +1,7 @@
 data rows = query! {
-    from(ic::ALL_DEVICES as d)
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
     |> filter(exists(d->tenant as t, t.name == "江州市澄川精密制造有限公司"))
-    |> filter(d.unified_status == ic::DeviceStatus::Normal)
+    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
     |> group_by(deny_none(d.resource_class))
     |> project({resource_class: d.resource_class})
     |> order_by(asc($.resource_class))
@@ -10,8 +10,8 @@ data rows = query! {
 
 answer tree! {
     Answer [
-        h1 ["江州市澄川精密制造有限公司正常在线的设备类别"],
-        p ["范围包括网络、服务器、存储（含 FC 交换机）、光接入和协作设备，接入终端不计入。"],
+        h1 ["江州市澄川精密制造有限公司在线的受管设备类别"],
+        p ["范围包括网络、服务器、存储（含 FC 交换机）、光接入（OLT 和 ONU）和协作五域受管设备，排除无源分光器和接入终端；在线包含正常和告警两档。"],
         Table(data = rows, spec = {
             columns: [$.resource_class],
             labels: {resource_class: "设备类别"}

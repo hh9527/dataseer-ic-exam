@@ -11,7 +11,8 @@ data rows = query! {
 
 answer tree! {
     Answer [
-        h1 ["当前至少有一个接口运行状态为 Down 的交换机"],
+        h1 ["当前至少有一个接口运行状态为 Down 的网络交换机"],
+        p ["因当前模型存储端口未提供运行状态字段，本题限定网络交换机与网络接口。"],
         Table(data = rows, spec = {
             columns: [$.name],
             labels: {name: "设备名称"}

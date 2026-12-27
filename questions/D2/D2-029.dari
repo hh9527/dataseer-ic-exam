@@ -11,7 +11,7 @@ data traffic = query! {
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> filter((d.manufacturer == ic::Manufacturer::Huawei) |> unwrap_or(False))
-    |> filter((d.unified_status == ic::DeviceStatus::Normal) |> unwrap_or(False))
+    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
     |> filter(exists(d.id, faulty.device))
     |> project({port: k.res_id, ts: k.ts, tenant: k.tenant_id,
                 in_rate: k.inbound_byte_rate, out_rate: k.outbound_byte_rate})

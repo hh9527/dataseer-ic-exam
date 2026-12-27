@@ -4,6 +4,7 @@ data window = rolling_range(ctx.now, days(7));
 data per_device = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(in_range(a.occur_utc, window))
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> connect(deny_none(a->main_device) as dv)
     |> group_by(dv)
     |> project({device: dv.device_id, name: dv.name, domain: dv.resource_domain, n: count()})
@@ -14,12 +15,14 @@ data per_device = query! {
 data alarm_total = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(in_range(a.occur_utc, window))
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> count()
 };
 
 data unmatched = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(in_range(a.occur_utc, window))
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> filter(!exists(a->main_device))
     |> count()
 };
@@ -38,7 +41,7 @@ answer tree! {
         }),
         Note(title = "统计口径") [
             p ["时间范围：截至查询时刻的滚动一周（最近 7 天 [now-7天, now)），按告警发生时间 occur_utc 判断。"],
-            p ["告警范围：窗口内发生的告警均计入，包括已清除的告警。"],
+            p ["告警范围：默认只统计窗口内尚未清除的活跃告警，排除已清除记录。"],
             p ["协作设备按序列号关联，其他受管设备按设备 ID 关联。未匹配到主设备的告警单独计数。"],
             p ["告警数：按主设备身份统计其告警条数，按告警数从高到低排序（并列时按设备身份升序）。"]
         ]

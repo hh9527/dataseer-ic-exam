@@ -2,13 +2,13 @@ data switches = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter((a.severity == ic::AlarmSeverity::Warning) |> unwrap_or(False))
     |> filter((a.cleared == ic::AlarmCleared::Uncleared) |> unwrap_or(False))
-    |> connect(deny_none(a->main_network_device) as d)
-    |> filter((d.device_class == ic::DeviceClass::Lsw) |> unwrap_or(False))
+    |> connect(deny_none(a->main_device) as d)
+    |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
     |> group_by(d)
     |> project({
-        id: d.id,
+        id: d.device_id,
         name: d.name,
-        ip: d.ip_address,
+        domain: d.resource_domain,
         status: d.unified_status,
         n_alarms: count()
     })
@@ -19,22 +19,22 @@ data switches = query! {
 answer tree! {
     Answer [
         h1 ["当前存在提示告警的交换机设备"],
-        Kpi(label = "存在提示告警的交换机设备数", note = "主设备为网络交换机、当前有未清除的提示（Warning）告警的设备，按设备去重") [UseValue(ref = switches.total_count)],
+        Kpi(label = "存在提示告警的交换机设备数", note = "主设备为交换机（含存储 FC 交换机等分类别名）、当前有未清除的提示（Warning）告警的设备，按设备去重") [UseValue(ref = switches.total_count)],
         Table(data = switches, spec = {
-            columns: [$.name, $.ip, $.status, $.n_alarms],
+            columns: [$.name, $.domain, $.status, $.n_alarms],
             labels: {
                 name: "设备名称",
-                ip: "IP 地址",
+                domain: "资源域",
                 status: "设备统一状态",
                 n_alarms: "提示告警条数"
             }
         }),
         Note(title = "统计口径") [
             ul [
-                li ["交换机设备：网络设备中设备分类为“交换机”（Lsw）的设备。"],
+                li ["交换机设备：默认按分类全算（含网络交换机、存储以太网交换机与存储 FC 交换机）。"],
                 li ["提示告警：告警级别为“提示”（Warning）；“当前存在”指未清除的活跃告警。"],
                 li ["告警的主设备（主设备关系）为该交换机设备。"],
-                li ["按设备去重列出，每台设备一行，并给出其当前提示告警条数；按告警条数倒序、设备名称排序。"]
+                li ["按设备去重列出，每台设备一行，并给出其当前提示告警条数；按告警条数倒序、设备名称与 ID 升序排序。"]
             ]
         ]
     ]
