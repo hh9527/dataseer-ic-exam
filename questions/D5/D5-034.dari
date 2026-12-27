@@ -1,5 +1,5 @@
 data result = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
+    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
     |> filter(exists(d->site as s, s.site_name == "江州总部"))
     |> count()
 };
