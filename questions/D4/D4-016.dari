@@ -5,7 +5,7 @@ data window = time_range(day_range(yesterday, ctx.tz).start, ctx.now);
 
 data alarm_count = query! {
     from(ic::CURRENT_ALARM as a)
-    |> filter(in_range(a.occur_utc, window))
+    |> filter(in_range(a.occurred_at, window))
     |> count()
 };
 

@@ -5,7 +5,7 @@ data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
 
 data alarm_count = query! {
     from(ic::CURRENT_ALARM as a)
-    |> filter(a.occur_utc >= window_start && a.occur_utc < ctx.now)
+    |> filter(a.occurred_at >= window_start && a.occurred_at < ctx.now)
     |> count()
 };
 
@@ -13,7 +13,7 @@ answer tree! {
     Answer [
         h1 ["从今天12点到现在产生的告警数量"],
         Note(title = "统计口径") [
-            p ["时间窗：客户端时区当地今天中午 12:00 至查询时刻，左闭右开 [", UseValue(ref = window_start, format = ts_format), ", ", UseValue(ref = ctx.now, format = ts_format), ")，按告警发生时间 occur_utc 判定。"],
+            p ["时间窗：客户端时区当地今天中午 12:00 至查询时刻，左闭右开 [", UseValue(ref = window_start, format = ts_format), ", ", UseValue(ref = ctx.now, format = ts_format), ")，按告警发生时间 occurred_at 判定。"],
             p ["若查询时刻不晚于今天中午 12 点，则时间窗为空。"],
             p ["告警：按告警发生时间落在窗口内的告警记录逐条计数（含已清除）。"]
         ],

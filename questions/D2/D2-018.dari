@@ -5,7 +5,7 @@ data win = day_range(yesterday, ctx.tz);
 data rows = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(a.severity == ic::AlarmSeverity::Critical)
-    |> filter(in_range(a.occur_utc, win))
+    |> filter(in_range(a.occurred_at, win))
     |> connect(deny_none(a->main_device) as d)
     |> connect(deny_none(d->site) as s)
     |> group_by(s)

@@ -12,7 +12,7 @@ data healthy_devices = query! {
 
 data alarm_count = query! {
     from(ic::CURRENT_ALARM as a)
-    |> filter(in_range(a.occur_utc, yesterday))
+    |> filter(in_range(a.occurred_at, yesterday))
     |> connect(deny_none(a->main_storage_device) as sd)
     |> filter(exists(sd.id, healthy_devices.device_id))
     |> count()

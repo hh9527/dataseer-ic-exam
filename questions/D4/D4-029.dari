@@ -3,7 +3,7 @@ data window = rolling_range(ctx.now, days(7));
 
 data alarm_count = query! {
     from(ic::CURRENT_ALARM as a)
-    |> filter(in_range(a.occur_utc, window))
+    |> filter(in_range(a.occurred_at, window))
     |> filter(a.severity == ic::AlarmSeverity::Major)
     |> count()
 };

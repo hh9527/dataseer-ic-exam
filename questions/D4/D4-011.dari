@@ -3,7 +3,7 @@ data window = time_range(day_range(date_of(ctx.now, ctx.tz), ctx.tz).start, ctx.
 
 data devices = query! {
     from(ic::CURRENT_ALARM as a)
-    |> filter(in_range(a.occur_utc, window))
+    |> filter(in_range(a.occurred_at, window))
     |> filter(a.severity == ic::AlarmSeverity::Warning)
     |> connect(deny_none(a->main_network_device) as d)
     |> count_distinct(d.id)

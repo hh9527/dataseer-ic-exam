@@ -8,7 +8,7 @@ data rows = query! {
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "江州总部")
     |> project({seq: a.alarm_sequence_number, alarm: a.alarm_name, level: a.severity,
-                occurred: a.occur_utc, cleared: a.cleared, device: d.name})
+                occurred: a.occurred_at, cleared: a.cleared, device: d.name})
     |> order_by(desc($.occurred), asc($.seq))
     |> fit_to_view()
 };

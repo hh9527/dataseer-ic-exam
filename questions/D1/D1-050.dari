@@ -6,7 +6,7 @@ data alarms = query! {
         id: a.alarm_sequence_number,
         alarm: a.alarm_name,
         severity: a.severity,
-        occurred: a.occur_utc,
+        occurred: a.occurred_at,
         acknowledged: a.acknowledged,
         source: a.alarm_source_name,
         obj: a.managed_object_name,

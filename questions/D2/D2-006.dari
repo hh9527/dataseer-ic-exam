@@ -4,7 +4,7 @@ data window = rolling_range(ctx.now, days(7));
 data rows = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(a.severity == ic::AlarmSeverity::Major)
-    |> filter(in_range(a.occur_utc, window))
+    |> filter(in_range(a.occurred_at, window))
     |> connect(deny_none(a->main_server_device) as d)
     |> filter(exists(d->site as s, s.site_name == "江州总部"))
     |> group_by(d)

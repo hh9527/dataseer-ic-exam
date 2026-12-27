@@ -7,7 +7,7 @@ data alarm_count = query! {
     |> filter(d.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlashStorageDevice)
     |> filter(d.device_version == "OceanStor 1.1.0.SPH8")
     |> connect(deny_none(d->main_alarms) as a)
-    |> filter(in_range(a.occur_utc, window))
+    |> filter(in_range(a.occurred_at, window))
     |> count()
 };
 

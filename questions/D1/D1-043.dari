@@ -17,7 +17,7 @@ data alarms = query! {
         id: a.alarm_sequence_number,
         alarm: a.alarm_name,
         severity: a.severity,
-        occurred: a.occur_utc,
+        occurred: a.occurred_at,
         acknowledged: a.acknowledged,
         device: d.name,
         cls: d.device_class,
