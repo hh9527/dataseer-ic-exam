@@ -6,7 +6,7 @@ data rows = query! {
     |> filter(d.ip_address == "172.16.37.2")
     |> connect(deny_none(d->a_end_links) as l)
     |> filter(l.direction == ic::PhysicalLinkDirection::PhysicalLinkDirectionBidirectional)
-    |> project({id: l.id, site_order_key: s.site_id, link: l.name, peer: l.z_ne_name, address: l.z_ne_ip})
+    |> project({id: l.id, site_order_key: s.id, link: l.name, peer: l.z_device_name, address: l.z_device_ip})
     |> order_by(asc($.address), asc($.link), asc($.id))
     |> fit_to_view()
 };

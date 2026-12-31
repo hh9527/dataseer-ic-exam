@@ -2,7 +2,7 @@ data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data window = rolling_range(ctx.now, days(1));
 
 data hits = query! {
-    from(ic::NETWORK_KPI as k)
+    from(ic::NETWORK_DEVICE_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->device) as d)
     |> filter(k.cpu_usage > Percent(98))
@@ -18,7 +18,7 @@ data devices = query! {
 };
 
 data samples = query! {
-    from(ic::NETWORK_KPI as k)
+    from(ic::NETWORK_DEVICE_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->device) as d)
     |> filter(exists(d.id, hits.id))

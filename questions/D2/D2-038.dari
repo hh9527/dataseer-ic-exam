@@ -6,7 +6,7 @@ data rows = query! {
     |> connect(deny_none(d->site) as s)
     |> filter(s.create_time == created)
     |> filter(is_some(p.ip_address))
-    |> project({id: p.id, site_key: s.site_id, device: d.name, port: p.name, ip: p.ip_address})
+    |> project({id: p.id, site_key: s.id, device: d.name, port: p.name, ip: p.ip_address})
     |> order_by(asc($.device), asc($.port), asc($.id))
     |> fit_to_view()
 };

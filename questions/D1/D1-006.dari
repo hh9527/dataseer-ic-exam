@@ -9,7 +9,7 @@ data nodes = query! {
         running: c.running_status,
         health: c.health_status,
         model: c.model,
-        firmware: c.soft_ver
+        firmware: c.firmware_version
     })
     |> order_by(asc($.device), asc($.name), asc($.id))
     |> fit_to_view()

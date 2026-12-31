@@ -16,7 +16,7 @@ data device_list = query! {
         id: d.id,
         name: d.name,
         create_time: d.create_time,
-        site_id: st.site_id,
+        site_id: st.id,
         site: st.site_name
     })
     |> order_by(asc($.name), asc($.id))

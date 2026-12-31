@@ -7,7 +7,7 @@ data devices = query! {
 };
 
 data leaders = query! {
-    from(ic::NETWORK_KPI as sample)
+    from(ic::NETWORK_DEVICE_KPI as sample)
     |> connect(deny_none(sample->device) as owner)
     |> filter(in_range(sample.ts, window))
     |> filter(is_some(sample.cpu_usage))

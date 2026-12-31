@@ -1,6 +1,6 @@
 data normal_psu_count = query! {
     from(ic::NETWORK_POWER_SUPPLY as p)
-    |> filter(p.unified_status == ServerPsuUnifiedHealthStatusNormal)
+    |> filter(p.unified_health_status == ServerPsuUnifiedHealthStatusNormal)
     |> count()
 };
 

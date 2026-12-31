@@ -7,7 +7,7 @@ data rows = query! {
     |> filter(in_range(a.occurred_at, window))
     |> filter(a.severity == ic::AlarmSeverity::Major)
     |> connect(deny_none(a->main_network_device) as d)
-    |> project({seq: a.csn, alarm: a.alarm_name, level: a.severity,
+    |> project({seq: a.alarm_sequence_number, alarm: a.alarm_name, level: a.severity,
                 occurred: a.occurred_at, cleared: a.cleared, device: d.name})
     |> order_by(desc($.occurred), asc($.seq))
     |> fit_to_view()

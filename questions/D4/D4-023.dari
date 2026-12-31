@@ -5,12 +5,12 @@ data window = rolling_range(ctx.now, days(1));
 data leaders = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.if_hc_out_octets_speed))
+    |> filter(is_some(k.outbound_byte_rate))
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> filter(exists(d->site as s, s.site_name == "江州总部"))
     |> group_by(d)
-    |> project({device: d.id, name: d.name, rate: avg(k.if_hc_out_octets_speed)})
+    |> project({device: d.id, name: d.name, rate: avg(k.outbound_byte_rate)})
     |> order_by(desc($.rate), asc($.device))
     |> top(4)
 };
@@ -18,12 +18,12 @@ data leaders = query! {
 data rows = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.if_hc_out_octets_speed))
+    |> filter(is_some(k.outbound_byte_rate))
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> filter(exists(d.id, leaders.device))
     |> group_by({device: d.id, bucket: deny_none(fixed_bucket(k.ts, window.start, hours(1), 24))})
-    |> project({device: $.device, bucket: $.bucket, rate: avg(k.if_hc_out_octets_speed)})
+    |> project({device: $.device, bucket: $.bucket, rate: avg(k.outbound_byte_rate)})
     |> pivot({index: $.bucket, columns: $.device, values: $.rate, max_columns: 4,
               rank_columns: [desc(window_measure($.rate)), asc($.device)]})
     |> fit_to_view()

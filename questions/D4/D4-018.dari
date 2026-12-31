@@ -4,8 +4,8 @@ data day_start = day_range(today, ctx.tz).start;
 data cutoff = at_time(today, "11:40", ctx.tz);
 
 data server_count = query! {
-    from(ic::SERVER_CPU_OWNER as s)
-    |> filter(s.created_at >= day_start && s.created_at < ctx.now && s.created_at < cutoff)
+    from(ic::SERVER_DEVICE as s)
+    |> filter(s.create_time >= day_start && s.create_time < ctx.now && s.create_time < cutoff)
     |> count()
 };
 

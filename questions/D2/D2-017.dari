@@ -2,7 +2,7 @@ data rows = query! {
     from(ic::TERMINAL_DEVICE as t)
     |> filter(t.mac_address == "9E-CB-73-D2-00-17")
     |> connect(allow_none(t->access_network_device) as d)
-    |> project({id: t.id, terminal: t.name, switch_name: d.name, port: t.access_if_name})
+    |> project({id: t.id, terminal: t.name, switch_name: d.name, port: t.access_port_name})
     |> order_by(asc($.terminal), asc($.id))
     |> fit_to_view()
 };

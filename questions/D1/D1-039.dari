@@ -19,7 +19,7 @@ data ifaces = query! {
         ip: p.ip_address,
         iftype: p.interface_type,
         oper: p.operational_status,
-        admin: p.admin_state
+        admin: p.admin_status
     })
     |> order_by(asc($.device), asc($.port), asc($.id))
     |> fit_to_view()

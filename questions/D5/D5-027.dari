@@ -6,7 +6,7 @@ data result = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> filter(in_range(k.ts, window))
     |> group_by({})
-    |> project({peak: max(k.if_hc_out_octets_speed)})
+    |> project({peak: max(k.outbound_byte_rate)})
     |> into_one()
 };
 

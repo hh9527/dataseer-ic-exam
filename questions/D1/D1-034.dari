@@ -9,8 +9,8 @@ data net_mods = query! {
         device: d.name,
         ip: d.ip_address,
         manufacturer: m.manufacturer,
-        part: m.vendor_pn,
-        serial: m.vendor_sn,
+        part: m.part_number,
+        serial: m.serial_number,
         version: m.version
     })
     |> order_by(asc($.device), asc($.module), asc($.id))

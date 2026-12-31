@@ -7,12 +7,12 @@ data rows = query! {
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> filter(d.name == "Core-SW-01")
-    |> filter(is_some(k.if_out_band_rate))
+    |> filter(is_some(k.outbound_bandwidth_utilization))
     |> group_by(p)
     |> project({
         interface_id: p.id,
         interface_name: p.name,
-        max_outbound_util: max(k.if_out_band_rate)
+        max_outbound_util: max(k.outbound_bandwidth_utilization)
     })
     |> order_by(desc($.max_outbound_util), asc($.interface_id))
     |> top(1)

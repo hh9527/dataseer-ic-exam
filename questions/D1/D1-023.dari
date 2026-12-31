@@ -8,13 +8,13 @@ data pcie_disks = query! {
         name: d.name,
         server_order_key: srv.id,
         server: srv.name,
-        site_order_key: site.site_id,
+        site_order_key: site.id,
         site: site.site_name,
         capacity: d.capacity,
         media: d.media_type,
         manufacturer: d.manufacturer,
         model: d.model,
-        health: d.unified_status,
+        health: d.unified_health_status,
         serial: d.serial_number
     })
     |> order_by(asc($.server), asc($.name), asc($.id))

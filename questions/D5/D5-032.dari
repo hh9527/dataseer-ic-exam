@@ -4,7 +4,7 @@ data abnormal_site = query! {
         || l.status == ic::PhysicalLinkStatus::PhysicalLinkStatusOffline)
     |> connect(deny_none(l->endpoint_sites) as s)
     |> group_by(s)
-    |> project({site_id: s.site_id, site_name: s.site_name, n: count_distinct(l.id)})
+    |> project({site_id: s.id, site_name: s.site_name, n: count_distinct(l.id)})
     |> order_by(desc($.n), asc($.site_name))
     |> fit_to_view()
 };

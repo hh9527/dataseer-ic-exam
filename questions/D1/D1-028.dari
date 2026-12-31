@@ -8,14 +8,14 @@ data hit_ifaces = query! {
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> filter((d.ip_address == "10.137.171.74") |> unwrap_or(False))
-    |> filter((k.if_hc_out_octets_speed > BytesPerSecond(250)) |> unwrap_or(False))
+    |> filter((k.outbound_byte_rate > BytesPerSecond(250)) |> unwrap_or(False))
     |> group_by(p)
     |> project({
         id: p.id,
         port: p.name,
         n_high: count(),
-        max_rate: max(k.if_hc_out_octets_speed),
-        avg_rate: avg(k.if_hc_out_octets_speed)
+        max_rate: max(k.outbound_byte_rate),
+        avg_rate: avg(k.outbound_byte_rate)
     })
     |> order_by(desc($.max_rate), asc($.port), asc($.id))
     |> fit_to_view()

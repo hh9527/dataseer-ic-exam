@@ -3,7 +3,7 @@ data ranked = query! {
     |> filter(d.unified_status == ic::DeviceStatus::Offline)
     |> connect(deny_none(d->site) as s)
     |> group_by(s)
-    |> project({id: s.site_id, name: s.site_name, value: count()})
+    |> project({id: s.id, name: s.site_name, value: count()})
     |> order_by(desc($.value), asc($.id))
     |> nth(2)
 };

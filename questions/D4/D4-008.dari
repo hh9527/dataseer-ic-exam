@@ -9,7 +9,7 @@ data network_domains = query! {
 };
 
 data latest_cpu = query! {
-    from(ic::NETWORK_KPI as k)
+    from(ic::NETWORK_DEVICE_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->device) as d)
     |> filter(d.name == "Core-SW-01")

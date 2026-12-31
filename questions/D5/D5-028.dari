@@ -1,5 +1,5 @@
 data result = query! {
-    from(ic::SERVER_CPU_OWNER as d)
+    from(ic::SERVER_DEVICE as d)
     |> filter(d.classification == ic::ServerClass::ServerClassRack)
     |> filter(exists(d->processors as p, p.manufacturer == ic::Manufacturer::ManufacturerIntel))
     |> count()

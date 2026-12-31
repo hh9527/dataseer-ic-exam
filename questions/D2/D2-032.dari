@@ -4,9 +4,9 @@ data rows = query! {
     |> connect(deny_none(d->site) as s)
     |> filter(s.create_time == created)
     |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
-    |> filter(d.mac == "9E-CB-73-D2-00-32")
+    |> filter(d.mac_address == "9E-CB-73-D2-00-32")
     |> connect(deny_none(d->links) as l)
-    |> project({id: l.id, device_key: d.id, site_key: s.site_id, link: l.name, source: l.created_from})
+    |> project({id: l.id, device_key: d.id, site_key: s.id, link: l.name, source: l.created_from})
     |> order_by(asc($.link), asc($.id))
     |> fit_to_view()
 };

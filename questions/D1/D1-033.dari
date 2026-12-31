@@ -1,5 +1,5 @@
 data n_srv = query! {
-    from(ic::SERVER_CPU_OWNER as d)
+    from(ic::SERVER_DEVICE as d)
     |> filter((d.classification == ic::ServerClass::ServerClassRack) |> unwrap_or(False))
     |> filter((starts_with(d.ip_address, "10.136.")) |> unwrap_or(False))
     |> count()
@@ -23,7 +23,7 @@ data procs = query! {
         admin: p.admin_status,
         health: p.health_status,
         serial: p.serial_number,
-        slot: p.slot_id
+        slot: p.slot_number
     })
     |> order_by(asc($.server), asc($.cpu), asc($.id))
     |> fit_to_view()

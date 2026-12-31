@@ -6,14 +6,14 @@ data ap_latest = query! {
     |> connect(deny_none(k->device) as d)
     |> filter(d.name == "D4-AP-122")
     |> filter(d.device_class == ic::DeviceClass::DeviceClassAp)
-    |> filter(is_some(k.hw_curr_ass_station_count))
+    |> filter(is_some(k.associated_station_count))
     |> project({
         device_id: k.res_id,
         tenant: k.tenant_id,
         name: d.name,
         ip: d.ip_address,
         ts: k.ts,
-        station_count: k.hw_curr_ass_station_count
+        station_count: k.associated_station_count
     })
     |> top_per({device: $.device_id}, desc($.ts), 1, asc($.tenant))
     |> order_by(desc($.ts), asc($.name), asc($.device_id))

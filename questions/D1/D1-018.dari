@@ -15,7 +15,7 @@ data onus = query! {
         ip: u.ip_address,
         model: u.product_name,
         serial: u.serial_number,
-        site_order_key: site.site_id,
+        site_order_key: site.id,
         site: site.site_name
     })
     |> order_by(asc($.name), asc($.id))

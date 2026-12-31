@@ -8,7 +8,7 @@ data rows = query! {
     |> filter(in_range(a.occurred_at, win))
     |> connect(deny_none(a->main_device) as d)
     |> connect(deny_none(d->site) as s)
-    |> project({site: s.site_id, name: s.site_name})
+    |> project({site: s.id, name: s.site_name})
     |> distinct()
     |> order_by(asc($.name), asc($.site))
     |> fit_to_view()

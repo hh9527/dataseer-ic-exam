@@ -3,7 +3,7 @@ data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
 data window = day_range(yesterday, ctx.tz);
 
 data rows = query! {
-    from(ic::STORAGE_CPU_OWNER as d)
+    from(ic::STORAGE_DEVICE as d)
     |> connect(deny_none(d->kpis) as k)
     |> filter(in_range(k.ts, window))
     |> filter(is_some(k.cpu_usage))

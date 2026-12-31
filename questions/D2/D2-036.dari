@@ -11,7 +11,7 @@ data hit_switches = query! {
     |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
     |> filter(exists(d->links as l,
         exists(l->attached_network_devices as peer, peer.device_class == ic::DeviceClass::DeviceClassAp)))
-    |> project({site_order_key: s.site_id, device_id: d.id, device_name: d.name})
+    |> project({site_order_key: s.id, device_id: d.id, device_name: d.name})
 };
 
 data hit_switch_page = query! {

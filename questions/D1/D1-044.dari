@@ -1,6 +1,6 @@
 data flash = query! {
-    from(ic::STORAGE_CPU_OWNER as s)
-    |> filter((s.sub_class_name == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice) |> unwrap_or(False))
+    from(ic::STORAGE_DEVICE as s)
+    |> filter((s.device_subclass == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice) |> unwrap_or(False))
     |> connect(allow_none(s->site) as site)
     |> project({
         id: s.id,
@@ -9,7 +9,7 @@ data flash = query! {
         manufacturer: s.manufacturer,
         model: s.product_model,
         status: s.unified_status,
-        site_order_key: site.site_id,
+        site_order_key: site.id,
         site: site.site_name,
         serial: s.serial_number
     })

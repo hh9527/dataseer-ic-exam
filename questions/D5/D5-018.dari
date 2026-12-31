@@ -1,5 +1,5 @@
 data rows = query! {
-    from(ic::SERVER_CPU_OWNER as d)
+    from(ic::SERVER_DEVICE as d)
     |> connect(allow_none(d->disks) as a)
     |> group_by(d)
     |> project({id: d.id, name: d.name, n: count_if(is_some(a.id))})

@@ -1,5 +1,5 @@
 data ranked = query! {
-    from(ic::STORAGE_CPU_OWNER as d)
+    from(ic::STORAGE_DEVICE as d)
     |> filter(is_some(d.capacity))
     |> project({id: d.id, name: d.name, value: d.capacity})
     |> order_by(asc($.value), asc($.id))

@@ -2,7 +2,7 @@ data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data window = rolling_range(ctx.now, days(1));
 
 data ranked = query! {
-    from(ic::SERVER_CPU_OWNER as s)
+    from(ic::SERVER_DEVICE as s)
     |> connect(allow_none(s->site) as st)
     |> connect(deny_none(s->kpis) as k)
     |> filter(in_range(k.ts, window))

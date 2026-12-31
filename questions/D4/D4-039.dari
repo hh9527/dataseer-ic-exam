@@ -4,13 +4,13 @@ data window = time_range(at_time(date_of(ctx.now, ctx.tz), "00:00", ctx.tz), ctx
 data onu_list = query! {
     from(ic::PON_ONU_KPI as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.if_out_band_rate))
+    |> filter(is_some(k.outbound_bandwidth_utilization))
     |> connect(deny_none(k->onu) as o)
     |> group_by({onu_id: o.id, name: o.name})
     |> project({
         onu_id: $.onu_id,
         name: $.name,
-        avg_util: avg(k.if_out_band_rate),
+        avg_util: avg(k.outbound_bandwidth_utilization),
         samples: count()
     })
     |> filter($.avg_util > Percent(10))

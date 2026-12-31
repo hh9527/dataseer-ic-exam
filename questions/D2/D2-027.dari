@@ -6,7 +6,7 @@ data win = time_range(day_range(today, ctx.tz).start, ctx.now);
 data hits = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> filter(in_range(k.ts, win))
-    |> filter(k.if_out_band_rate > Percent(98))
+    |> filter(k.outbound_bandwidth_utilization > Percent(98))
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> project({
@@ -16,7 +16,7 @@ data hits = query! {
         device_id: d.id,
         device_name: d.name,
         interface_name: p.name,
-        outbound_util: k.if_out_band_rate
+        outbound_util: k.outbound_bandwidth_utilization
     })
     |> distinct()
 };

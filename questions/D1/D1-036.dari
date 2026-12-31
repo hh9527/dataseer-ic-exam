@@ -1,6 +1,6 @@
 data devices = query! {
     from(ic::DEVICES_WITH_POWER as d)
-    |> filter(!is_member(ic::STORAGE_CPU_OWNER))
+    |> filter(!is_member(ic::STORAGE_DEVICE))
     |> connect(deny_none(d->power_supplies) as p)
     |> filter(unwrap_or(p.unified_health_status != ic::ServerPsuUnifiedHealthStatus::ServerPsuUnifiedHealthStatusNormal, False))
     |> filter(unwrap_or(p.unified_health_status != ic::ServerPsuUnifiedHealthStatus::ServerPsuUnifiedHealthStatusUnknown, False))
@@ -13,8 +13,8 @@ data devices = query! {
 data storage = query! {
     from(ic::STORAGE_POWER_SUPPLY as p)
     |> filter(unwrap_or(p.running_status == ic::StoragePowerSupplyRunningStatus::StoragePowerSupplyRunningStatusOffline, False)
-        || (unwrap_or(p.unified_status != ic::ServerPsuUnifiedHealthStatus::ServerPsuUnifiedHealthStatusNormal, False)
-            && unwrap_or(p.unified_status != ic::ServerPsuUnifiedHealthStatus::ServerPsuUnifiedHealthStatusUnknown, False)))
+        || (unwrap_or(p.unified_health_status != ic::ServerPsuUnifiedHealthStatus::ServerPsuUnifiedHealthStatusNormal, False)
+            && unwrap_or(p.unified_health_status != ic::ServerPsuUnifiedHealthStatus::ServerPsuUnifiedHealthStatusUnknown, False)))
     |> connect(deny_none(p->device) as d)
     |> group_by(d)
     |> project({id: d.id, name: d.name, n: count()})

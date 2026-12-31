@@ -7,7 +7,7 @@ data samples = query! {
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> filter(d.name == "Core-SW-01")
-    |> project({ts: k.ts, sample_tenant: k.tenant_id, id: k.res_id, name: p.name, value: k.if_hc_in_octets_speed})
+    |> project({ts: k.ts, sample_tenant: k.tenant_id, id: k.res_id, name: p.name, value: k.inbound_byte_rate})
 };
 
 data details = query! {

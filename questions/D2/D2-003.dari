@@ -2,8 +2,8 @@ data rows = query! {
     from(ic::NETWORK_DEVICE as d)
     |> filter(exists(d->site as s, s.site_name == "江州总部"))
     |> filter(exists(d->slots as b,
-        b.function_type == ic::NetworkSlotFunction::NetworkSlotFunctionOther
-        && b.unified_status == ServerPsuUnifiedHealthStatusNormal))
+        b.function_type == ic::NetworkSlotFunctionType::NetworkSlotFunctionTypeOther
+        && b.unified_health_status == ServerPsuUnifiedHealthStatusNormal))
     |> project({id: d.id, name: d.name})
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()

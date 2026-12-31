@@ -8,9 +8,9 @@ data links = query! {
     |> project({
         id: l.id,
         name: l.name,
-        a_dev: l.a_ne_name,
+        a_dev: l.a_device_name,
         a_port: l.a_port_name,
-        z_dev: l.z_ne_name,
+        z_dev: l.z_device_name,
         z_port: l.z_port_name,
         status: l.status,
         direction: l.direction

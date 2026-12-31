@@ -7,9 +7,9 @@ data ranked = query! {
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> filter(d.name == "Core-SW-01")
-    |> filter(is_some(k.if_out_band_rate))
+    |> filter(is_some(k.outbound_bandwidth_utilization))
     |> group_by(p)
-    |> project({id: p.id, name: p.name, value: max(k.if_out_band_rate)})
+    |> project({id: p.id, name: p.name, value: max(k.outbound_bandwidth_utilization)})
     |> order_by(desc($.value), asc($.id))
     |> nth(2)
 };

@@ -6,9 +6,9 @@ data rows = query! {
     from(ic::PON_OLT as o)
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.ne_unreachable_rate))
+    |> filter(is_some(k.unreachable_rate))
     |> group_by(o)
-    |> project({id: o.id, name: o.name, ip: o.ip_address, rate: avg(k.ne_unreachable_rate)})
+    |> project({id: o.id, name: o.name, ip: o.ip_address, rate: avg(k.unreachable_rate)})
     |> order_by(asc($.rate), asc($.id))
     |> top(1)
 };

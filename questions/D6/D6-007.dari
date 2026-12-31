@@ -7,8 +7,8 @@ data rows = query! {
     |> filter(o.alias == "10.137.171.75" && o.ip_address == "10.137.171.75")
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.ne_unreachable_rate))
-    |> project({id: o.id, name: o.name, ts: k.ts, sample_tenant: k.tenant_id, rate: k.ne_unreachable_rate})
+    |> filter(is_some(k.unreachable_rate))
+    |> project({id: o.id, name: o.name, ts: k.ts, sample_tenant: k.tenant_id, rate: k.unreachable_rate})
     |> order_by(desc($.rate), asc($.ts), asc($.id), asc($.sample_tenant))
     |> top(5)
 };

@@ -3,12 +3,12 @@ data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
 data confirmed = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)
-    |> filter(is_some(a.ack_utc))
+    |> filter(is_some(a.acknowledge_utc))
     |> project({
         alarm_name: a.alarm_name,
-        acknowledge_user: a.ack_user,
-        acknowledge_utc: a.ack_utc,
-        seq: a.csn
+        acknowledge_user: a.acknowledge_user,
+        acknowledge_utc: a.acknowledge_utc,
+        seq: a.alarm_sequence_number
     })
 };
 

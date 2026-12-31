@@ -17,11 +17,11 @@ data alarms = query! {
     |> connect(deny_none(d->tenant) as t)
     |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
     |> project({
-        id: a.csn,
+        id: a.alarm_sequence_number,
         alarm: a.alarm_name,
         severity: a.severity,
         occurred: a.occurred_at,
-        acknowledged: a.acked,
+        acknowledged: a.acknowledged,
         device: d.name,
         cls: d.device_class,
         status: d.unified_status,

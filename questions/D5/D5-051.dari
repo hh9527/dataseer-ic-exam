@@ -7,7 +7,7 @@ data qualified = query! {
     from(ic::PON_OLT as o)
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, recent))
-    |> filter(k.ne_unreachable_rate >= Percent(99))
+    |> filter(k.unreachable_rate >= Percent(99))
     |> group_by(o)
     |> project({id: o.id, n: count()})
     |> filter($.n > 1)
@@ -19,7 +19,7 @@ data result = query! {
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
     |> group_by({})
-    |> project({rate: avg(k.ne_unreachable_rate)})
+    |> project({rate: avg(k.unreachable_rate)})
     |> into_one()
 };
 

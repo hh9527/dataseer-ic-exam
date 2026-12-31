@@ -4,7 +4,7 @@ data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
 
 data healthy_devices = query! {
     from(ic::STORAGE_DISK as d)
-    |> filter((d.unified_status == ic::DiskHealthStatus::DiskHealthStatusNormal) |> unwrap_or(False))
+    |> filter((d.unified_health_status == ic::DiskHealthStatus::DiskHealthStatusNormal) |> unwrap_or(False))
     |> connect(deny_none(d->device) as dev)
     |> project({device_id: dev.id, name: dev.name})
     |> distinct()

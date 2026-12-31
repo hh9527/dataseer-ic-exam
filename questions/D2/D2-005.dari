@@ -7,8 +7,8 @@ data rows = query! {
     |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "江州总部")
-    |> project({seq: a.csn, alarm: a.alarm_name, level: a.severity,
-                occurred: a.occurred_at, cleared: a.cleared, site_order_key: s.site_id, device: d.name})
+    |> project({seq: a.alarm_sequence_number, alarm: a.alarm_name, level: a.severity,
+                occurred: a.occurred_at, cleared: a.cleared, site_order_key: s.id, device: d.name})
     |> order_by(desc($.occurred), asc($.seq))
     |> fit_to_view()
 };

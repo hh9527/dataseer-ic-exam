@@ -3,7 +3,7 @@ data window = rolling_range(ctx.now, hours(1));
 
 data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
 data net_cpu_trend = query! {
-    from(ic::NETWORK_KPI as k)
+    from(ic::NETWORK_DEVICE_KPI as k)
     |> filter(in_range(k.ts, window))
     |> filter(is_some(k.cpu_usage))
     |> group_by({ts: k.ts})

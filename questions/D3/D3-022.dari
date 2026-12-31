@@ -3,7 +3,7 @@ data ref = query! {
     |> filter(!is_member(ic::COLLABORATION_DEVICE))
     |> connect(deny_none(d->site) as s)
     |> filter(d.name == "存储阵列-01")
-    |> project({name: d.name, id: d.device_id, value: s.site_id, site: s.site_name})
+    |> project({name: d.name, id: d.device_id, value: s.id, site: s.site_name})
 };
 
 data reference = query! {
@@ -16,9 +16,9 @@ data matches = query! {
     from(ic::ALL_DEVICES as d)
     |> filter(!is_member(ic::COLLABORATION_DEVICE))
     |> connect(deny_none(d->site) as s)
-    |> filter(exists(s.site_id, ref.value))
+    |> filter(exists(s.id, ref.value))
     |> filter(!exists(d.device_id, ref.id))
-    |> project({name: d.name, id: d.device_id, value: s.site_id, site: s.site_name})
+    |> project({name: d.name, id: d.device_id, value: s.id, site: s.site_name})
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()
 };

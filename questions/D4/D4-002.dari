@@ -8,7 +8,7 @@ data alarm_list = query! {
     |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
     |> filter(in_range(a.occurred_at, window))
     |> project({
-        seq: a.csn,
+        seq: a.alarm_sequence_number,
         alarm_name: a.alarm_name,
         severity: a.severity,
         occurred_at: a.occurred_at

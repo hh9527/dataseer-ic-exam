@@ -3,7 +3,7 @@ data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
 data window = rolling_range(ctx.now, days(30));
 
 data rows = query! {
-    from(ic::NETWORK_KPI as k)
+    from(ic::NETWORK_DEVICE_KPI as k)
     |> connect(deny_none(k->device) as d)
     |> filter(d.name == "Core-SW-01")
     |> filter(in_range(k.ts, window))

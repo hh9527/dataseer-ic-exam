@@ -9,7 +9,7 @@ data rows = query! {
     |> connect(deny_none(p->device) as d)
     |> filter(d.name == "Core-SW-01")
     |> filter(in_range(k.ts, window))
-    |> project({ts: k.ts, sample_id: k.res_id, sample_tenant: k.tenant_id, rate: k.if_out_band_rate})
+    |> project({ts: k.ts, sample_id: k.res_id, sample_tenant: k.tenant_id, rate: k.outbound_bandwidth_utilization})
     |> order_by(asc($.ts), asc($.sample_id), asc($.sample_tenant))
     |> fit_to_view()
 };

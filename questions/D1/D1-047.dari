@@ -7,16 +7,16 @@ data alarms = query! {
     |> filter(in_range(a.occurred_at, window))
     |> filter((a.classified_resource_type == ic::AlarmResourceClass::AlarmResourceClassStorageHuaweiStorageDevice) |> unwrap_or(False))
     |> connect(deny_none(a->main_storage_device) as d)
-    |> filter((d.sub_class_name == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice) |> unwrap_or(False))
+    |> filter((d.device_subclass == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice) |> unwrap_or(False))
     |> filter((d.used_space == MB(7760896.0)) |> unwrap_or(False))
     |> connect(deny_none(d->tenant) as t)
     |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
     |> project({
-        id: a.csn,
+        id: a.alarm_sequence_number,
         alarm: a.alarm_name,
         severity: a.severity,
         occurred: a.occurred_at,
-        acknowledged: a.acked,
+        acknowledged: a.acknowledged,
         device: d.name,
         cls: a.classified_resource_type,
         used: d.used_space

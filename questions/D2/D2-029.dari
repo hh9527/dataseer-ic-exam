@@ -14,7 +14,7 @@ data traffic = query! {
     |> filter(d.unified_status == ic::DeviceStatus::Normal || d.unified_status == ic::DeviceStatus::Alarm)
     |> filter(exists(d.id, faulty.device))
     |> project({port: k.res_id, ts: k.ts, tenant: k.tenant_id,
-                in_rate: k.if_hc_in_octets_speed, out_rate: k.if_hc_out_octets_speed})
+                in_rate: k.inbound_byte_rate, out_rate: k.outbound_byte_rate})
     |> top_per({port: $.port}, desc($.ts), 1, asc($.tenant))
     |> group_by({})
     |> project({both_sum: sum($.in_rate) + sum($.out_rate)})

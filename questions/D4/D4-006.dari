@@ -3,10 +3,10 @@ data window = rolling_range(ctx.now, days(1));
 
 data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
 data rows = query! {
-    from(ic::NETWORK_KPI as s)
+    from(ic::NETWORK_DEVICE_KPI as s)
     |> filter(in_range(s.ts, window))
     |> connect(deny_none(s->device) as d)
-    |> project({device: s.res_id, tenant: s.tenant_id, name: d.name, ts: s.ts, usage: s.mem_usage})
+    |> project({device: s.res_id, tenant: s.tenant_id, name: d.name, ts: s.ts, usage: s.memory_usage})
     |> top_per({device: $.device}, desc($.ts), 1, asc($.tenant))
     |> filter(is_some($.usage))
     |> order_by(desc($.usage), asc($.device))

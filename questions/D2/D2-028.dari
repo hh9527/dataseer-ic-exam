@@ -5,7 +5,7 @@ data win = time_range(at_time(yesterday, "06:30", ctx.tz), at_time(yesterday, "1
 data rows = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> filter(in_range(k.ts, win))
-    |> filter(k.if_out_band_rate > Percent(98))
+    |> filter(k.outbound_bandwidth_utilization > Percent(98))
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> project({id: d.id, name: d.name})

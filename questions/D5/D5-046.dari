@@ -6,7 +6,7 @@ data onu_list = query! {
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->onu) as o)
     |> group_by({device_id: o.id, name: o.name})
-    |> project({device_id: $.device_id, name: $.name, avg_out_util: avg(k.if_out_band_rate)})
+    |> project({device_id: $.device_id, name: $.name, avg_out_util: avg(k.outbound_bandwidth_utilization)})
     |> filter($.avg_out_util > Percent(10))
     |> order_by(desc($.avg_out_util), asc($.name), asc($.device_id))
     |> fit_to_view()

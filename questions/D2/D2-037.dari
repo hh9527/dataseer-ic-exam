@@ -16,7 +16,7 @@ data rows = query! {
         device_name: d.name,
         fan_name: f.name,
         fan_running_status: f.running_status,
-        fan_health_status: f.unified_status,
+        fan_health_status: f.unified_health_status,
         fan_run_level: f.run_level,
         fan_type: f.fan_type
     })
