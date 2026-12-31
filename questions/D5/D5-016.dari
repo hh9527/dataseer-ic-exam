@@ -1,5 +1,6 @@
 data rows = query! {
-    from(ic::MANAGED_DEVICES as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::IsManaged)
     |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
     |> connect(allow_none(d->main_alarms) as a)
     |> group_by(d)

@@ -1,5 +1,6 @@
 data online = query! {
-    from(ic::ACCESS_DEVICES as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::IsAccessDevice)
     |> filter(exists(d->tenant as s, s.name == "江州市澄川精密制造有限公司"))
     |> filter(d.unified_status == ic::DeviceStatus::Normal || d.unified_status == ic::DeviceStatus::Alarm)
     |> project({device: d.device_id, device_name: d.name})

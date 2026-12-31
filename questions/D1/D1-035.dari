@@ -1,5 +1,6 @@
 data fans = query! {
-    from(ic::DEVICES_WITH_FAN as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::WithFan)
     |> filter(exists(d->site as s, s.site_name == "江州总部"))
     |> connect(deny_none(d->fans) as f)
     |> project({

@@ -1,5 +1,6 @@
 data device_page = query! {
-    from(ic::DEVICES_WITH_DISK as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::WithDisk)
     |> filter(exists(d->site as s, s.site_name == "江州总部"))
     |> connect(deny_none(d->disks) as disk)
     |> filter(disk.capacity < Megabytes(1000000))

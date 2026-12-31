@@ -1,10 +1,12 @@
 data total = query! {
-    from(ic::MANAGED_DEVICES as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::IsManaged)
     |> count()
 };
 
 data dist = query! {
-    from(ic::MANAGED_DEVICES as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::IsManaged)
     |> group_by({domain: d.resource_domain, cls: d.resource_class})
     |> project({domain: $.domain, cls: $.cls, n: count()})
     |> order_by(desc($.n), asc($.domain), asc($.cls))

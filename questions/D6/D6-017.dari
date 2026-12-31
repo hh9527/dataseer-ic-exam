@@ -2,7 +2,8 @@ data ctx = context! { now: Context::Now };
 data window = rolling_range(ctx.now, days(30));
 
 data rows = query! {
-    from(ic::MANAGED_DEVICES as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::IsManaged)
     |> connect(deny_none(d->main_alarms) as a)
     |> filter(a.severity == ic::AlarmSeverity::Critical)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)

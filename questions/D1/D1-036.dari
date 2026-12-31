@@ -1,5 +1,6 @@
 data devices = query! {
-    from(ic::DEVICES_WITH_POWER as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::WithPower)
     |> filter(!is_member(ic::STORAGE_DEVICE))
     |> connect(deny_none(d->power_supplies) as p)
     |> filter(unwrap_or(p.unified_health_status != ic::ServerPsuUnifiedHealthStatus::ServerPsuUnifiedHealthStatusNormal, False))

@@ -1,5 +1,6 @@
 data rows = query! {
-    from(ic::MANAGED_DEVICES as d)
+    from(ic::ALL_DEVICES as d)
+    |> narrow(ic::IsManaged)
     |> filter(exists(d->tenant as t, t.name == "江州市澄川精密制造有限公司"))
     |> filter(d.unified_status == ic::DeviceStatus::Normal || d.unified_status == ic::DeviceStatus::Alarm)
     |> filter(is_some(d.resource_class))
