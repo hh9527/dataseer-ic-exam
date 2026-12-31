@@ -2,10 +2,10 @@ data multi_pairs = query! {
     from(ic::PHYSICAL_LINK as l)
     |> filter(exists(l->endpoint_sites as s, s.site_name == "D5-多链路测试站点"))
     |> group_by({
-        low_id: l.endpoint_device_id_low,
-        high_id: l.endpoint_device_id_high,
-        low_name: l.endpoint_device_low,
-        high_name: l.endpoint_device_high
+        low_id: least(l.a_device_id, l.z_device_id),
+        high_id: greatest(l.a_device_id, l.z_device_id),
+        low_name: least(l.a_device_name, l.z_device_name),
+        high_name: greatest(l.a_device_name, l.z_device_name)
     })
     |> project({
         low_id: $.low_id,
