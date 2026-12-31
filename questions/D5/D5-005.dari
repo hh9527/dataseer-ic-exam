@@ -1,7 +1,10 @@
 data result = query! {
     from(ic::SERVER_DISK as d)
     |> project({manufacturer: d.manufacturer})
-    |> count_distinct($.manufacturer)
+    |> filter(is_some($.manufacturer))
+    |> project({member: $.manufacturer})
+    |> distinct()
+    |> count()
 };
 
 answer tree! {

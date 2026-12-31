@@ -9,8 +9,8 @@ data rows = query! {
     |> filter(is_some(k.cpu_usage))
     |> group_by(d)
     |> project({id: d.id, name: d.name, ip: d.ip_address, mean: avg(k.cpu_usage)})
-    |> order_by(desc($.mean))
-    |> top(1, asc($.id))
+    |> order_by(desc($.mean), asc($.id))
+    |> top(1)
 };
 
 answer tree! {

@@ -1,18 +1,20 @@
 data pcie_disks = query! {
     from(ic::SERVER_DISK as d)
-    |> filter((d.interface_type == ic::ServerDiskInterfaceType::PcieType) |> unwrap_or(False))
+    |> filter((d.interface_type == ic::ServerDiskInterfaceType::ServerDiskInterfaceTypePcieType) |> unwrap_or(False))
     |> connect(allow_none(d->device) as srv)
     |> connect(allow_none(srv->site) as site)
     |> project({
         id: d.id,
         name: d.name,
+        server_order_key: srv.id,
         server: srv.name,
+        site_order_key: site.site_id,
         site: site.site_name,
         capacity: d.capacity,
         media: d.media_type,
         manufacturer: d.manufacturer,
         model: d.model,
-        health: d.unified_health_status,
+        health: d.unified_status,
         serial: d.serial_number
     })
     |> order_by(asc($.server), asc($.name), asc($.id))

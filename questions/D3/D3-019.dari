@@ -12,7 +12,7 @@ data reference = query! {
 
 data matches = query! {
     from(ic::PON_DEVICE as d)
-    |> filter(exists(d.manufacturer, ref.value))
+    |> filter(exists_value(ref as wanted, d.manufacturer == wanted.value))
     |> filter(!exists(d.id, ref.id))
     |> project({name: d.name, id: d.id, value: d.manufacturer})
     |> order_by(asc($.name), asc($.id))

@@ -1,6 +1,6 @@
 data n_srv = query! {
-    from(ic::SERVER_DEVICE as d)
-    |> filter((d.classification == ic::ServerClass::Rack) |> unwrap_or(False))
+    from(ic::SERVER_CPU_OWNER as d)
+    |> filter((d.classification == ic::ServerClass::ServerClassRack) |> unwrap_or(False))
     |> filter((starts_with(d.ip_address, "10.136.")) |> unwrap_or(False))
     |> count()
 };
@@ -8,10 +8,11 @@ data n_srv = query! {
 data procs = query! {
     from(ic::SERVER_PROCESSOR as p)
     |> connect(deny_none(p->device) as d)
-    |> filter((d.classification == ic::ServerClass::Rack) |> unwrap_or(False))
+    |> filter((d.classification == ic::ServerClass::ServerClassRack) |> unwrap_or(False))
     |> filter((starts_with(d.ip_address, "10.136.")) |> unwrap_or(False))
     |> project({
         id: p.id,
+        server_order_key: d.id,
         server: d.name,
         ip: d.ip_address,
         cpu: p.name,
@@ -22,7 +23,7 @@ data procs = query! {
         admin: p.admin_status,
         health: p.health_status,
         serial: p.serial_number,
-        slot: p.slot_number
+        slot: p.slot_id
     })
     |> order_by(asc($.server), asc($.cpu), asc($.id))
     |> fit_to_view()

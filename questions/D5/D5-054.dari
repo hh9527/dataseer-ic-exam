@@ -1,10 +1,10 @@
 data counts = query! {
     from(ic::NETWORK_DEVICE as d)
-    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
     |> group_by({})
     |> project({
-        s: count_if(starts_with_exact(d.product_name, "S") |> unwrap_or(False)),
-        ce: count_if(starts_with_exact(d.product_name, "CE") |> unwrap_or(False))
+        s: count_if(starts_with_exact(d.product_name, "S")),
+        ce: count_if(starts_with_exact(d.product_name, "CE"))
     })
     |> into_one()
 };

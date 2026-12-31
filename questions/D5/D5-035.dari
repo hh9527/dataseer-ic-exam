@@ -4,9 +4,12 @@ data normal_links = query! {
     |> connect(deny_none(d->tenant) as t)
     |> filter(t.name == "江州市澄川精密制造有限公司")
     |> connect(deny_none(d->links) as l)
-    |> filter(l.status == ic::PhysicalLinkStatus::Normal)
+    |> filter(l.status == ic::PhysicalLinkStatus::PhysicalLinkStatusNormal)
     |> project({id: l.id})
-    |> count_distinct($.id)
+    |> filter(is_some($.id))
+    |> project({member: $.id})
+    |> distinct()
+    |> count()
 };
 
 answer tree! {

@@ -4,12 +4,11 @@ data window = time_range(at_time(today, "14:00", ctx.tz), at_time(today, "16:00"
 
 data rows = query! {
     from(ic::DEVICE_CPU_SAMPLES as s)
-    |> filter(in_range(s.ts, window))
-    |> filter(s.ts < ctx.now)
+    |> filter(in_range(s.ts, window) && s.ts < ctx.now)
     |> filter(is_some(s.cpu_usage))
     |> group_by({device: s.device_id, name: s.name, domain: s.resource_domain})
     |> project({device: $.device, name: $.name, domain: $.domain, usage: max(s.cpu_usage), samples: count()})
-    |> order_by(desc($.usage), asc($.device))
+    |> order_by(desc($.usage), asc($.device), asc($.domain))
     |> top(3)
 };
 

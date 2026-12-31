@@ -1,8 +1,10 @@
-data total = query! {
+data connected_devices = query! {
     from(ic::NETWORK_DEVICE as d)
     |> filter(exists(d->accessed_terminals))
-    |> count()
+    |> project({id: d.id})
 };
+
+data total = query! { from(connected_devices) |> count() };
 
 answer tree! {
     Answer [

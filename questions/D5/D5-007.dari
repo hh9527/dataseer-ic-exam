@@ -1,6 +1,7 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
-data yday_date = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
-data yday = day_range(yday_date, ctx.tz);
+data yesterday_date = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
+data yday = time_range(at_time(yesterday_date, "00:00", ctx.tz),
+    at_time(shift_date(yesterday_date, CalendarUnit::Day, 1), "00:00", ctx.tz));
 
 data avg_power = query! {
     from(ic::SERVER_KPI as k)

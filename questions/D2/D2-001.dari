@@ -16,7 +16,7 @@ data hot_devices = query! {
 };
 
 data fan_rows = query! {
-    from_union!(ic::AbstractDevice + ic::WithFan, ic::ALL_DEVICES as d)
+    from(ic::DEVICES_WITH_FAN as d)
     |> filter(exists(d.device_id, hot_devices.device))
     |> connect(deny_none(d->fans) as f)
     |> project({

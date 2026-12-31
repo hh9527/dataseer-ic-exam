@@ -1,21 +1,21 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
-data window = rolling_range(ctx.now, days(1));
+data window = rolling_range(ctx.now, hours(24));
 data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
 
 data port_hits = query! {
     from(ic::PON_PORT_KPI as k)
     |> filter(in_range(k.ts, window))
-    |> filter((k.optical_module_temperature > DegreesCelsius(40)) |> unwrap_or(False))
-    |> filter((k.transmit_optical_power < Dbm(-1.77)) |> unwrap_or(False))
+    |> filter(k.hw_optics_temperature > DegreesCelsius(40))
+    |> filter(k.pon_port_optics_tx_power < DecibelMilliwatts(-1.77))
     |> connect(deny_none(k->device) as d)
-    |> group_by({port_id: k.res_id, device: d.name, port: k.port_name})
+    |> group_by({port_id: k.res_id})
     |> project({
         port_id: $.port_id,
-        device: $.device,
-        port: $.port,
+        device: d.name,
+        port: k.port_name,
         n: count(),
-        max_temp: max(k.optical_module_temperature),
-        min_tx: min(k.transmit_optical_power)
+        max_temp: max(k.hw_optics_temperature),
+        min_tx: min(k.pon_port_optics_tx_power)
     })
     |> order_by(asc($.device), asc($.port), asc($.port_id))
     |> fit_to_view()
@@ -24,16 +24,16 @@ data port_hits = query! {
 data onu_hits = query! {
     from(ic::PON_ONU_KPI as k)
     |> filter(in_range(k.ts, window))
-    |> filter((k.optical_module_temperature > DegreesCelsius(40)) |> unwrap_or(False))
-    |> filter((k.transmit_optical_power < Dbm(-1.77)) |> unwrap_or(False))
+    |> filter(k.onu_hw_optics_temperature > DegreesCelsius(40))
+    |> filter(k.onu_hw_optics_tx_power < DecibelMilliwatts(-1.77))
     |> connect(deny_none(k->onu) as u)
     |> group_by(u)
     |> project({
         id: u.id,
         device: u.name,
         n: count(),
-        max_temp: max(k.optical_module_temperature),
-        min_tx: min(k.transmit_optical_power)
+        max_temp: max(k.onu_hw_optics_temperature),
+        min_tx: min(k.onu_hw_optics_tx_power)
     })
     |> order_by(asc($.device), asc($.id))
     |> fit_to_view()

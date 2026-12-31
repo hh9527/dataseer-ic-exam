@@ -1,10 +1,13 @@
 data tenant_count = query! {
     from(ic::NETWORK_DEVICE as d)
-    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
     |> filter(d.software_version == "V200R001C00SPC700")
     |> connect(deny_none(d->tenant) as t)
     |> project({id: t.id})
-    |> count_distinct($.id)
+    |> filter(is_some($.id))
+    |> project({member: $.id})
+    |> distinct()
+    |> count()
 };
 
 answer tree! {

@@ -1,14 +1,17 @@
-data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data ctx = context! { now: Context::Now };
 data window = rolling_range(ctx.now, days(1));
 
+data emergency_alarms = query! {
+    from(ic::CURRENT_ALARM as alarm)
+    |> filter(in_range(alarm.occurred_at, window))
+    |> filter(alarm.cleared == ic::AlarmCleared::Uncleared && alarm.severity == ic::AlarmSeverity::Critical)
+};
+
 data ranked = query! {
-    from(ic::CURRENT_ALARM as a)
-    |> filter(in_range(a.occurred_at, window))
-    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
-    |> filter(a.severity == ic::AlarmSeverity::Critical)
-    |> connect(deny_none(a->main_device) as d)
-    |> group_by(d)
-    |> project({id: d.device_id, name: d.name, value: count()})
+    from(emergency_alarms as alarm)
+    |> connect(deny_none(alarm->main_device) as device)
+    |> group_by(device)
+    |> project({id: device.device_id, name: device.name, value: count()})
     |> order_by(desc($.value), asc($.id))
     |> nth(2)
 };

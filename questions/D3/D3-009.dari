@@ -1,5 +1,5 @@
 data baseline = query! {
-    from(ic::STORAGE_DEVICE as d)
+    from(ic::STORAGE_CPU_OWNER as d)
     |> filter(is_some(d.capacity))
     |> group_by({})
     |> project({mean: avg(d.capacity)})
@@ -7,10 +7,10 @@ data baseline = query! {
 };
 
 data matches = query! {
-    from(ic::STORAGE_DEVICE as d)
+    from(ic::STORAGE_CPU_OWNER as d)
     |> filter(is_some(d.capacity))
     |> filter(deny_none(d.capacity < baseline.mean))
-    |> project({id: d.id, name: d.name, kind: d.device_subclass, capacity: d.capacity})
+    |> project({id: d.id, name: d.name, kind: d.sub_class_name, capacity: d.capacity})
     |> order_by(asc($.capacity), asc($.id))
     |> fit_to_view()
 };

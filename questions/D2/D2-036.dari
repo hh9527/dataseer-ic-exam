@@ -1,21 +1,22 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data ts_format = { time_zone: TimeZone("UTC"), date_style: DateStyle::DateTime };
 
-data window = rolling_range(ctx.now, days(7));
+data window = rolling_range(ctx.now, hours(168));
+data utc_origin = Instant("1970-01-01T00:00:00.000Z");
 
 data hit_switches = query! {
     from(ic::NETWORK_DEVICE as d)
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "D2-AP接入测试站点")
-    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
     |> filter(exists(d->links as l,
-        exists(l->attached_network_devices as peer, peer.device_class == ic::DeviceClass::Ap)))
-    |> project({device_id: d.id, device_name: d.name})
+        exists(l->attached_network_devices as peer, peer.device_class == ic::DeviceClass::DeviceClassAp)))
+    |> project({site_order_key: s.site_id, device_id: d.id, device_name: d.name})
 };
 
 data hit_switch_page = query! {
     hit_switches
-    |> order_by(asc($.device_name))
+    |> order_by(asc($.device_name), asc($.device_id))
     |> fit_to_view()
 };
 
@@ -29,7 +30,7 @@ data hourly = query! {
     |> filter(exists(d.id, hit_switches.device_id))
     |> group_by({
         port: p,
-        hour_bucket: time_bucket(k.ts, BucketUnit::Hour)
+        hour_bucket: fixed_bucket(k.ts, utc_origin, hours(1))
     })
     |> project({
         port_id: p.id,
@@ -58,8 +59,9 @@ data series_names = query! {
 data series = query! {
     hourly
     |> project({port_id: $.port_id, hour_bucket: $.hour_bucket, avg_inbound_util: $.avg_inbound_util})
-    |> pivot({index: $.hour_bucket, columns: $.port_id, values: $.avg_inbound_util})
-    |> fit_to_view({columns: [desc(window_measure($.avg_inbound_util)), asc($.port_id)]})
+    |> pivot({index: $.hour_bucket, columns: $.port_id, values: $.avg_inbound_util,
+        max_columns: 10, rank_columns: [desc(window_measure($.avg_inbound_util)), asc($.port_id)]})
+    |> fit_to_view()
 };
 
 report trend_report = tree! {

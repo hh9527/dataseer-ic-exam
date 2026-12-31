@@ -1,6 +1,10 @@
-data result = query! {
+data offline_devices = query! {
     from(ic::ALL_DEVICES as d)
     |> filter(d.unified_status == ic::DeviceStatus::Offline)
+};
+
+data result = query! {
+    from(offline_devices as d)
     |> count()
 };
 

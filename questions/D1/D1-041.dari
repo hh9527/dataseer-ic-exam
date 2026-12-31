@@ -5,7 +5,7 @@ data switches = query! {
     |> connect(deny_none(a->main_device) as d)
     |> filter(d.unified_status == ic::DeviceStatus::Alarm)
     |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
-    |> project({device: d.name, alarm: a.alarm_name, severity: a.severity, ts: a.occurred_at, id: a.alarm_sequence_number})
+    |> project({device: d.name, alarm: a.alarm_name, severity: a.severity, ts: a.occurred_at, id: a.csn})
     |> order_by(desc($.ts), asc($.id))
     |> fit_to_view()
 };
@@ -16,7 +16,7 @@ data server = query! {
     |> unwrap_or(False))
     |> connect(deny_none(a->main_server_device) as d)
     |> filter(d.unified_status == ic::DeviceStatus::Alarm)
-    |> project({device: d.name, alarm: a.alarm_name, severity: a.severity, ts: a.occurred_at, id: a.alarm_sequence_number})
+    |> project({device: d.name, alarm: a.alarm_name, severity: a.severity, ts: a.occurred_at, id: a.csn})
     |> order_by(desc($.ts), asc($.id))
     |> fit_to_view()
 };

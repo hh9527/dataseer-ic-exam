@@ -7,8 +7,8 @@ data samples = query! {
     |> filter(in_subnet(o.ip_address_ipv4, "10.99.0.0/16") |> unwrap_or(False))
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.unreachable_rate))
-    |> project({id: o.id, name: o.name, ts: k.ts, rate: k.unreachable_rate})
+    |> filter(is_some(k.ne_unreachable_rate))
+    |> project({id: o.id, name: o.name, ts: k.ts, sample_tenant: k.tenant_id, rate: k.ne_unreachable_rate})
 };
 
 data trend = query! {
@@ -21,7 +21,7 @@ data trend = query! {
 
 data rows = query! {
     samples
-    |> order_by(asc($.ts), asc($.id))
+    |> order_by(asc($.ts), asc($.id), asc($.sample_tenant))
     |> fit_to_view()
 };
 

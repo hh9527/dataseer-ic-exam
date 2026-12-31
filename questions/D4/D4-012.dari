@@ -6,9 +6,9 @@ data peak_value = query! {
     |> filter(contains(o.ip_address, "10.99."))
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.unreachable_rate))
+    |> filter(is_some(k.ne_unreachable_rate))
     |> group_by({})
-    |> project({rate: max(k.unreachable_rate)})
+    |> project({rate: max(k.ne_unreachable_rate)})
     |> into_one()
 };
 

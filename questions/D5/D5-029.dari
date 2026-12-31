@@ -1,7 +1,12 @@
+data switches = query! {
+    from(ic::NETWORK_DEVICE as device)
+    |> filter(device.name == "Core-SW-01")
+    |> project({id: device.id})
+};
+
 data result = query! {
-    from(ic::NETWORK_DEVICE as d)
-    |> filter(d.name == "Core-SW-01")
-    |> connect(deny_none(d->fans) as f)
+    from(switches as device)
+    |> connect(deny_none(device->fans) as fan)
     |> count()
 };
 

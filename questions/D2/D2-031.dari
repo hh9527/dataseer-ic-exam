@@ -4,8 +4,8 @@ data rows = query! {
     |> connect(deny_none(a->main_device) as d)
     |> connect(deny_none(d->tenant) as t)
     |> filter(t.name == "江州市澄川精密制造有限公司")
-    |> group_by(d)
     |> project({device: d.device_id, name: d.name, domain: d.resource_domain})
+    |> distinct()
     |> order_by(asc($.name), asc($.domain), asc($.device))
     |> fit_to_view()
 };

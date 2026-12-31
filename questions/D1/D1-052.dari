@@ -1,7 +1,10 @@
 data total = query! {
     from(ic::NETWORK_PHYSICAL_PORT as p)
-    |> filter((p.operational_status == ic::PortOperationalStatus::Down) |> unwrap_or(False))
-    |> count_distinct(p.id)
+    |> filter((p.operational_status == ic::PortOperationalStatus::PortOperationalStatusDown) |> unwrap_or(False))
+    |> filter(is_some(p.id))
+    |> project({member: p.id})
+    |> distinct()
+    |> count()
 };
 
 answer tree! {

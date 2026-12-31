@@ -8,7 +8,7 @@ data daily = query! {
     |> connect(allow_none(o->site) as s)
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.unreachable_rate))
+    |> filter(is_some(k.ne_unreachable_rate))
     |> group_by({olt: o, day: time_bucket(k.ts, BucketUnit::Day, ctx.tz)})
     |> project({
         olt_id: o.id,
@@ -19,7 +19,7 @@ data daily = query! {
         site_name: s.site_name,
         unified_status: o.unified_status,
         day: $.day,
-        daily_mean: avg(k.unreachable_rate)
+        daily_mean: avg(k.ne_unreachable_rate)
     })
 };
 
@@ -38,8 +38,8 @@ data ranked = query! {
         valid_days: count(),
         unreachable_rate: avg($.daily_mean)
     })
-    |> order_by(desc($.unreachable_rate))
-    |> top(5, asc($.olt_id))
+    |> order_by(desc($.unreachable_rate), asc($.olt_id))
+    |> top(5)
 };
 
 answer tree! {

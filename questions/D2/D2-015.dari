@@ -6,7 +6,7 @@ data anchor = query! {
 
 data rows = query! {
     from(ic::PON_ONU as o)
-    |> filter(exists(o.parent_subnet_id, anchor.subnet_id))
+    |> filter(exists_value(anchor as a, o.parent_subnet_id == a.subnet_id))
     |> project({id: o.id, name: o.name})
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()

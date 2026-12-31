@@ -1,11 +1,11 @@
 data servers = query! {
-    from(ic::SERVER_DEVICE as d)
+    from(ic::SERVER_CPU_OWNER as d)
     |> count()
 };
 
 data storage = query! {
-    from(ic::STORAGE_DEVICE as d)
-    |> filter(d.device_type == ic::StorageDeviceType::StorageDevice)
+    from(ic::STORAGE_CPU_OWNER as d)
+    |> filter(d.device_type == ic::StorageDeviceClass::NonFcStorage)
     |> count()
 };
 

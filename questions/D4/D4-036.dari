@@ -6,7 +6,7 @@ data rows = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(in_range(a.occurred_at, window))
     |> filter(a.severity == ic::AlarmSeverity::Major)
-    |> project({seq: a.alarm_sequence_number, alarm: a.alarm_name, level: a.severity,
+    |> project({seq: a.csn, alarm: a.alarm_name, level: a.severity,
                 occurred: a.occurred_at, cleared: a.cleared, device: a.alarm_source_name})
     |> order_by(desc($.occurred), asc($.seq))
     |> fit_to_view()

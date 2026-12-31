@@ -1,7 +1,7 @@
 data ports = query! {
     from(ic::NETWORK_PORT as p)
     |> group_by({})
-    |> project({down: count_if(p.operational_status == ic::PortOperationalStatus::Down), total: count()})
+    |> project({down: count_if(p.operational_status == ic::PortOperationalStatus::PortOperationalStatusDown), total: count()})
     |> into_one()
 };
 

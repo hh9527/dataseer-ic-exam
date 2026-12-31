@@ -1,8 +1,8 @@
 data reference = query! {
     from(ic::ALL_DEVICES as d)
     |> filter(d.name == "NoSuchDevice-99")
-    |> project({name: d.name, manufacturer: d.manufacturer})
-    |> order_by(asc($.name))
+    |> project({id: d.device_id, domain: d.resource_domain, manufacturer: d.manufacturer})
+    |> order_by(asc($.id), asc($.domain))
     |> top(1)
     |> into_opt()
 };

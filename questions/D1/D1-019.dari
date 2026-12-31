@@ -4,7 +4,7 @@ data neighbors = query! {
     |> filter(d.name == "Core-SW-01")
     |> connect(deny_none(d->links) as l)
     |> connect(deny_none(l->attached_devices) as n)
-    |> filter(n.device_id != d.device_id)
+    |> filter(n.resource_domain != ic::ResourceDomain::NetworkDevice || n.device_id != d.device_id)
     |> group_by(n)
     |> project({
         id: n.device_id,

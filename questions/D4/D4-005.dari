@@ -1,10 +1,10 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
-data window = rolling_range(ctx.now, minutes(60));
+data window = rolling_range(ctx.now, hours(1));
 
 data rows = query! {
     from(ic::DEVICE_CPU_SAMPLES as s)
     |> filter(in_range(s.ts, window))
-    |> filter(s.site_name == "江州总部")
+    |> filter(exists(s->site as st, st.site_name == "江州总部"))
     |> filter(is_some(s.cpu_usage))
     |> group_by({device: s.device_id, name: s.name, domain: s.resource_domain})
     |> project({device: $.device, name: $.name, domain: $.domain, usage: max(s.cpu_usage), samples: count()})

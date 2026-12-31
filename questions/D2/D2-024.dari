@@ -7,10 +7,10 @@ data dev_rank = query! {
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
     |> filter(is_some(k.inbound_bandwidth_utilization))
-    |> group_by(d)
+    |> group_by({device_id: d.id, device_name: d.name})
     |> project({
-        device_id: d.id,
-        device_name: d.name,
+        device_id: $.device_id,
+        device_name: $.device_name,
         avg_inbound_util: avg(k.inbound_bandwidth_utilization)
     })
     |> order_by(desc($.avg_inbound_util), asc($.device_id))
@@ -22,13 +22,14 @@ data ports = query! {
     from(ic::NETWORK_PORT as p)
     |> connect(deny_none(p->device) as d)
     |> project({device: d.id, name: d.name, port: p.id, label: p.name})
-    |> connect(deny_none(dev_rank) as r)
+    |> lookup_identity(dev_rank as r, $.device == r.device_id)
+    |> filter(is_some(r.device_id))
     |> project({device: $.device, name: $.name, port: $.port, label: $.label, score: r.avg_inbound_util})
 };
 
 data totals = query! {
     ports
-    |> group_by({device: $.device})
+    |> group_by({device: $.device, name: $.name})
     |> project({device: $.device, name: $.name, score: $.score, n: count()})
     |> order_by(desc($.score), asc($.device))
     |> top(5)

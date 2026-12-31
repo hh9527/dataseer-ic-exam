@@ -1,8 +1,16 @@
+data affected = query! {
+    from(ic::CURRENT_ALARM as alarm)
+    |> filter(alarm.alarm_name == "OLT 管理通道异常" && alarm.cleared == ic::AlarmCleared::Uncleared)
+    |> connect(deny_none(alarm->main_pon_device) as pon)
+    |> project({id: pon.id})
+};
+
 data rows = query! {
-    from(ic::PON_OLT as o)
-    |> filter(exists(o->main_alarms as a, a.alarm_name == "OLT 管理通道异常" && a.cleared == ic::AlarmCleared::Uncleared))
-    |> group_by(deny_none(o.manufacturer))
-    |> project({manufacturer: o.manufacturer})
+    from(ic::PON_OLT as olt)
+    |> filter(exists(olt.id, affected.id))
+    |> filter(is_some(olt.manufacturer))
+    |> project({manufacturer: olt.manufacturer})
+    |> distinct()
     |> order_by(asc($.manufacturer))
     |> fit_to_view()
 };

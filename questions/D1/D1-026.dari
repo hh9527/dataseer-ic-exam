@@ -6,8 +6,8 @@ data qualified = query! {
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
-    |> group_by(d)
-    |> project({id: d.id, mean: avg(k.inbound_bandwidth_utilization)})
+    |> group_by({id: d.id})
+    |> project({id: $.id, mean: avg(k.inbound_bandwidth_utilization)})
     |> filter(deny_none($.mean > Percent(90)))
 };
 

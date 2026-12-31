@@ -1,7 +1,6 @@
 data devices = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
-    |> connect(deny_none(d->site) as s)
-    |> filter((s.site_name == "江州总部") |> unwrap_or(False))
+    from(ic::MANAGED_DEVICES as d)
+    |> filter(exists(d->site as s, (s.site_name == "江州总部") |> unwrap_or(False)))
     |> project({
         id: d.device_id,
         name: d.name,

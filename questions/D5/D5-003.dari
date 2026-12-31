@@ -1,9 +1,10 @@
 data rows = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> filter(exists(d->tenant as t, t.name == "江州市澄川精密制造有限公司"))
-    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
-    |> group_by(deny_none(d.resource_class))
-    |> project({resource_class: d.resource_class})
+    |> filter(d.unified_status == ic::DeviceStatus::Normal || d.unified_status == ic::DeviceStatus::Alarm)
+    |> filter(is_some(d.resource_class))
+    |> group_by({class_key: d.resource_class})
+    |> project({resource_class: $.class_key})
     |> order_by(asc($.resource_class))
     |> fit_to_view()
 };

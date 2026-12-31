@@ -3,11 +3,11 @@ data alarms = query! {
     |> filter((a.cleared == ic::AlarmCleared::Uncleared) |> unwrap_or(False))
     |> filter((ends_with(a.managed_object_name, "SNMPSIM_DF9EF05C89D8")) |> unwrap_or(False))
     |> project({
-        id: a.alarm_sequence_number,
+        id: a.csn,
         alarm: a.alarm_name,
         severity: a.severity,
         occurred: a.occurred_at,
-        acknowledged: a.acknowledged,
+        acknowledged: a.acked,
         source: a.alarm_source_name,
         obj: a.managed_object_name,
         domain: a.reported_resource_domain

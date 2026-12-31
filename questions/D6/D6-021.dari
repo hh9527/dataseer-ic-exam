@@ -9,8 +9,8 @@ data rows = query! {
     |> filter(is_some(k.connected_terminals))
     |> top_per({instance: k.res_id}, desc(k.connected_terminals), 1, asc(k.ts), asc(k.tenant_id))
     |> project({id: k.res_id, ap: d.name, ssid: k.ssid_name, peak: k.connected_terminals})
-    |> order_by(desc($.peak))
-    |> top(3, asc($.id))
+    |> order_by(desc($.peak), asc($.id))
+    |> top(3)
 };
 
 answer tree! {

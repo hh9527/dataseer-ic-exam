@@ -7,9 +7,11 @@ data rows = query! {
     |> filter(o.unified_status == ic::DeviceStatus::Offline)
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.unreachable_rate))
-    |> project({id: o.id, name: o.name, ip: o.ip_address, ts: k.ts, rate: k.unreachable_rate})
-    |> wide_per({id: $.id, name: $.name, ip: $.ip}, desc($.rate), asc($.ts), 3)
+    |> filter(is_some(k.ne_unreachable_rate))
+    |> project({id: o.id, name: o.name, ip: o.ip_address, ts: k.ts, rate: k.ne_unreachable_rate})
+    |> wide_per({id: $.id}, desc($.rate), asc($.ts), 3)
+    |> project({id: $.id, name: $.name_1, ip: $.ip_1,
+                ts_1: $.ts_1, rate_1: $.rate_1, ts_2: $.ts_2, rate_2: $.rate_2, ts_3: $.ts_3, rate_3: $.rate_3})
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()
 };

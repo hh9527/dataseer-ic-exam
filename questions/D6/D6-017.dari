@@ -2,15 +2,15 @@ data ctx = context! { now: Context::Now };
 data window = rolling_range(ctx.now, days(30));
 
 data rows = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> connect(deny_none(d->main_alarms) as a)
     |> filter(a.severity == ic::AlarmSeverity::Critical)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> filter(in_range(a.occurred_at, window))
     |> group_by(d)
     |> project({id: d.device_id, name: d.name, domain: d.resource_domain, n: count()})
-    |> order_by(desc($.n))
-    |> top(5, asc($.id))
+    |> order_by(desc($.n), asc($.id))
+    |> top(5)
 };
 
 answer tree! {

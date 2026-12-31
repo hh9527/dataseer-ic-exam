@@ -1,14 +1,19 @@
-data ctx = context! { now: Context::Now, tz: Context::ClientTz };
+data ctx = context! { now: Context::Now };
 data window = rolling_range(ctx.now, days(7));
 
+data major_alarms = query! {
+    from(ic::CURRENT_ALARM as alarm)
+    |> filter(alarm.severity == ic::AlarmSeverity::Major)
+    |> filter(in_range(alarm.occurred_at, window))
+};
+
 data rows = query! {
-    from(ic::CURRENT_ALARM as a)
-    |> filter(a.severity == ic::AlarmSeverity::Major)
-    |> filter(in_range(a.occurred_at, window))
-    |> connect(deny_none(a->main_server_device) as d)
-    |> filter(exists(d->site as s, s.site_name == "江州总部"))
-    |> group_by(d)
-    |> project({id: d.id, name: d.name})
+    from(major_alarms as alarm)
+    |> connect(deny_none(alarm->main_server_device) as server)
+    |> connect(deny_none(server->site) as site)
+    |> filter(site.site_name == "江州总部")
+    |> project({id: server.id, name: server.name})
+    |> distinct()
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()
 };

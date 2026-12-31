@@ -6,15 +6,17 @@ data result = query! {
     from(ic::SERVER_KPI as k)
     |> filter(in_range(k.ts, window))
     |> filter(is_some(k.average_power))
-    |> group_by(k)
-    |> project({power: avg(k.average_power)})
-    |> filter(deny_none($.power > Watts(100)))
-    |> count()
+    |> group_by({server: k.res_id})
+    |> project({server: $.server, power: avg(k.average_power)})
+    |> filter($.power > Watts(100))
+    |> group_by({})
+    |> project({n: count()})
+    |> into_one()
 };
 
 answer tree! {
     Answer [
         p ["按会话时区取昨天全天，先对每台服务器的有效功率采样求平均。"],
-        Kpi(label = "昨天平均功率大于 100 W 的服务器数") [UseValue(ref = result)]
+        Kpi(label = "昨天平均功率大于 100 W 的服务器数") [UseValue(ref = result.n)]
     ]
 };

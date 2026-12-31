@@ -1,7 +1,7 @@
 data net_mods = query! {
     from(ic::NETWORK_OPTICAL_MODULE as m)
     |> connect(deny_none(m->device) as d)
-    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
+    |> filter(d.unified_status == ic::DeviceStatus::Normal || d.unified_status == ic::DeviceStatus::Alarm)
     |> filter((starts_with(d.ip_address, "10.")) |> unwrap_or(False))
     |> project({
         id: m.id,
@@ -9,8 +9,8 @@ data net_mods = query! {
         device: d.name,
         ip: d.ip_address,
         manufacturer: m.manufacturer,
-        part: m.part_number,
-        serial: m.serial_number,
+        part: m.vendor_pn,
+        serial: m.vendor_sn,
         version: m.version
     })
     |> order_by(asc($.device), asc($.module), asc($.id))
@@ -20,7 +20,7 @@ data net_mods = query! {
 data srv_mods = query! {
     from(ic::SERVER_OPTICAL_MODULE as m)
     |> connect(deny_none(m->device) as d)
-    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
+    |> filter(d.unified_status == ic::DeviceStatus::Normal || d.unified_status == ic::DeviceStatus::Alarm)
     |> filter((starts_with(d.ip_address, "10.")) |> unwrap_or(False))
     |> project({
         id: m.id,
@@ -30,6 +30,7 @@ data srv_mods = query! {
         manufacturer: m.manufacturer,
         part: m.part_number,
         serial: m.serial_number,
+        host_order_key: d.id,
         health: m.health_status,
         trans: m.transceiver_type,
         admin: m.admin_status

@@ -1,10 +1,14 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data window = rolling_range(ctx.now, days(1));
 
-data rows = query! {
+data alarms = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(in_range(a.occurred_at, window))
     |> filter(a.alarm_name == "配置变更未保存")
+};
+
+data rows = query! {
+    from(alarms as a)
     |> connect(deny_none(a->main_device) as d)
     |> group_by(d)
     |> project({device: d.device_id, name: d.name, domain: d.resource_domain, alarms: count()})

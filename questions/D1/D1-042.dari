@@ -1,7 +1,11 @@
-data rows = query! {
+data station_chassis = query! {
     from(ic::CHASSIS as f)
     |> filter(f.site_name == "江州总部")
     |> project({id: f.component_id, domain: f.resource_domain, name: f.name, device: f.device_name, status: f.unified_running_status})
+};
+
+data rows = query! {
+    from(station_chassis)
     |> order_by(asc($.domain), asc($.device), asc($.name), asc($.id))
     |> fit_to_view()
 };

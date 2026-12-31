@@ -1,18 +1,18 @@
 data links = query! {
     from(ic::NETWORK_DEVICE as d)
     |> filter((d.ip_address == "10.136.253.12") |> unwrap_or(False))
-    |> filter((d.device_class == ic::DeviceClass::Lsw) |> unwrap_or(False))
+    |> filter((d.device_class == ic::DeviceClass::DeviceClassLsw) |> unwrap_or(False))
     |> connect(deny_none(d->site) as s)
     |> filter((s.site_name == "江州总部") |> unwrap_or(False))
     |> connect(deny_none(d->links) as l)
-    |> filter((l.created_from == ic::PhysicalLinkSource::Lldp) |> unwrap_or(False))
+    |> filter((l.created_from == ic::PhysicalLinkSource::PhysicalLinkSourceLldp) |> unwrap_or(False))
     |> group_by(l)
     |> project({
         id: l.id,
         name: l.name,
-        a_dev: l.a_device_name,
+        a_dev: l.a_ne_name,
         a_port: l.a_port_name,
-        z_dev: l.z_device_name,
+        z_dev: l.z_ne_name,
         z_port: l.z_port_name,
         status: l.status
     })

@@ -1,5 +1,5 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
-data today_window = time_range(day_range(date_of(ctx.now, ctx.tz), ctx.tz).start, ctx.now);
+data today_window = time_range(at_time(date_of(ctx.now, ctx.tz), "00:00", ctx.tz), ctx.now);
 data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
 
 data hits = query! {
@@ -7,22 +7,23 @@ data hits = query! {
     |> filter(in_range(k.ts, today_window))
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as d)
-    |> connect(deny_none(d->site) as s)
-    |> filter(s.site_name == "江州总部")
-    |> group_by(p)
+    |> filter(exists(d->site as s, s.site_name == "江州总部"))
+    |> filter(is_some(k.inbound_bandwidth_utilization))
+    |> group_by({port_id: p.id})
     |> project({
-        port_id: p.id,
+        port_id: $.port_id,
         port_name: p.name,
         device_name: d.name,
-        site_name: s.site_name,
         avg_util: avg(k.inbound_bandwidth_utilization),
-        sample_count: count(k.inbound_bandwidth_utilization)
+        sample_count: count()
     })
     |> filter($.avg_util < Percent(10))
 };
 
 data page = query! {
-    hits
+    from(hits)
+    |> project({port_id: $.port_id, port_name: $.port_name, device_name: $.device_name,
+        site_name: "江州总部", avg_util: $.avg_util, sample_count: $.sample_count})
     |> order_by(asc($.avg_util), asc($.port_name), asc($.port_id))
     |> fit_to_view()
 };

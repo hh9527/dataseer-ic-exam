@@ -2,7 +2,7 @@ data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data window = rolling_range(ctx.now, days(7));
 
 data means = query! {
-    from(ic::NETWORK_DEVICE_KPI as k)
+    from(ic::NETWORK_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->device) as d)
     |> filter(is_some(k.cpu_usage))
@@ -11,7 +11,7 @@ data means = query! {
 };
 
 data baseline = query! {
-    from(ic::NETWORK_DEVICE_KPI as k)
+    from(ic::NETWORK_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->device) as d)
     |> filter(is_some(k.cpu_usage))

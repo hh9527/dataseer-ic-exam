@@ -12,17 +12,17 @@ data reference = query! {
 
 data server = query! {
     from(ic::SERVER_DISK as d)
-    |> filter(exists(d.capacity, ref.capacity))
+    |> filter(exists_value(ref as wanted, d.capacity == wanted.capacity))
     |> filter(!exists(d.id, ref.id))
     |> connect(allow_none(d->device) as h)
-    |> project({id: d.id, name: d.name, host: h.name, capacity: d.capacity})
-    |> order_by(asc($.name), asc($.id))
+    |> project({id: d.id, name: d.name, host: h.name, owner_order_key: h.id, capacity: d.capacity})
+    |> order_by(asc($.name), asc($.id), asc($.owner_order_key))
     |> fit_to_view()
 };
 
 data storage = query! {
     from(ic::STORAGE_DISK as d)
-    |> filter(exists(d.capacity, ref.capacity))
+    |> filter(exists_value(ref as wanted, d.capacity == wanted.capacity))
     |> connect(allow_none(d->device) as h)
     |> project({id: d.id, name: d.name, host: h.name, capacity: d.capacity})
     |> order_by(asc($.name), asc($.id))

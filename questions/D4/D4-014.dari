@@ -6,9 +6,9 @@ data min_value = query! {
     |> filter(o.product_name == "MA5800")
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.unreachable_rate))
+    |> filter(is_some(k.ne_unreachable_rate))
     |> group_by({})
-    |> project({rate: min(k.unreachable_rate)})
+    |> project({rate: min(k.ne_unreachable_rate)})
     |> into_one()
 };
 

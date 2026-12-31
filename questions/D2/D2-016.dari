@@ -1,15 +1,15 @@
 data matched = query! {
     from(ic::PHYSICAL_LINK as l)
     |> filter(
-        (l.a_device_name == "Core-SW-01" && l.a_port_name == "GigabitEthernet0/0/1")
-        || (l.z_device_name == "Core-SW-01" && l.z_port_name == "GigabitEthernet0/0/1")
+        (l.a_ne_name == "Core-SW-01" && l.a_port_name == "GigabitEthernet0/0/1")
+        || (l.z_ne_name == "Core-SW-01" && l.z_port_name == "GigabitEthernet0/0/1")
     )
     |> project({
         link_id: l.id,
         link_status: l.status,
-        a_device: l.a_device_name,
+        a_device: l.a_ne_name,
         a_port: l.a_port_name,
-        z_device: l.z_device_name,
+        z_device: l.z_ne_name,
         z_port: l.z_port_name
     })
 };

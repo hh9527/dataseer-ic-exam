@@ -7,11 +7,12 @@ data rows = query! {
     |> connect(allow_none(p->device) as d)
     |> connect(deny_none(p->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.inbound_byte_rate))
+    |> filter(is_some(k.if_hc_in_octets_speed))
     |> group_by(p)
-    |> project({id: p.id, device: d.name, port: p.name, rate: convert!(avg(k.inbound_byte_rate), MegabytesPerSecond)})
-    |> order_by(desc($.rate))
-    |> top(10, asc($.id))
+    |> project({id: p.id, device: d.name, port: p.name, raw_rate: avg(k.if_hc_in_octets_speed)})
+    |> project({id: $.id, device: $.device, port: $.port, rate: convert!($.raw_rate, MegabytesPerSecond)})
+    |> order_by(desc($.rate), asc($.id))
+    |> top(10)
 };
 
 answer tree! {

@@ -7,7 +7,7 @@ data result = query! {
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
     |> group_by({})
-    |> project({rate: min(k.unreachable_rate)})
+    |> project({rate: min(k.ne_unreachable_rate)})
     |> into_one()
 };
 

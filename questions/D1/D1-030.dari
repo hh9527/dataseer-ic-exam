@@ -1,6 +1,6 @@
 data top5 = query! {
-    from(ic::STORAGE_DEVICE as d)
-    |> filter((d.device_type == ic::StorageDeviceType::StorageDevice) |> unwrap_or(False))
+    from(ic::STORAGE_CPU_OWNER as d)
+    |> filter((d.device_type == ic::StorageDeviceClass::NonFcStorage) |> unwrap_or(False))
     |> filter(is_some(d.free_space))
     |> connect(allow_none(d->site) as site)
     |> project({
@@ -10,6 +10,7 @@ data top5 = query! {
         capacity: d.capacity,
         used: d.used_space,
         usage: d.storage_usage,
+        site_order_key: site.site_id,
         site: site.site_name,
         status: d.unified_status
     })

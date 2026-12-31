@@ -1,12 +1,15 @@
 data link_count = query! {
     from(ic::NETWORK_DEVICE as d)
-    |> filter(d.mac_address == "9E-CB-73-D5-00-48")
+    |> filter(d.mac == "9E-CB-73-D5-00-48")
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "江州总部")
     |> connect(deny_none(d->links) as l)
-    |> filter(l.transmission_speed == "10000")
+    |> filter(l.speed == "10000")
     |> project({id: l.id})
-    |> count_distinct($.id)
+    |> filter(is_some($.id))
+    |> project({member: $.id})
+    |> distinct()
+    |> count()
 };
 
 answer tree! {

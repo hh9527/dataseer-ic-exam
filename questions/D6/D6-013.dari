@@ -1,8 +1,12 @@
+data by_category = query! {
+    from(ic::CURRENT_ALARM as alarm)
+    |> group_by({category: alarm.clear_category})
+    |> project({category: $.category, n: count()})
+};
+
 data rows = query! {
-    from(ic::CURRENT_ALARM as a)
-    |> group_by(allow_none(a.clear_category))
-    |> project({category: a.clear_category, n: count()})
-    |> filter($.n > 2)
+    from(by_category as category)
+    |> filter(category.n > 2)
     |> order_by(desc($.n), asc($.category))
 };
 

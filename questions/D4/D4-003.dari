@@ -1,10 +1,14 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data window = rolling_range(ctx.now, days(30));
 
-data alarm_count = query! {
+data month_alarms = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(in_range(a.occurred_at, window))
-    |> filter(contains(a.alarm_source_name, "Core-SW"))
+};
+
+data alarm_count = query! {
+    from(month_alarms as alarm)
+    |> filter(contains(alarm.alarm_source_name, "Core-SW"))
     |> count()
 };
 

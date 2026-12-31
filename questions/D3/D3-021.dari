@@ -12,7 +12,7 @@ data reference = query! {
 
 data storage = query! {
     from(ic::STORAGE_DISK as d)
-    |> filter(exists(d.capacity, ref.capacity))
+    |> filter(exists_value(ref as wanted, d.capacity == wanted.capacity))
     |> connect(allow_none(d->device) as h)
     |> project({id: d.id, name: d.name, host: h.name, capacity: d.capacity})
     |> order_by(asc($.name), asc($.id))

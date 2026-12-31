@@ -4,7 +4,10 @@ data dev_count = query! {
     |> connect(deny_none(a->main_network_device) as d)
     |> connect(deny_none(d->tenant) as t)
     |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
-    |> count_distinct(d.id)
+    |> filter(is_some(d.id))
+    |> project({member: d.id})
+    |> distinct()
+    |> count()
 };
 
 data alarms = query! {
@@ -14,11 +17,11 @@ data alarms = query! {
     |> connect(deny_none(d->tenant) as t)
     |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
     |> project({
-        id: a.alarm_sequence_number,
+        id: a.csn,
         alarm: a.alarm_name,
         severity: a.severity,
         occurred: a.occurred_at,
-        acknowledged: a.acknowledged,
+        acknowledged: a.acked,
         device: d.name,
         cls: d.device_class,
         status: d.unified_status,

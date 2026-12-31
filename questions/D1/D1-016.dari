@@ -1,8 +1,12 @@
-data total = query! { from(ic::SERVER_OPTICAL_MODULE as m) |> count() };
+data modules = query! {
+    from(ic::SERVER_OPTICAL_MODULE as m)
+    |> project({module_id: m.id, status: m.health_status})
+};
+data total = query! { from(modules) |> count() };
 
 data dist = query! {
-    from(ic::SERVER_OPTICAL_MODULE as m)
-    |> group_by({status: m.health_status})
+    from(modules as m)
+    |> group_by({status: m.status})
     |> project({status: $.status, n: count()})
     |> order_by(desc($.n), asc($.status))
 };

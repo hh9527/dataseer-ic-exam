@@ -6,9 +6,9 @@ data avg_value = query! {
     |> filter(in_subnet(o.ip_address_ipv4, "10.99.0.0/16") |> unwrap_or(False))
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.unreachable_rate))
+    |> filter(is_some(k.ne_unreachable_rate))
     |> group_by({})
-    |> project({rate: avg(k.unreachable_rate)})
+    |> project({rate: avg(k.ne_unreachable_rate)})
     |> into_one()
 };
 

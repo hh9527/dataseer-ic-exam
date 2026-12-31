@@ -2,9 +2,10 @@ data online_classes = query! {
     from(ic::NETWORK_DEVICE as d)
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "江州总部")
-    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
-    |> group_by(deny_none(d.device_class))
-    |> project({device_class: d.device_class})
+    |> filter(d.unified_status == ic::DeviceStatus::Normal || d.unified_status == ic::DeviceStatus::Alarm)
+    |> filter(is_some(d.device_class))
+    |> group_by({class_key: d.device_class})
+    |> project({device_class: $.class_key})
     |> order_by(asc($.device_class))
 };
 

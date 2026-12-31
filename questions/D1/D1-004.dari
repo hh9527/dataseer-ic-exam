@@ -1,13 +1,17 @@
-data by_status = query! {
+data onu_inventory = query! {
     from(ic::PON_ONU as o)
-    |> group_by({status: o.unified_status})
+    |> project({id: o.id, name: o.name, status: o.unified_status})
+};
+
+data by_status = query! {
+    from(onu_inventory as o)
+    |> group_by({status: o.status})
     |> project({status: $.status, n: count()})
     |> order_by(desc($.n), asc($.status))
 };
 
 data onus = query! {
-    from(ic::PON_ONU as o)
-    |> project({id: o.id, name: o.name, status: o.unified_status})
+    from(onu_inventory)
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()
 };

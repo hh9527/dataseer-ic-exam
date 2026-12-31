@@ -3,14 +3,14 @@ data yesterday = shift_date(date_of(ctx.now, ctx.tz), CalendarUnit::Day, -1);
 data window = day_range(yesterday, ctx.tz);
 
 data rows = query! {
-    from(ic::STORAGE_DEVICE as d)
+    from(ic::STORAGE_CPU_OWNER as d)
     |> connect(deny_none(d->kpis) as k)
     |> filter(in_range(k.ts, window))
     |> filter(is_some(k.cpu_usage))
     |> group_by(d)
     |> project({id: d.id, name: d.name, ip: d.ip_address, category: d.device_type, mean: avg(k.cpu_usage)})
-    |> order_by(desc($.mean))
-    |> top(3, asc($.id))
+    |> order_by(desc($.mean), asc($.id))
+    |> top(3)
 };
 
 answer tree! {

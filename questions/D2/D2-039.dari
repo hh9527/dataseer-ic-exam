@@ -1,10 +1,10 @@
 data rows = query! {
     from(ic::STORAGE_DISK as k)
-    |> filter(k.barcode == "2102354MDY10MB000216")
+    |> filter(k.bar_code == "2102354MDY10MB000216")
     |> connect(deny_none(k->device) as d)
-    |> filter(d.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlashStorageDevice)
+    |> filter(d.sub_class_name == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice)
     |> project({id: d.id, name: d.name, sn: d.serial_number, vendor: d.manufacturer,
-                model: d.product_model, subclass: d.device_subclass, ip: d.ip_address})
+                model: d.product_model, subclass: d.sub_class_name, ip: d.ip_address})
     |> distinct()
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()

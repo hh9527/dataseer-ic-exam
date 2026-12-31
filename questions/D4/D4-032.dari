@@ -23,8 +23,8 @@ data samples = query! {
     |> filter(exists(o.id, qualified_ids.olt_id))
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
-    |> filter(is_some(k.unreachable_rate))
-    |> project({id: o.id, name: o.name, ts: k.ts, rate: k.unreachable_rate})
+    |> filter(is_some(k.ne_unreachable_rate))
+    |> project({id: o.id, name: o.name, ts: k.ts, rate: k.ne_unreachable_rate, sample_tenant: k.tenant_id})
 };
 
 data trend = query! {

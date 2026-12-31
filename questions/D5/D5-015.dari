@@ -6,10 +6,10 @@ data result = query! {
     from(ic::SERVER_KPI as k)
     |> filter(in_range(k.ts, window))
     |> filter(is_some(k.average_power))
-    |> group_by(k)
-    |> project({power: avg(k.average_power)})
+    |> group_by({server: k.res_id})
+    |> project({server: $.server, power: avg(k.average_power)})
     |> group_by({})
-    |> project({sampled: count(), matched: count_if(deny_none($.power > Watts(10000)))})
+    |> project({sampled: count(), matched: count_if($.power > Watts(10000))})
     |> into_one()
 };
 

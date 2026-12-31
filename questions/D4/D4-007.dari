@@ -2,7 +2,7 @@ data latest_power = query! {
     from(ic::SERVER_KPI as k)
     |> connect(deny_none(k->device) as d)
     |> project({
-        device_id: d.id,
+        device_id: k.res_id,
         device_name: d.name,
         ip_address: d.ip_address,
         ts: k.ts,
@@ -11,7 +11,7 @@ data latest_power = query! {
     })
     |> top_per({device_id: $.device_id}, desc($.ts), 1, asc($.tenant))
     |> filter($.power > Watts(800))
-    |> order_by(desc($.power), asc($.device_name))
+    |> order_by(desc($.power), asc($.device_name), asc($.device_id))
     |> fit_to_view()
 };
 

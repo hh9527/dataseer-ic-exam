@@ -2,7 +2,7 @@ data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data window = rolling_range(ctx.now, days(1));
 
 data ranked = query! {
-    from(ic::SERVER_DEVICE as s)
+    from(ic::SERVER_CPU_OWNER as s)
     |> connect(allow_none(s->site) as st)
     |> connect(deny_none(s->kpis) as k)
     |> filter(in_range(k.ts, window))
@@ -19,8 +19,8 @@ data ranked = query! {
         samples: count(),
         avg_system_power: avg(k.system_power)
     })
-    |> order_by(desc($.avg_system_power))
-    |> top(3, asc($.device_id))
+    |> order_by(desc($.avg_system_power), asc($.device_id))
+    |> top(3)
 };
 
 answer tree! {

@@ -1,9 +1,20 @@
-data rows = query! {
-    from(ic::NETWORK_DEVICE as d)
-    |> connect(allow_none(d->ports) as a)
-    |> group_by(d)
-    |> project({id: d.id, name: d.name, n: count(a.id)})
+data labels = query! {
+    from(ic::NETWORK_DEVICE as owner)
+    |> project({id: owner.id, name: owner.name})
+};
+
+data counts = query! {
+    from(ic::NETWORK_DEVICE as owner)
+    |> connect(allow_none(owner->ports) as member)
+    |> group_by({id: owner.id})
+    |> project({id: $.id, n: count_if(is_some(member.id))})
     |> order_by(desc($.n), asc($.id))
+};
+
+data rows = query! {
+    from(counts as counted)
+    |> lookup_identity(labels as owner, counted.id == owner.id)
+    |> project({id: counted.id, name: owner.name, n: counted.n})
     |> fit_to_view()
 };
 

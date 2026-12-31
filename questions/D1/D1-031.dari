@@ -1,10 +1,10 @@
 data total = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> count()
 };
 
 data dist = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> group_by({domain: d.resource_domain, cls: d.resource_class})
     |> project({domain: $.domain, cls: $.cls, n: count()})
     |> order_by(desc($.n), asc($.domain), asc($.cls))

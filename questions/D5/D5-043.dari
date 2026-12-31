@@ -1,6 +1,7 @@
 data result = query! {
-    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
-    |> filter(d.manufacturer == ic::Manufacturer::Huawei)
+    from(ic::MANAGED_DEVICES as d)
+    |> filter(!is_member(ic::COLLABORATION_DEVICE))
+    |> filter(d.manufacturer == ic::Manufacturer::ManufacturerHuawei)
     |> connect(deny_none(d->main_alarms) as a)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> count()

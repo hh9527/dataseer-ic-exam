@@ -2,12 +2,7 @@ data nw = query! { from(ic::NETWORK_PORT as p) |> count() };
 data srv = query! { from(ic::SERVER_PORT as p) |> count() };
 data sto = query! { from(ic::STORAGE_PORT as p) |> count() };
 
-data total = do {
-    let a = nw;
-    let b = srv;
-    let c = sto;
-    a + b + c
-};
+data total = nw + srv + sto;
 
 answer tree! {
     Answer [

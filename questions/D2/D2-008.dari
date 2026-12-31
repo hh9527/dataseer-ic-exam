@@ -1,10 +1,16 @@
+data vendors = query! {
+    from(ic::TERMINAL_DEVICE as terminal)
+    |> connect(allow_none(terminal->access_network_device) as network)
+    |> connect(allow_none(terminal->access_pon_device) as pon)
+    |> filter(network.name == "Acc-SW-01" || pon.name == "Acc-SW-01")
+    |> filter(is_some(terminal.vendor))
+    |> project({vendor: terminal.vendor})
+    |> distinct()
+};
+
 data rows = query! {
-    from(ic::TERMINAL_DEVICE as t)
-    |> filter(
-        exists(t->access_network_device as d, d.name == "Acc-SW-01")
-        || exists(t->access_pon_device as p, p.name == "Acc-SW-01")
-    )
-    |> count_distinct(t.vendor)
+    from(vendors as vendor)
+    |> count()
 };
 
 answer tree! {

@@ -6,7 +6,7 @@ data samples = query! {
     from(ic::NETWORK_BOARD_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->slot) as b)
-    |> filter(b.function_type == ic::NetworkSlotFunctionType::Other)
+    |> filter(b.function_type == ic::NetworkSlotFunction::NetworkSlotFunctionOther)
     |> connect(deny_none(b->device) as d)
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "江州总部")
@@ -20,9 +20,21 @@ data samples = query! {
     })
 };
 
-data board_total = query! { samples |> count_distinct($.board_id) };
+data board_total = query! {
+    samples
+    |> filter(is_some($.board_id))
+    |> project({member: $.board_id})
+    |> distinct()
+    |> count()
+};
 
-data device_total = query! { samples |> count_distinct($.device_id) };
+data device_total = query! {
+    samples
+    |> filter(is_some($.device_id))
+    |> project({member: $.device_id})
+    |> distinct()
+    |> count()
+};
 
 data sample_page = query! {
     samples

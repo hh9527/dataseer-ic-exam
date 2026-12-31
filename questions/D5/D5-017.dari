@@ -6,12 +6,12 @@ data counts = query! {
 };
 
 data rows = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
     |> project({id: d.device_id, name: d.name})
-    |> connect(allow_none(counts) as c)
+    |> lookup_identity(counts as c, $.id == c.id)
     |> project({id: $.id, name: $.name, n: c.n})
-    |> project({id: $.id, name: $.name, n: $.n |> unwrap_or(0)})
+    |> project({id: $.id, name: $.name, n: $.n |> unwrap_or(Count(0))})
     |> order_by(desc($.n), asc($.id))
     |> fit_to_view()
 };

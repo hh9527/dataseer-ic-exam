@@ -1,12 +1,12 @@
 data rows = query! {
     from(ic::NETWORK_SLOT as s)
-    |> filter(s.card_kind == ic::SlotCardKind::MainBoard)
+    |> filter(s.card_kind == ic::SlotCardKind::SlotCardKindMainBoard)
     |> connect(deny_none(s->device) as d)
-    |> filter(d.device_class == ic::DeviceClass::Lsw)
+    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
     |> connect(deny_none(d->tenant) as t)
     |> filter(t.name == "江州市澄川精密制造有限公司")
     |> connect(allow_none(s->frame) as f)
-    |> project({id: s.id, slot: s.native_id, name: s.name, device: d.name, frame: f.name, hw: s.hardware_version, sw: s.software_version})
+    |> project({id: s.id, slot: s.native_id, name: s.name, device: d.name, frame: f.name, hw: s.hard_version, sw: s.software_version})
     |> order_by(asc($.device), asc($.name), asc($.id))
     |> fit_to_view()
 };

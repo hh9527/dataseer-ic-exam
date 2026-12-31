@@ -8,13 +8,15 @@ data over_boards = query! {
     |> filter(in_range(k.ts, yday))
     |> group_by(s)
     |> project({slot_id: s.id, avg_cpu: avg(k.cpu_usage)})
-    |> filter(deny_none($.avg_cpu > Percent(80)))
-    |> count()
+    |> filter($.avg_cpu > Percent(80))
+    |> group_by({})
+    |> project({n: count()})
+    |> into_one()
 };
 
 answer tree! {
     Answer [
         p ["按会话时区取昨天全天，按所属设备和单板身份计算各板平均值。"],
-        Kpi(label = "昨天平均 CPU 利用率大于 80% 的单板数") [UseValue(ref = over_boards)]
+        Kpi(label = "昨天平均 CPU 利用率大于 80% 的单板数") [UseValue(ref = over_boards.n)]
     ]
 };

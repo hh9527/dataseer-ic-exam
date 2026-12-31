@@ -9,8 +9,8 @@ data rows = query! {
     |> connect(deny_none(p->device) as d)
     |> filter(d.name == "Core-SW-01")
     |> filter(in_range(k.ts, window))
-    |> project({ts: k.ts, rate: k.outbound_bandwidth_utilization})
-    |> order_by(asc($.ts))
+    |> project({ts: k.ts, sample_id: k.res_id, sample_tenant: k.tenant_id, rate: k.if_out_band_rate})
+    |> order_by(asc($.ts), asc($.sample_id), asc($.sample_tenant))
     |> fit_to_view()
 };
 
@@ -18,7 +18,7 @@ report trend_report = tree! {
     Report(title = "Core-SW-01 的 GigabitEthernet0/0/1 近 7 天流出带宽利用率") [
         p ["滚动窗口从 ", UseValue(ref = window.start, format = stamp), " 起至 ", UseValue(ref = window.end, format = stamp), " 前。按实际采样时刻展示，缺值不补零。"],
         LineChart(data = rows, spec = {x: $.ts, value: $.rate, value_label: "流出带宽利用率", formats: {ts: stamp}}),
-        Table(data = rows, spec = {labels: {ts: "采样时间", rate: "流出带宽利用率"}, formats: {ts: stamp}})
+        Table(data = rows, spec = {columns: [$.ts, $.rate], labels: {ts: "采样时间", rate: "流出带宽利用率"}, formats: {ts: stamp}})
     ]
 };
 

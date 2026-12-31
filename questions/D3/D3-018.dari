@@ -4,12 +4,12 @@ data window = rolling_range(ctx.now, days(7));
 data leaders = query! {
     from(ic::DEVICE_CPU_SAMPLES as k)
     |> filter(in_range(k.ts, window))
-    |> filter(k.site_name == "D3-参照测试站点")
+    |> filter(exists(k->site as station, station.site_name == "D3-参照测试站点"))
     |> filter(k.unified_status == ic::DeviceStatus::Normal)
     |> filter(is_some(k.cpu_usage))
     |> group_by({id: k.device_id, name: k.name, domain: k.resource_domain})
     |> project({id: $.id, name: $.name, domain: $.domain, mean: avg(k.cpu_usage)})
-    |> order_by(desc($.mean), asc($.id))
+    |> order_by(desc($.mean), asc($.id), asc($.domain))
     |> top(2)
 };
 

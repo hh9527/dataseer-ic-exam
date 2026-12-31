@@ -3,7 +3,7 @@ data window = rolling_range(ctx.now, days(7));
 
 data peaks = query! {
     from(ic::PON_OLT as o)
-    |> filter(o.admin_status == ic::PonDeviceAdminStatus::Active)
+    |> filter(o.admin_status == ic::PonDeviceAdminStatus::PonDeviceAdminStatusActive)
     |> connect(deny_none(o->kpis) as k)
     |> filter(in_range(k.ts, window))
     |> group_by(o)
@@ -12,9 +12,9 @@ data peaks = query! {
 
 data rows = query! {
     from(ic::PON_OLT as o)
-    |> filter(o.admin_status == ic::PonDeviceAdminStatus::Active)
+    |> filter(o.admin_status == ic::PonDeviceAdminStatus::PonDeviceAdminStatusActive)
     |> project({device_id: o.id, name: o.name})
-    |> connect(allow_none(peaks) as p)
+    |> lookup_identity(peaks as p, $.device_id == p.device_id)
     |> project({id: $.device_id, name: $.name, peak: p.peak})
     |> order_by(asc($.name), asc($.id))
     |> fit_to_view()

@@ -1,16 +1,16 @@
 data n_dev = query! {
     from(ic::NETWORK_DEVICE as d)
-    |> filter((d.device_class == ic::DeviceClass::Firewall) |> unwrap_or(False))
+    |> filter(d.device_class == ic::DeviceClass::DeviceClassFirewall)
     |> connect(deny_none(d->tenant) as t)
-    |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
+    |> filter(t.name == "江州市澄川精密制造有限公司")
     |> count()
 };
 
 data ifaces = query! {
     from(ic::NETWORK_DEVICE as d)
-    |> filter((d.device_class == ic::DeviceClass::Firewall) |> unwrap_or(False))
+    |> filter(d.device_class == ic::DeviceClass::DeviceClassFirewall)
     |> connect(deny_none(d->tenant) as t)
-    |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
+    |> filter(t.name == "江州市澄川精密制造有限公司")
     |> connect(deny_none(d->ports) as p)
     |> project({
         id: p.id,
@@ -19,7 +19,7 @@ data ifaces = query! {
         ip: p.ip_address,
         iftype: p.interface_type,
         oper: p.operational_status,
-        admin: p.admin_status
+        admin: p.admin_state
     })
     |> order_by(asc($.device), asc($.port), asc($.id))
     |> fit_to_view()

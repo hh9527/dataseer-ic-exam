@@ -1,7 +1,6 @@
 data total = query! {
     from(ic::CURRENT_ALARM as a)
-    |> filter((a.severity == ic::AlarmSeverity::Critical) |> unwrap_or(False))
-    |> filter((a.cleared == ic::AlarmCleared::Uncleared) |> unwrap_or(False))
+    |> filter(a.severity == ic::AlarmSeverity::Critical && a.cleared == ic::AlarmCleared::Uncleared)
     |> count()
 };
 

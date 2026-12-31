@@ -1,8 +1,8 @@
 data rows = query! {
     from(ic::STORAGE_PORT as p)
-    |> filter(deny_none(convert!(p.operating_speed, BitsPerSecond) != p.bandwidth))
+    |> filter(deny_none(convert!(p.speed, BitsPerSecond) != p.bandwidth))
     |> connect(allow_none(p->device) as d)
-    |> project({device: d.name, port: p.name, speed: p.operating_speed, bandwidth: p.bandwidth, id: p.id})
+    |> project({device: d.name, port: p.name, speed: p.speed, bandwidth: p.bandwidth, id: p.id})
     |> order_by(asc($.device), asc($.port), asc($.id))
     |> fit_to_view()
 };

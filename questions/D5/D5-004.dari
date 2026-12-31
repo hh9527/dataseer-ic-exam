@@ -1,8 +1,10 @@
 data rows = query! {
-    from(ic::TERMINAL_DEVICE as t)
-    |> filter(exists(t->access_network_device as d, d.name == "Acc-SW-01"))
-    |> group_by(deny_none(t.vendor))
-    |> project({vendor: t.vendor})
+    from(ic::TERMINAL_DEVICE as terminal)
+    |> connect(deny_none(terminal->access_network_device) as device)
+    |> filter(device.name == "Acc-SW-01")
+    |> filter(is_some(terminal.vendor))
+    |> project({vendor: terminal.vendor})
+    |> distinct()
     |> order_by(asc($.vendor))
     |> fit_to_view()
 };

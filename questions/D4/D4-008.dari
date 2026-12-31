@@ -2,13 +2,22 @@ data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
 
 data window = rolling_range(ctx.now, days(1));
-data latest_cpu = query! {
-    from(ic::DEVICE_CPU_SAMPLES as d)
-    |> filter(in_range(d.ts, window))
+data network_domains = query! {
+    from(ic::ALL_DEVICES as d)
     |> filter(d.resource_domain == ic::ResourceDomain::NetworkDevice)
+    |> project({ref: d.device_id, domain: d.resource_domain})
+};
+
+data latest_cpu = query! {
+    from(ic::NETWORK_KPI as k)
+    |> filter(in_range(k.ts, window))
+    |> connect(deny_none(k->device) as d)
     |> filter(d.name == "Core-SW-01")
-    |> project({device: d.device_id, name: d.name, domain: d.resource_domain, ts: d.ts, cpu: d.cpu_usage})
-    |> top_per({device: $.device}, desc($.ts), 1)
+    |> project({device: k.res_id, tenant: k.tenant_id, name: d.name,
+        ts: k.ts, cpu: k.cpu_usage})
+    |> top_per({device: $.device}, desc($.ts), 1, asc($.tenant))
+    |> lookup_identity(network_domains as d, $.device == d.ref)
+    |> project({device: $.device, name: $.name, domain: d.domain, ts: $.ts, cpu: $.cpu})
     |> order_by(asc($.device))
     |> fit_to_view()
 };

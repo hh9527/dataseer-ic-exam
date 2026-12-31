@@ -1,7 +1,11 @@
-data alarm_count = query! {
+data active_major = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(a.severity == ic::AlarmSeverity::Major)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+};
+
+data alarm_count = query! {
+    from(active_major as a)
     |> connect(deny_none(a->main_network_device) as d)
     |> count()
 };

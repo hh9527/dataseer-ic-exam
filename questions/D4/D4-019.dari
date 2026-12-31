@@ -4,14 +4,19 @@ data yesterday = shift_date(today, CalendarUnit::Day, -1);
 data window = time_range(at_time(yesterday, "06:30", ctx.tz), at_time(yesterday, "14:30", ctx.tz));
 
 data stamp = {time_zone: ctx.tz, date_style: DateStyle::DateTime};
-data device_list = query! {
+data sampled_devices = query! {
     from(ic::NETWORK_DEVICE as d)
     |> filter(exists(d->kpis as k, in_range(k.ts, window)))
+};
+
+data device_list = query! {
+    from(sampled_devices as d)
     |> connect(allow_none(d->site) as st)
     |> project({
         id: d.id,
         name: d.name,
         create_time: d.create_time,
+        site_id: st.site_id,
         site: st.site_name
     })
     |> order_by(asc($.name), asc($.id))

@@ -8,26 +8,27 @@ data online = query! {
     |> filter(in_range(k.ts, win))
     |> connect(deny_none(k->device) as d)
     |> filter(d.name == "Core-SW-01")
-    |> connect(deny_none(d->site) as s)
-    |> filter(s.site_name == "江州总部")
+    |> filter(exists(d->site as site, site.site_name == "江州总部"))
     |> project({
+        device_id: k.res_id,
+        tenant_id: k.tenant_id,
         ts: k.ts,
         online_rate: k.online_rate
     })
 };
 
-data online_total = query! { online |> count() };
+data online_total = query! { from(online) |> count() };
 
 data online_stat = query! {
-    online
+    from(online as point)
     |> group_by({})
-    |> project({avg_rate: avg($.online_rate), min_rate: min($.online_rate), max_rate: max($.online_rate)})
+    |> project({avg_rate: avg(point.online_rate), min_rate: min(point.online_rate), max_rate: max(point.online_rate)})
     |> into_one()
 };
 
 data online_page = query! {
-    online
-    |> order_by(asc($.ts))
+    from(online)
+    |> order_by(asc($.ts), asc($.device_id), asc($.tenant_id))
     |> fit_to_view()
 };
 

@@ -1,10 +1,10 @@
 data ac_off_dev = query! {
     from(ic::STORAGE_POWER_SUPPLY as p)
-    |> filter(p.power_type == ic::StoragePowerSupplyPowerType::AcPowerSupply)
-    |> filter(p.running_status == ic::StoragePowerSupplyRunningStatus::Offline)
+    |> filter(p.power_type == ic::StoragePowerSupplyPowerType::StoragePowerSupplyPowerTypeAcPowerSupply)
+    |> filter(p.running_status == ic::StoragePowerSupplyRunningStatus::StoragePowerSupplyRunningStatusOffline)
     |> connect(deny_none(p->device) as d)
-    |> group_by(d)
     |> project({device_id: d.id})
+    |> distinct()
 };
 
 data rows = query! {
@@ -16,7 +16,7 @@ data rows = query! {
         device_name: d.name,
         fan_name: f.name,
         fan_running_status: f.running_status,
-        fan_health_status: f.unified_health_status,
+        fan_health_status: f.unified_status,
         fan_run_level: f.run_level,
         fan_type: f.fan_type
     })

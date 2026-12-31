@@ -8,7 +8,7 @@ data alarms = query! {
     |> connect(deny_none(a->main_device) as d)
     |> connect(deny_none(d->tenant) as t)
     |> connect(allow_none(d->site) as s)
-    |> project({alarm: a.alarm_sequence_number, tenant: t.id, tenant_name: t.name, site: s.id, site_name: s.site_name})
+    |> project({alarm: a.csn, tenant: t.id, tenant_name: t.name, site: s.site_id, site_name: s.site_name})
 };
 
 data top_tenant = query! {
@@ -36,13 +36,13 @@ data site_stats = query! {
     |> connect(deny_none(k->port) as p)
     |> connect(deny_none(p->device) as dev)
     |> connect(deny_none(dev->site) as s)
-    |> filter(exists(s.id, top_site.site))
+    |> filter(exists(s.site_id, top_site.site))
     |> group_by({})
     |> project({
         samples: count(),
-        in_total: sum(k.inbound_byte_rate),
-        out_total: sum(k.outbound_byte_rate),
-        bidir_total: sum(k.inbound_byte_rate) + sum(k.outbound_byte_rate)
+        in_total: sum(k.if_hc_in_octets_speed),
+        out_total: sum(k.if_hc_out_octets_speed),
+        bidir_total: sum(k.if_hc_in_octets_speed) + sum(k.if_hc_out_octets_speed)
     })
     |> into_one()
 };

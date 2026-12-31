@@ -1,10 +1,14 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data window = rolling_range(ctx.now, days(7));
 
-data alarm_count = query! {
+data major_alarms = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(in_range(a.occurred_at, window))
     |> filter(a.severity == ic::AlarmSeverity::Major)
+};
+
+data alarm_count = query! {
+    from(major_alarms as a)
     |> count()
 };
 

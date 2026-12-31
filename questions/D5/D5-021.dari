@@ -1,5 +1,5 @@
 data counts = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> connect(deny_none(d->tenant) as t)
     |> group_by(t)
     |> project({id: t.id, n: count()})
@@ -8,9 +8,9 @@ data counts = query! {
 data rows = query! {
     from(ic::TENANT as d)
     |> project({id: d.id, name: d.name})
-    |> connect(allow_none(counts) as c)
+    |> lookup_identity(counts as c, $.id == c.id)
     |> project({id: $.id, name: $.name, n: c.n})
-    |> project({id: $.id, name: $.name, n: $.n |> unwrap_or(0)})
+    |> project({id: $.id, name: $.name, n: $.n |> unwrap_or(Count(0))})
     |> order_by(desc($.n), asc($.id))
     |> fit_to_view()
 };

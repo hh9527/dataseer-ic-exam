@@ -1,8 +1,8 @@
 data over_servers = query! {
     from(ic::SERVER_POWER_SUPPLY as p)
     |> connect(deny_none(p->device) as d)
-    |> group_by(d)
-    |> project({device_id: d.id, avg_rated: avg(p.rated_power)})
+    |> group_by({device_id: d.id})
+    |> project({device_id: $.device_id, avg_rated: avg(p.rated_power)})
     |> filter(($.avg_rated > Watts(500)) |> unwrap_or(False))
     |> count()
 };

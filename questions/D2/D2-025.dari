@@ -1,9 +1,20 @@
+data devices = query! {
+    from(ic::NETWORK_DEVICE as d)
+    |> project({id: d.id, name: d.name})
+};
+
+data counts = query! {
+    from(ic::TERMINAL_DEVICE as terminal)
+    |> connect(deny_none(terminal->access_network_device) as device)
+    |> group_by({id: device.id})
+    |> project({id: $.id, terminals: count_distinct(terminal.id)})
+    |> order_by(desc($.terminals), asc($.id))
+};
+
 data rows = query! {
-    from(ic::TERMINAL_DEVICE as t)
-    |> connect(deny_none(t->access_network_device) as d)
-    |> group_by(d)
-    |> project({device: d.id, name: d.name, terminals: count_distinct(t.id)})
-    |> order_by(desc($.terminals), asc($.device))
+    from(counts as count)
+    |> lookup_identity(devices as device, count.id == device.id)
+    |> project({device: count.id, name: device.name, terminals: count.terminals})
     |> fit_to_view()
 };
 

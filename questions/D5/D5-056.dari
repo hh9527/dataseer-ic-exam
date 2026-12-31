@@ -1,7 +1,6 @@
 data multi_pairs = query! {
     from(ic::PHYSICAL_LINK as l)
     |> filter(exists(l->endpoint_sites as s, s.site_name == "D5-多链路测试站点"))
-    |> filter(is_some(l.endpoint_device_id_low) && is_some(l.endpoint_device_id_high))
     |> group_by({
         low_id: l.endpoint_device_id_low,
         high_id: l.endpoint_device_id_high,
@@ -15,9 +14,9 @@ data multi_pairs = query! {
         high_name: $.high_name,
         links: count_distinct(l.id)
     })
-    |> filter(deny_none($.low_id != $.high_id))
+    |> filter($.low_id != $.high_id)
     |> filter($.links > 1)
-    |> order_by(desc($.links), asc($.low_name), asc($.high_name))
+    |> order_by(desc($.links), asc($.low_name), asc($.high_name), asc($.low_id), asc($.high_id))
     |> fit_to_view()
 };
 

@@ -1,27 +1,27 @@
 data online = query! {
-    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::PON_DEVICE] as d)
-    |> connect(deny_none(d->tenant) as s)
-    |> filter(s.name == "江州市澄川精密制造有限公司")
-    |> filter(deny_none(d.unified_status == ic::DeviceStatus::Normal) || deny_none(d.unified_status == ic::DeviceStatus::Alarm))
-    |> project({device: d.device_id})
+    from(ic::ACCESS_DEVICES as d)
+    |> filter(exists(d->tenant as s, s.name == "江州市澄川精密制造有限公司"))
+    |> filter(d.unified_status == ic::DeviceStatus::Normal || d.unified_status == ic::DeviceStatus::Alarm)
+    |> project({device: d.device_id, device_name: d.name})
 };
 
 data hit_terminals = query! {
     from(ic::TERMINAL_DEVICE as t)
     |> filter(exists(t.access_target_id, online.device))
+    |> lookup_identity(online as o, t.access_target_id == o.device)
     |> project({
         terminal: t.id,
         terminal_name: t.name,
         terminal_type: t.type,
         terminal_status: t.status,
-        ip_address: t.ip_address,
+        ip_address: t.ip,
         mac_address: t.mac_address,
         vendor: t.vendor,
         access_device: t.access_target_id,
         access_domain: t.access_resource_domain,
-        access_port: t.access_port_name
+        access_device_name: o.device_name,
+        access_port: t.access_if_name
     })
-    |> lookup_identity($.access_device, $.access_domain, "access_device_name")
     |> order_by(asc($.terminal_name), asc($.terminal))
 };
 

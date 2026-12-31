@@ -1,5 +1,5 @@
 data result = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> filter(d.resource_domain == ic::ResourceDomain::PonElement)
     |> filter(exists(d->site as s, s.site_name == "江州总部"))
     |> count()

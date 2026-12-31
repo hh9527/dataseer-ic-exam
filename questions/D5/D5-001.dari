@@ -1,8 +1,12 @@
 data result = query! {
-    from_union!(ic::AbstractDevice, [ic::NETWORK_DEVICE, ic::SERVER_DEVICE, ic::STORAGE_DEVICE, ic::PON_DEVICE] as d)
+    from(ic::ALL_DEVICES as d)
+    |> filter(!is_member(ic::COLLABORATION_DEVICE))
     |> filter(is_some(d.manufacturer))
     |> project({manufacturer: d.manufacturer})
-    |> count_distinct($.manufacturer)
+    |> filter(is_some($.manufacturer))
+    |> project({member: $.manufacturer})
+    |> distinct()
+    |> count()
 };
 
 answer tree! {

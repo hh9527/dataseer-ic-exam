@@ -2,7 +2,7 @@ data ctx = context! { tz: Context::ClientTz };
 data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
 
 data switches = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
     |> project({id: d.device_id, name: d.name, ip: d.ip_address})
 };
@@ -13,8 +13,8 @@ data rows = query! {
     |> filter(is_some(k.cpu_usage))
     |> project({id: k.device_id, name: k.name, domain: k.resource_domain, ts: k.ts, cpu: k.cpu_usage})
     |> top_per({id: $.id}, desc($.ts), 1, asc($.id))
-    |> order_by(asc($.cpu))
-    |> top(5, asc($.id))
+    |> order_by(asc($.cpu), asc($.id))
+    |> top(5)
 };
 
 answer tree! {

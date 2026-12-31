@@ -1,7 +1,6 @@
-data total = query! {
-    from(ic::DISKS as d)
-    |> count()
-};
+data server_disks = query! { from(ic::SERVER_DISK as disk) |> count() };
+data storage_disks = query! { from(ic::STORAGE_DISK as disk) |> count() };
+data total = server_disks + storage_disks;
 
 answer tree! {
     Answer [

@@ -1,8 +1,8 @@
 data switches = query! {
     from(ic::CURRENT_ALARM as a)
-    |> filter((a.severity == ic::AlarmSeverity::Warning) |> unwrap_or(False))
-    |> filter((a.cleared == ic::AlarmCleared::Uncleared) |> unwrap_or(False))
-    |> connect(deny_none(a->main_device) as d)
+    |> filter(a.severity == ic::AlarmSeverity::Warning)
+    |> filter(a.cleared == ic::AlarmCleared::Uncleared)
+    |> connect(deny_none(a->MAIN_DEVICE) as d)
     |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
     |> group_by(d)
     |> project({

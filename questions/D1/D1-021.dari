@@ -1,5 +1,5 @@
 data offline_devices = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> connect(deny_none(d->tenant) as t)
     |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
     |> filter((d.unified_status == ic::DeviceStatus::Offline) |> unwrap_or(False))

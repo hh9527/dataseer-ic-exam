@@ -6,7 +6,10 @@ data devices = query! {
     |> filter(in_range(a.occurred_at, window))
     |> filter(a.severity == ic::AlarmSeverity::Warning)
     |> connect(deny_none(a->main_network_device) as d)
-    |> count_distinct(d.id)
+    |> filter(is_some(d.id))
+    |> project({member: d.id})
+    |> distinct()
+    |> count()
 };
 
 answer tree! {

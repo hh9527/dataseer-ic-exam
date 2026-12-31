@@ -1,10 +1,10 @@
 data by_site = query! {
-    from_union!(ic::AbstractDevice + ic::IsManaged, ic::ALL_DEVICES as d)
+    from(ic::MANAGED_DEVICES as d)
     |> filter(d.unified_status == ic::DeviceStatus::Offline)
     |> connect(deny_none(d->site) as s)
     |> group_by(s)
     |> project({
-        site_id: s.id,
+        site_id: s.site_id,
         site_name: s.site_name,
         offline_device_count: count()
     })

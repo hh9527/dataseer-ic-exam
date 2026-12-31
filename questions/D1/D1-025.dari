@@ -29,13 +29,17 @@ data devices = query! {
     |> fit_to_view()
 };
 
-data peaks = query! {
+data eligible_samples = query! {
     from(ic::DEVICE_CPU_SAMPLES as c)
     |> filter(in_range(c.ts, window))
     |> filter(exists(c.device_id, leaders.dev))
     |> filter(is_some(c.cpu_usage))
     |> project({device: c.device_id, name: c.name, ts: c.ts, cpu: c.cpu_usage})
-    |> top_per({device: $.device}, desc($.cpu), 1, asc($.ts))
+};
+
+data peaks = query! {
+    from(eligible_samples as s)
+    |> top_per({device: s.device}, desc(s.cpu), 1, asc(s.ts))
     |> order_by(asc($.device))
     |> fit_to_view()
 };

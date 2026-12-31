@@ -10,7 +10,10 @@ data over_devices = query! {
     |> group_by(s)
     |> project({slot_id: s.id, device_id: d.id, avg_cpu: avg(k.cpu_usage)})
     |> filter(deny_none($.avg_cpu > Percent(80)))
-    |> count_distinct($.device_id)
+    |> filter(is_some($.device_id))
+    |> project({member: $.device_id})
+    |> distinct()
+    |> count()
 };
 
 answer tree! {

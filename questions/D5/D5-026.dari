@@ -8,8 +8,8 @@ data rows = query! {
     |> connect(deny_none(k->device) as d)
     |> group_by(d)
     |> project({id: d.id, name: d.name, peak: max(k.peak_power)})
-    |> order_by(desc($.peak))
-    |> top(1, asc($.id))
+    |> order_by(desc($.peak), asc($.id))
+    |> top(1)
 };
 
 answer tree! {

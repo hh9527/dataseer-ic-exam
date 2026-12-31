@@ -1,10 +1,10 @@
 data ctx = context! { now: Context::Now, tz: Context::ClientTz };
 data window = rolling_range(ctx.now, days(7));
 data alarm_count = query! {
-    from(ic::STORAGE_DEVICE as d)
+    from(ic::STORAGE_CPU_OWNER as d)
     |> connect(deny_none(d->tenant) as t)
     |> filter(t.name == "江州市澄川精密制造有限公司")
-    |> filter(d.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlashStorageDevice)
+    |> filter(d.sub_class_name == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice)
     |> filter(d.device_version == "OceanStor 1.1.0.SPH8")
     |> connect(deny_none(d->main_alarms) as a)
     |> filter(in_range(a.occurred_at, window))

@@ -5,9 +5,9 @@ data means = query! {
     from(ic::SERVER_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->device) as d)
-    |> filter(is_some(k.memory_usage))
+    |> filter(is_some(k.mem_usage))
     |> group_by(d)
-    |> project({id: d.id, name: d.name, mean: avg(k.memory_usage), samples: count()})
+    |> project({id: d.id, name: d.name, mean: avg(k.mem_usage), samples: count()})
 };
 
 data baseline = query! {
