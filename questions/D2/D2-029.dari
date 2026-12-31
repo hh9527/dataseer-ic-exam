@@ -5,7 +5,7 @@ data faulty = query! {
     |> distinct()
 };
 
-# 每台设备无论有几个故障电源，都只判断一次归属。先按接口取最新采样，再汇总速率。
+// 每台设备无论有几个故障电源，都只判断一次归属。先按接口取最新采样，再汇总速率。
 data traffic = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> connect(deny_none(k->port) as p)

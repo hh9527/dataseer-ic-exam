@@ -7,7 +7,7 @@ data counts = query! {
     |> project({dev: $.dev, n: count()})
 };
 
-# 保留并列第一的全部设备，独立求每台设备的 CPU 峰值。
+// 保留并列第一的全部设备，独立求每台设备的 CPU 峰值。
 data maximum = query! {
     from(counts as c)
     |> group_by({})

@@ -1,4 +1,4 @@
-# 先取最新采样，避免用更早的有效值替代最新缺测。
+// 先取最新采样，避免用更早的有效值替代最新缺测。
 data latest_mem = query! {
     from(ic::DEVICE_MEMORY_SAMPLES as s)
     |> filter(s.resource_domain == ic::ResourceDomain::Server || s.resource_domain == ic::ResourceDomain::Storage)

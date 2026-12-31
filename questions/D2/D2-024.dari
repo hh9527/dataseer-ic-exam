@@ -17,7 +17,7 @@ data dev_rank = query! {
     |> top(5)
 };
 
-# 先按设备身份关联排名，再从登记接口全集中分组计数和取样。
+// 先按设备身份关联排名，再从登记接口全集中分组计数和取样。
 data ports = query! {
     from(ic::NETWORK_PORT as p)
     |> connect(deny_none(p->device) as d)

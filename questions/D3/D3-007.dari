@@ -17,7 +17,7 @@ data dev_avg = query! {
     })
 };
 
-# 全局聚合产生恰好一行，均值仍可能为空。下游直接引用结果列。
+// 全局聚合产生恰好一行，均值仍可能为空。下游直接引用结果列。
 data fleet_row = query! {
     from(dev_avg as x)
     |> group_by({})

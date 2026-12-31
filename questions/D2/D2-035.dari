@@ -2,7 +2,7 @@ data ctx = context! { now: Context::Now };
 
 data window = rolling_range(ctx.now, days(7));
 
-# 客户和站点共用告警归属。缺少站点的设备仍然参与客户排名。
+// 客户和站点共用告警归属。缺少站点的设备仍然参与客户排名。
 data alarms = query! {
     from(ic::CURRENT_ALARM as a)
     |> connect(deny_none(a->main_device) as d)
@@ -28,8 +28,8 @@ data top_site = query! {
     |> top(1)
 };
 
-# 接口采样的主键是端口、租户和时间。每个接口只取所属设备，站点排名只选一个站点，
-# 因此每条采样至多命中一次，直接计数和求和。
+// 接口采样的主键是端口、租户和时间。每个接口只取所属设备，站点排名只选一个站点，
+// 因此每条采样至多命中一次，直接计数和求和。
 data site_stats = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> filter(in_range(k.ts, window))

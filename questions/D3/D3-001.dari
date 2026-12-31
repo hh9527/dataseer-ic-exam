@@ -1,4 +1,4 @@
-# 存储设备已包含 FC 交换机，联合来源只选互斥的父集。
+// 存储设备已包含 FC 交换机，联合来源只选互斥的父集。
 data ref = query! {
     from(ic::ALL_DEVICES as d)
     |> filter(!is_member(ic::COLLABORATION_DEVICE))

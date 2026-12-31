@@ -20,7 +20,7 @@ data hit_switch_page = query! {
     |> fit_to_view()
 };
 
-# 以接口身份和小时确定采样粒度，名称用于图例。
+// 以接口身份和小时确定采样粒度，名称用于图例。
 data hourly = query! {
     from(ic::NETWORK_INTERFACE_KPI as k)
     |> filter(in_range(k.ts, window))

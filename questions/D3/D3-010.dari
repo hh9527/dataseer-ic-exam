@@ -32,7 +32,7 @@ data device_base = query! {
     })
 };
 
-# 每个接口与本设备的接口等权均值比较。
+// 每个接口与本设备的接口等权均值比较。
 data over_base = query! {
     from(iface_today as i)
     |> lookup_identity(device_base as dev, i.device_id == dev.device_id)

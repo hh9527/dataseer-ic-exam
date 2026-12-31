@@ -23,7 +23,7 @@ data daily = query! {
     })
 };
 
-# 第二次分组只需要 OLT 身份，台账属性由身份决定。
+// 第二次分组只需要 OLT 身份，台账属性由身份决定。
 data ranked = query! {
     daily
     |> group_by({olt_id: $.olt_id})
