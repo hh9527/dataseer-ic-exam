@@ -23,6 +23,8 @@ data fan_rows = query! {
         device: d.device_id,
         device_name: d.name,
         resource_domain: d.resource_domain,
+        fan_domain: f.resource_domain,
+        fan_id: f.component_id,
         fan_name: f.component_name,
         health: f.unified_health_status
     })
@@ -30,7 +32,7 @@ data fan_rows = query! {
 
 data fan_page = query! {
     fan_rows
-    |> order_by(asc($.device_name), asc($.fan_name))
+    |> order_by(asc($.device_name), asc($.fan_name), asc($.resource_domain), asc($.device), asc($.fan_domain), asc($.fan_id))
     |> fit_to_view()
 };
 

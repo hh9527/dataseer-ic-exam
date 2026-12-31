@@ -12,7 +12,7 @@ data neighbors = query! {
         domain: n.resource_domain,
         cls: n.resource_class,
         status: n.unified_status,
-        n_links: count()
+        n_links: count_distinct(l.id)
     })
     |> order_by(asc($.name), asc($.domain), asc($.id))
     |> fit_to_view()

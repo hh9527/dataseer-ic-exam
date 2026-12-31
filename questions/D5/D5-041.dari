@@ -3,10 +3,10 @@ data matched_devices = query! {
     |> filter(a.alarm_name == "虚拟化服务异常"
         || a.alarm_name == "系统盘空间不足"
         || a.alarm_name == "设备温度过高")
-    |> filter(is_some(a.reported_device_code) && a.reported_device_code != "")
+    |> connect(deny_none(a->main_device) as d)
     |> connect(deny_none(a->tenant) as t)
     |> filter(t.name == "江州市澄川精密制造有限公司")
-    |> group_by({reported_medn: a.reported_device_code})
+    |> group_by(d)
     |> project({n_kind: count_distinct(a.alarm_name)})
     |> filter($.n_kind == 3)
     |> group_by({})
