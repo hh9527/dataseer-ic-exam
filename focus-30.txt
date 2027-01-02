@@ -1,0 +1,36 @@
+# D1-D6 最慢 30 题重点清单（2027-01-02）
+# 口径：results_237q_d1_d6 原跑 223 题 + results_14q_recovery 修后 14 题合并（237/237 通过）
+# 全卷基线：P50=15.3s / P90=36.3s / P95=47.8s / max=139.3s / <=20s 通过 158/237 (66.7%)
+# 失败分布：0-fail=185 (78.1%) / 1-fail=41 (17.3%) / 2-fail=11 (4.6%)
+# 格式：<QID>  # <来源> | <总耗时> | first=<首稿耗时> | fails=<失败次数> | outTok=<输出Tokens> | <报错链路> | <题目摘要>
+
+D3-010  # 原跑 | 139.3s | first=22.9s | fails=2 | outTok=29222 | query-filter -> fallback-left-not-optional | 今天江州总部接口流入利用率超本设备平均的接口
+D1-032  # 原跑 |  91.5s | first=91.5s | fails=0 | outTok=10690 | - | 线上站点 V3.2 网络设备所关联的链路
+D5-044  # 原跑 |  85.7s | first=47.1s | fails=1 | outTok=21189 | unknown-alias | 与交换机 Core-SW-01 相连的交换机上的告警数
+D4-032  # 原跑 |  85.3s | first=63.1s | fails=2 | outTok=19395 | remote-row-bound -> query-reduction | >1 个紧急告警的 OLT 近 3 天不可达比率趋势
+D3-023  # 原跑 |  71.5s | first=32.7s | fails=1 | outTok=14954 | query-scalar | 近 7 天 CPU 利用率超全网平均的网络设备
+D3-008  # 原跑 |  61.4s | first=59.1s | fails=1 | outTok=7859  | query-connect | 江州总部近 7 天平均 CPU 超站点平均的网络设备
+D4-039  # 原跑 |  59.4s | first=59.4s | fails=0 | outTok=6955  | - | 今天平均周期内发送带宽利用率超 10% 的 ONU
+D6-021  # 原跑 |  55.6s | first=23.8s | fails=1 | outTok=12195 | query-reduction | 昨天单次连接终端数最高 3 个 AP 射频下的 SSID
+D2-035  # 原跑 |  54.8s | first=43.7s | fails=2 | outTok=14036 | query-reduction -> remote-row-bound | 告警最多客户下告警最多站点的……（多层链式）
+D3-006  # 原跑 |  52.5s | first=28.2s | fails=2 | outTok=11150 | query-filter -> query-into-one | 和 D3-空厂商存储-01 厂商相同的设备列表
+D2-001  # 原跑 |  48.3s | first=48.3s | fails=0 | outTok=11081 | - | 内存使用率超 80% 的设备的风扇列表
+D3-025  # 原跑 |  47.8s | first=44.9s | fails=1 | outTok=11216 | unknown-field | 和 10.136.252.182 同类型且版本低于 V3.2 的设备
+D3-012  # 修后 |  47.7s | first=47.7s | fails=0 | outTok=6255  | - | D3-等值站点近 7 天平均 CPU 超站点平均的网络设备
+D2-024  # 修后 |  47.1s | first=42.7s | fails=1 | outTok=11640 | remote-row-bound | 近 7 天流入利用率最高 5 台网络设备的登记接口全量
+D1-028  # 原跑 |  45.3s | first=45.3s | fails=0 | outTok=9885  | - | IP 为 10.137.171.74 设备近一天发送速率 > 2…
+D1-024  # 修后 |  45.1s | first=45.1s | fails=0 | outTok=11212 | - | CPU > 98% 且超 5 次的网络设备近一天 CPU 趋势
+D1-051  # 原跑 |  44.4s | first=44.4s | fails=0 | outTok=6207  | - | 澄川精密制造下交换机（LSW）的主单板信息
+D4-023  # 修后 |  41.4s | first=38.0s | fails=1 | outTok=9948  | query-pivot | 江州总部的接口发送速率变化趋势（设备维度）
+D5-034  # 原跑 |  39.5s | first=21.4s | fails=2 | outTok=9581  | query-narrow -> query-connect | 江州总部下有多少台设备？
+D2-032  # 原跑 |  39.3s | first=34.6s | fails=1 | outTok=9603  | remote-row-bound | 创建时间 2026-06-15 07:13:44 站点下 MAC…
+D6-018  # 原跑 |  38.8s | first=10.5s | fails=2 | outTok=8422  | query-connect -> query-scalar | 近 30 天单次不可达比率最大 OLT 的设备登记版本
+D1-049  # 原跑 |  38.2s | first=38.2s | fails=0 | outTok=8437  | - | 温度 > 40°C 且发送功率 < -1.77dBm 的光模块所在设备
+D2-007  # 原跑 |  37.2s | first=37.2s | fails=0 | outTok=8803  | - | 江州总部站点下接入在线设备的终端列表
+D4-033  # 原跑 |  36.3s | first=36.3s | fails=0 | outTok=8804  | - | 近 7 天 Core-SW-01 交换机接口趋势
+D5-035  # 原跑 |  36.0s | first=11.9s | fails=1 | outTok=7292  | query-filter | 澄川精密制造下 V3.2 网络设备关联的物理链路
+D5-016  # 原跑 |  35.4s | first=27.1s | fails=1 | outTok=7850  | unknown-field | 统计每个交换机当前告警数（含 0 告警设备）
+D5-030  # 原跑 |  35.2s | first=32.2s | fails=1 | outTok=8829  | remote-row-bound | SSD 盘和 HDD 盘分别有多少
+D2-029  # 原跑 |  35.0s | first=35.0s | fails=0 | outTok=7559  | - | 有故障电源的在线华为设备，接口流量总和
+D3-013  # 原跑 |  34.3s | first=18.0s | fails=1 | outTok=7005  | query-order | 近 7 天平均 CPU 利用率第二高的网络设备
+D1-048  # 原跑 |  33.8s | first=16.5s | fails=2 | outTok=8182  | query-filter -> query-syntax | 存储设备运行速率与登记带宽不一致的端口
