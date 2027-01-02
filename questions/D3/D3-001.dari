@@ -23,7 +23,7 @@ data ref_view = query! {
 data same_base = query! {
     from(ic::ALL_DEVICES as d)
     |> filter(!is_member(ic::COLLABORATION_DEVICE))
-    |> filter(exists_value(ref as wanted, d.manufacturer == wanted.manufacturer))
+    |> filter(exists(ref as wanted, d.manufacturer == wanted.manufacturer))
     |> filter(!exists(d.device_id, ref.device_id))
     |> project({
         device_id: d.device_id,
