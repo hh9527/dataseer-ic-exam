@@ -34,3 +34,10 @@ D5-030  # 原跑 |  35.2s | first=32.2s | fails=1 | outTok=8829  | remote-row-bo
 D2-029  # 原跑 |  35.0s | first=35.0s | fails=0 | outTok=7559  | - | 有故障电源的在线华为设备，接口流量总和
 D3-013  # 原跑 |  34.3s | first=18.0s | fails=1 | outTok=7005  | query-order | 近 7 天平均 CPU 利用率第二高的网络设备
 D1-048  # 原跑 |  33.8s | first=16.5s | fails=2 | outTok=8182  | query-filter -> query-syntax | 存储设备运行速率与登记带宽不一致的端口
+
+# 补入：全卷 D1–D6 v2（results_237q_d1_d6_v2）中重试 >= 2 次的题目（2027-01-02）
+D1-013  # v2原跑 |  72.9s | first=63.1s | fails=3 | outTok=12086 | query-pivot -> query-reduction -> query-pivot | Core-SW-01 的接口接收速率趋势（38647e0/222b386后复测PASS@0）
+D1-019  # v2原跑 | 216.8s | first=98.5s | fails=2 | outTok=36077 | query-filter -> fallback-left-not-optional | Core-SW-01 连接了哪些设备
+D1-034  # v2原跑 |  69.4s | first=23.6s | fails=2 | outTok=12359 | internal -> internal | 查询 10 网段在线设备的光模块（38647e0后复测PASS@1）
+D5-055  # v2原跑 |  54.0s | first=33.8s | fails=2 | outTok=6311  | unresolved-type -> query-scalar | 当前 Down 状态的网络设备接口数量占全部端口数量的多少
+D5-020  # v2原跑 |  27.5s | first=9.5s  | fails=2 | outTok=4553  | query-reduction -> query-connect | 统计每个 OLT 设备的下挂 ONU 数量，没有 ONU 的 OLT 也要显示，ONU 数量记为 0
