@@ -10,7 +10,7 @@ data alarms = query! {
         acknowledged: a.acknowledged,
         source: a.alarm_source_name,
         obj: a.managed_object_name,
-        domain: a.reported_resource_domain
+        domain: a.resource_category.classify()
     })
     |> order_by(asc($.id))
     |> fit_to_view()
