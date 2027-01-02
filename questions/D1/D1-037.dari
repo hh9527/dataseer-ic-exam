@@ -3,7 +3,7 @@ data switches = query! {
     |> filter(a.severity == ic::AlarmSeverity::Warning)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> connect(deny_none(a->MAIN_DEVICE) as d)
-    |> filter(d.resource_class == ic::ResourceClass::Switch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::FcSwitch)
+    |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::FcSwitch)
     |> group_by(d)
     |> project({
         id: d.device_id,

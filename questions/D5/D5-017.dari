@@ -8,7 +8,7 @@ data counts = query! {
 data rows = query! {
     from(ic::ALL_DEVICES as d)
     |> narrow(ic::IsManaged)
-    |> filter(d.resource_class == ic::ResourceClass::Switch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::FcSwitch)
+    |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::FcSwitch)
     |> project({id: d.device_id, name: d.name})
     |> lookup_identity(counts as c, $.id == c.id)
     |> project({id: $.id, name: $.name, n: c.n})
