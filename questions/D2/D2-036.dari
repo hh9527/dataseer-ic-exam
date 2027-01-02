@@ -73,7 +73,7 @@ report trend_report = tree! {
         LineChart(data = series, spec = {
             title: "接口接收带宽利用率（UTC 小时均值）",
             value_label: "利用率（%）",
-            value_labels: {port_id: $.port_id.lookup!(series_names, ["device", "component"])},
+            value_labels: {port_id: $.port_id.lookup(series_names, ["device", "component"])},
             formats: {hour_bucket: ts_format}
         }),
         h2 ["命中交换机"],

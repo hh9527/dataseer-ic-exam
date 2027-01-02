@@ -33,6 +33,6 @@ answer tree! {
     Answer [
         h1 ["江州总部最近 24 小时接口接收速率趋势"],
         p ["与 D4-023 一致：按整窗内各设备全部有效接口采样的平均接收速率选前 4 台，并列按设备身份升序。从窗口起点起每小时取均值，缺采留空。"],
-        LineChart(data = rows, spec = {value_label: "平均接收速率（字节/秒）", value_labels: {device: $.device.lookup!(leaders, ["name"])}, formats: {bucket: stamp}})
+        LineChart(data = rows, spec = {value_label: "平均接收速率（字节/秒）", value_labels: {device: $.device.lookup(leaders, ["name"])}, formats: {bucket: stamp}})
     ]
 };

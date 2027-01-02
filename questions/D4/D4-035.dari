@@ -58,7 +58,7 @@ report trend_report = tree! {
             title: "在线网络设备接口接收速率趋势（最近 24 个完整 UTC 小时，按窗口均值前 10 条接口）",
             x_label: "UTC 小时",
             value_label: "入方向字节速率（字节/秒）",
-            value_labels: {port_id: $.port_id.lookup!(iface_rank, ["device", "iface"])},
+            value_labels: {port_id: $.port_id.lookup(iface_rank, ["device", "iface"])},
             formats: {hour: hour_format}
         }),
         h2 ["按窗口均值选出的前 10 条接口"],

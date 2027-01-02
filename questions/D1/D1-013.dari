@@ -39,7 +39,7 @@ report summary = tree! {
         LineChart(data = series, spec = {
             title: "Core-SW-01 最近一天接口接收速率趋势",
             value_label: "接收速率(B/s)",
-            value_labels: {id: $.id.lookup!(names, ["label"])},
+            value_labels: {id: $.id.lookup(names, ["label"])},
             formats: {ts: {time_zone: ctx.tz, date_style: DateStyle::DateTime}}
         }),
         Kpi(label = "采样点数") [UseValue(ref = details.total_count)],

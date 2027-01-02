@@ -59,7 +59,7 @@ answer tree! {
         LineChart(data = series, spec = {
             title: "最近一天 CPU 利用率超过 98% 多于 5 次的网络设备趋势",
             value_label: "CPU利用率(%)",
-            value_labels: {id: $.id.lookup!(names, ["label"])},
+            value_labels: {id: $.id.lookup(names, ["label"])},
             formats: {ts: {time_zone: ctx.tz, date_style: DateStyle::DateTime}}
         }),
         Kpi(label = "采样点数") [UseValue(ref = details.total_count)],

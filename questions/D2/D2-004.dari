@@ -74,7 +74,7 @@ report trend_report = tree! {
         LineChart(data = series, spec = {
             title: "单板 CPU 利用率（采样级）",
             value_label: "利用率（%）",
-            value_labels: {board_id: $.board_id.lookup!(series_names, ["device", "component"])},
+            value_labels: {board_id: $.board_id.lookup(series_names, ["device", "component"])},
             formats: {ts: ts_format}
         }),
         h2 ["单板级采样序列"],
