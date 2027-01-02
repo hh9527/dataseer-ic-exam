@@ -1,6 +1,6 @@
 data n_srv = query! {
     from(ic::SERVER_DEVICE as d)
-    |> filter((d.classification == ic::ServerClass::ServerClassRack) |> unwrap_or(False))
+    |> filter((d.classification == ic::ServerClass::Rack) |> unwrap_or(False))
     |> filter((starts_with(d.ip_address, "10.136.")) |> unwrap_or(False))
     |> count()
 };
@@ -8,7 +8,7 @@ data n_srv = query! {
 data procs = query! {
     from(ic::SERVER_PROCESSOR as p)
     |> connect(deny_none(p->device) as d)
-    |> filter((d.classification == ic::ServerClass::ServerClassRack) |> unwrap_or(False))
+    |> filter((d.classification == ic::ServerClass::Rack) |> unwrap_or(False))
     |> filter((starts_with(d.ip_address, "10.136.")) |> unwrap_or(False))
     |> project({
         id: p.id,

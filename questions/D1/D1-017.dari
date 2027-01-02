@@ -1,6 +1,6 @@
 data flash = query! {
     from(ic::STORAGE_DEVICE as s)
-    |> filter((s.device_subclass == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice) |> unwrap_or(False))
+    |> filter((s.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlash) |> unwrap_or(False))
     |> connect(allow_none(s->site) as site)
     |> project({
         id: s.id,
@@ -19,7 +19,7 @@ data flash = query! {
 
 data distributed = query! {
     from(ic::STORAGE_DEVICE as s)
-    |> filter((s.device_subclass == ic::StorageDeviceSubclass::StorageDeviceSubclassDistributedStorageDevice) |> unwrap_or(False))
+    |> filter((s.device_subclass == ic::StorageDeviceSubclass::Distributed) |> unwrap_or(False))
     |> connect(allow_none(s->site) as site)
     |> project({
         id: s.id,

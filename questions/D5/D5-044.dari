@@ -4,7 +4,7 @@ data neighbors = query! {
     |> connect(deny_none(d->links) as l)
     |> connect(deny_none(l->attached_network_devices) as n)
     |> filter(n.id != d.id)
-    |> filter(n.device_class == ic::DeviceClass::DeviceClassLsw)
+    |> filter(n.device_class == ic::DeviceClass::Switch)
     |> project({id: n.id})
     |> distinct()
 };

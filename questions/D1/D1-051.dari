@@ -1,8 +1,8 @@
 data rows = query! {
     from(ic::NETWORK_SLOT as s)
-    |> filter(s.card_kind == ic::SlotCardKind::SlotCardKindMainBoard)
+    |> filter(s.card_kind == ic::SlotCardKind::MainBoard)
     |> connect(deny_none(s->device) as d)
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
+    |> filter(d.device_class == ic::DeviceClass::Switch)
     |> connect(deny_none(d->tenant) as t)
     |> filter(t.name == "江州市澄川精密制造有限公司")
     |> connect(allow_none(s->frame) as f)

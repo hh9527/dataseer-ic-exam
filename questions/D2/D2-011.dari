@@ -1,6 +1,6 @@
 data rows = query! {
     from(ic::SERVER_DISK as d)
-    |> filter(d.unified_health_status == ic::DiskHealthStatus::DiskHealthStatusFault)
+    |> filter(d.unified_health_status == ic::DiskHealthStatus::Fault)
     |> connect(deny_none(d->device) as dv)
     |> project({id: dv.id, name: dv.name})
     |> distinct()

@@ -6,7 +6,7 @@ data samples = query! {
     from(ic::NETWORK_BOARD_KPI as k)
     |> filter(in_range(k.ts, window))
     |> connect(deny_none(k->slot) as b)
-    |> filter(b.function_type == ic::NetworkSlotFunctionType::NetworkSlotFunctionTypeOther)
+    |> filter(b.function_type == ic::NetworkSlotFunctionType::Other)
     |> connect(deny_none(b->device) as d)
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "江州总部")

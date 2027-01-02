@@ -1,7 +1,7 @@
 data total = query! {
     from(ic::CURRENT_ALARM as a)
     |> connect(deny_none(a->main_network_device) as d)
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
+    |> filter(d.device_class == ic::DeviceClass::Switch)
     |> connect(deny_none(d->tenant) as t)
     |> filter(t.name == "江州市澄川精密制造有限公司")
     |> filter(contains(d.id, "162291") || unwrap_or(contains(d.serial_number, "162291"), False))

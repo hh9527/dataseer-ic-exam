@@ -1,7 +1,7 @@
 data abnormal_site = query! {
     from(ic::PHYSICAL_LINK as l)
-    |> filter(l.status == ic::PhysicalLinkStatus::PhysicalLinkStatusFault
-        || l.status == ic::PhysicalLinkStatus::PhysicalLinkStatusOffline)
+    |> filter(l.status == ic::PhysicalLinkStatus::Fault
+        || l.status == ic::PhysicalLinkStatus::Offline)
     |> connect(deny_none(l->endpoint_sites) as s)
     |> group_by(s)
     |> project({site_id: s.id, site_name: s.site_name, n: count_distinct(l.id)})

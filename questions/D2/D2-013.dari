@@ -6,7 +6,7 @@ data win_kpi = query! {
     from(ic::NETWORK_DEVICE_KPI as k)
     |> filter(in_range(k.ts, win))
     |> connect(deny_none(k->device) as d)
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
+    |> filter(d.device_class == ic::DeviceClass::Switch)
     |> filter(exists(d->frames as frame, frame.name == "EnterpriseFrame-01"))
     |> group_by({})
     |> project({max_cpu: max(k.cpu_usage)})

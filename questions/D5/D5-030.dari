@@ -2,16 +2,16 @@ data server = query! {
     from(ic::SERVER_DISK as d)
     |> group_by({})
     |> project({
-        ssd: count_if(d.media_type == ic::ServerDiskMediaType::ServerDiskMediaTypeSolidStateDrive),
-        hdd: count_if(d.media_type == ic::ServerDiskMediaType::ServerDiskMediaTypeHardDiskDrive
-            || d.media_type == ic::ServerDiskMediaType::ServerDiskMediaTypeShingledMagneticRecording)
+        ssd: count_if(d.media_type == ic::ServerDiskMediaType::SolidStateDrive),
+        hdd: count_if(d.media_type == ic::ServerDiskMediaType::HardDiskDrive
+            || d.media_type == ic::ServerDiskMediaType::ShingledMagneticRecording)
     })
     |> into_one()
 };
 
 data ssd_storage = query! {
     from(ic::STORAGE_DISK as d)
-    |> filter(d.disk_type == ic::StorageDiskType::StorageDiskTypeSsd || d.disk_type == ic::StorageDiskType::StorageDiskTypeSsdCardOrNvmeSsd)
+    |> filter(d.disk_type == ic::StorageDiskType::Ssd || d.disk_type == ic::StorageDiskType::SsdCardOrNvmeSsd)
     |> count()
 };
 

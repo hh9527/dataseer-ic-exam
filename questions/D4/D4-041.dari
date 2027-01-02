@@ -3,7 +3,7 @@ data window = rolling_range(ctx.now, days(7));
 
 data rows = query! {
     from(ic::NETWORK_DEVICE as d)
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassFirewall)
+    |> filter(d.device_class == ic::DeviceClass::Firewall)
     |> filter(exists(d->main_alarms as a, a.alarm_name == "配置变更未保存" && in_range(a.occurred_at, window)))
     |> project({id: d.id, alias: d.alias})
     |> order_by(asc($.alias), asc($.id))

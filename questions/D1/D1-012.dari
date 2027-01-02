@@ -1,6 +1,6 @@
 data total = query! {
     from(ic::PHYSICAL_LINK as l)
-    |> filter((l.status == ic::PhysicalLinkStatus::PhysicalLinkStatusFault) |> unwrap_or(False))
+    |> filter((l.status == ic::PhysicalLinkStatus::Fault) |> unwrap_or(False))
     |> connect(deny_none(l->attached_devices) as d)
     |> filter(is_some(d.device_id))
     |> project({member: d.device_id})
@@ -10,7 +10,7 @@ data total = query! {
 
 data by_domain = query! {
     from(ic::PHYSICAL_LINK as l)
-    |> filter((l.status == ic::PhysicalLinkStatus::PhysicalLinkStatusFault) |> unwrap_or(False))
+    |> filter((l.status == ic::PhysicalLinkStatus::Fault) |> unwrap_or(False))
     |> connect(deny_none(l->attached_devices) as d)
     |> group_by({domain: d.resource_domain})
     |> project({domain: $.domain, n: count_distinct(d.device_id)})

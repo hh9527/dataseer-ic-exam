@@ -2,7 +2,7 @@ data device_agg = query! {
     from(ic::NETWORK_DEVICE as d)
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "江州总部")
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
+    |> filter(d.device_class == ic::DeviceClass::Switch)
     |> connect(deny_none(d->main_alarms) as a)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> filter(

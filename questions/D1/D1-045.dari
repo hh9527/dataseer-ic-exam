@@ -1,11 +1,11 @@
 data links = query! {
     from(ic::NETWORK_DEVICE as d)
     |> filter((d.ip_address == "10.136.253.12") |> unwrap_or(False))
-    |> filter((d.device_class == ic::DeviceClass::DeviceClassLsw) |> unwrap_or(False))
+    |> filter((d.device_class == ic::DeviceClass::Switch) |> unwrap_or(False))
     |> connect(deny_none(d->site) as s)
     |> filter((s.site_name == "江州总部") |> unwrap_or(False))
     |> connect(deny_none(d->links) as l)
-    |> filter((l.created_from == ic::PhysicalLinkSource::PhysicalLinkSourceLldp) |> unwrap_or(False))
+    |> filter((l.created_from == ic::PhysicalLinkSource::Lldp) |> unwrap_or(False))
     |> group_by(l)
     |> project({
         id: l.id,
@@ -37,7 +37,7 @@ answer tree! {
         }),
         Note(title = "统计口径") [
             ul [
-                li ["设备：IP 地址为 10.136.253.12、设备分类为网络交换机（Lsw）、所属站点为江州总部的网络设备。"],
+                li ["设备：IP 地址为 10.136.253.12、设备分类为网络交换机（Switch）、所属站点为江州总部的网络设备。"],
                 li ["物理链路：该设备关联的物理链路（设备侧 links 关系）。"],
                 li ["LLDP 发现：链路来源（created_from）为“LLDP发现”（Lldp）。"],
                 li ["按链路身份去重计数，每条链路计 1 条；按当前链路台账快照。"]

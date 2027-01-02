@@ -5,9 +5,9 @@ data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
 data alarms = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(in_range(a.occurred_at, window))
-    |> filter((a.classified_resource_type == ic::AlarmResourceClass::AlarmResourceClassStorageHuaweiStorageDevice) |> unwrap_or(False))
+    |> filter((a.classified_resource_type == ic::AlarmResourceClass::StorageHuawei) |> unwrap_or(False))
     |> connect(deny_none(a->main_storage_device) as d)
-    |> filter((d.device_subclass == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice) |> unwrap_or(False))
+    |> filter((d.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlash) |> unwrap_or(False))
     |> filter((d.used_space == MB(7760896.0)) |> unwrap_or(False))
     |> connect(deny_none(d->tenant) as t)
     |> filter((t.name == "江州市澄川精密制造有限公司") |> unwrap_or(False))
@@ -47,7 +47,7 @@ answer tree! {
             ul [
                 li ["时间窗口：最近 30 天（从查询时刻往前滚 30 天，含起点不含终点），按告警发生时间（occurred_at）落入窗口。"],
                 li ["设备：存储设备中设备子类为“闪存存储设备”、已用容量等于 7760896.0 兆字节（MB）、且所属租户为“江州市澄川精密制造有限公司”。"],
-                li ["告警：主设备为该设备；告警登记的网元类别（classified_resource_type）为“华为存储设备”（StorageHuaweiStorageDevice）；包括已清除和未清除的告警。"],
+                li ["告警：主设备为该设备；告警登记的网元类别（classified_resource_type）为“华为存储设备”（StorageHuawei）；包括已清除和未清除的告警。"],
                 li ["按告警发生时间倒序排列。"]
             ]
         ]

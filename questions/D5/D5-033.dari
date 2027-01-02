@@ -1,6 +1,6 @@
 data result = query! {
     from(ic::NETWORK_DEVICE as d)
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
+    |> filter(d.device_class == ic::DeviceClass::Switch)
     |> filter(exists(d->tenant as t, t.name == "江州市澄川精密制造有限公司" || t.name == "江南云栖数字科技有限公司"))
     |> filter(exists(d->main_alarms as a, a.cleared == ic::AlarmCleared::Uncleared))
     |> count()

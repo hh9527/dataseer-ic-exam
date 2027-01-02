@@ -1,6 +1,6 @@
 data total = query! {
     from(ic::SERVER_DISK as d)
-    |> filter((d.media_type == ic::ServerDiskMediaType::ServerDiskMediaTypeHardDiskDrive) |> unwrap_or(False))
+    |> filter((d.media_type == ic::ServerDiskMediaType::HardDiskDrive) |> unwrap_or(False))
     |> count()
 };
 

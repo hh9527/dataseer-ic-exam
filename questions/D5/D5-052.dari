@@ -1,6 +1,6 @@
 data flash_alarm_devices = query! {
     from(ic::STORAGE_DEVICE as d)
-    |> filter(d.device_subclass == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice)
+    |> filter(d.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlash)
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "D5-统计口径测试站点")
     |> filter(exists(d->main_alarms as a,

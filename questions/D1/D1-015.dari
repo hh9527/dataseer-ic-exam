@@ -1,6 +1,6 @@
 data devices = query! {
     from(ic::STORAGE_POWER_SUPPLY as p)
-    |> filter((p.running_status == ic::StoragePowerSupplyRunningStatus::StoragePowerSupplyRunningStatusOffline) |> unwrap_or(False))
+    |> filter((p.running_status == ic::StoragePowerSupplyRunningStatus::Offline) |> unwrap_or(False))
     |> connect(deny_none(p->device) as d)
     |> connect(allow_none(d->site) as s)
     |> group_by(d)

@@ -1,6 +1,6 @@
 data flash = query! {
     from(ic::STORAGE_DEVICE as s)
-    |> filter((s.device_subclass == ic::StorageDeviceSubclass::StorageDeviceSubclassEnterpriseFlashStorageDevice) |> unwrap_or(False))
+    |> filter((s.device_subclass == ic::StorageDeviceSubclass::EnterpriseFlash) |> unwrap_or(False))
     |> connect(allow_none(s->site) as site)
     |> project({
         id: s.id,
@@ -35,7 +35,7 @@ answer tree! {
         }),
         Note(title = "统计口径") [
             ul [
-                li ["对象范围：存储设备台账中设备子类为“闪存存储设备”（EnterpriseFlashStorageDevice）的存储设备。"],
+                li ["对象范围：存储设备台账中设备子类为“闪存存储设备”（EnterpriseFlash）的存储设备。"],
                 li ["按当前台账快照，不做时间过滤；按设备名称排序。"]
             ]
         ]

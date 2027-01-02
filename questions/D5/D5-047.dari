@@ -4,7 +4,7 @@ data omci_link_count = query! {
     |> connect(deny_none(o->site) as s)
     |> filter(s.site_name == "江州总部")
     |> connect(deny_none(o->links) as l)
-    |> filter(l.created_from == ic::PhysicalLinkSource::PhysicalLinkSourceOmci)
+    |> filter(l.created_from == ic::PhysicalLinkSource::Omci)
     |> project({id: l.id})
     |> filter(is_some($.id))
     |> project({member: $.id})

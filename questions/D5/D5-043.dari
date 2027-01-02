@@ -2,7 +2,7 @@ data result = query! {
     from(ic::ALL_DEVICES as d)
     |> narrow(ic::IsManaged)
     |> filter(!is_member(ic::COLLABORATION_DEVICE))
-    |> filter(d.manufacturer == ic::Manufacturer::ManufacturerHuawei)
+    |> filter(d.manufacturer == ic::Manufacturer::Huawei)
     |> connect(deny_none(d->main_alarms) as a)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> count()

@@ -2,7 +2,7 @@ data links = query! {
     from(ic::NETWORK_DEVICE as d)
     |> filter((d.device_version == "V3.2") |> unwrap_or(False))
     |> connect(deny_none(d->site) as s)
-    |> filter((s.site_type == ic::SiteType::SiteTypeOnline) |> unwrap_or(False))
+    |> filter((s.site_type == ic::SiteType::Online) |> unwrap_or(False))
     |> connect(deny_none(d->links) as l)
     |> group_by(l)
     |> project({

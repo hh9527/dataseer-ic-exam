@@ -8,9 +8,9 @@ data hit_switches = query! {
     from(ic::NETWORK_DEVICE as d)
     |> connect(deny_none(d->site) as s)
     |> filter(s.site_name == "D2-AP接入测试站点")
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
+    |> filter(d.device_class == ic::DeviceClass::Switch)
     |> filter(exists(d->links as l,
-        exists(l->attached_network_devices as peer, peer.device_class == ic::DeviceClass::DeviceClassAp)))
+        exists(l->attached_network_devices as peer, peer.device_class == ic::DeviceClass::AccessPoint)))
     |> project({site_order_key: s.id, device_id: d.id, device_name: d.name})
 };
 

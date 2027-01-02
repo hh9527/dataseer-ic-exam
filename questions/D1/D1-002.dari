@@ -1,6 +1,6 @@
 data total = query! {
     from(ic::POWER_SUPPLIES as p)
-    |> filter((p.unified_health_status == ic::ServerPsuUnifiedHealthStatus::ServerPsuUnifiedHealthStatusNormal) |> unwrap_or(False))
+    |> filter((p.unified_health_status == ic::ServerPsuUnifiedHealthStatus::Normal) |> unwrap_or(False))
     |> count()
 };
 

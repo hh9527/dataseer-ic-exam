@@ -1,7 +1,7 @@
 data rows = query! {
     from(ic::ALL_DEVICES as d)
     |> narrow(ic::WithOpticalModule)
-    |> filter(exists(d->optical_modules as m, m.manufacturer == ic::Manufacturer::ManufacturerHuawei))
+    |> filter(exists(d->optical_modules as m, m.manufacturer == ic::Manufacturer::Huawei))
     |> project({domain: d.resource_domain, id: d.device_id, name: d.name})
     |> order_by(asc($.name), asc($.domain), asc($.id))
     |> fit_to_view()

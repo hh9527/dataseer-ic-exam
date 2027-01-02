@@ -1,7 +1,7 @@
 data ac_off_dev = query! {
     from(ic::STORAGE_POWER_SUPPLY as p)
-    |> filter(p.power_type == ic::StoragePowerSupplyPowerType::StoragePowerSupplyPowerTypeAcPowerSupply)
-    |> filter(p.running_status == ic::StoragePowerSupplyRunningStatus::StoragePowerSupplyRunningStatusOffline)
+    |> filter(p.power_type == ic::StoragePowerSupplyPowerType::Ac)
+    |> filter(p.running_status == ic::StoragePowerSupplyRunningStatus::Offline)
     |> connect(deny_none(p->device) as d)
     |> project({device_id: d.id})
     |> distinct()

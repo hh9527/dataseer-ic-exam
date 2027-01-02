@@ -5,7 +5,7 @@ data ap_latest = query! {
     from(ic::NETWORK_AP_KPI as k)
     |> connect(deny_none(k->device) as d)
     |> filter(d.name == "D4-AP-122")
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassAp)
+    |> filter(d.device_class == ic::DeviceClass::AccessPoint)
     |> filter(is_some(k.associated_station_count))
     |> project({
         device_id: k.res_id,

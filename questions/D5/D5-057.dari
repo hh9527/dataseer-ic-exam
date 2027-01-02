@@ -1,6 +1,6 @@
 data tenant_count = query! {
     from(ic::NETWORK_DEVICE as d)
-    |> filter(d.device_class == ic::DeviceClass::DeviceClassLsw)
+    |> filter(d.device_class == ic::DeviceClass::Switch)
     |> filter(d.software_version == "V200R001C00SPC700")
     |> connect(deny_none(d->tenant) as t)
     |> project({id: t.id})

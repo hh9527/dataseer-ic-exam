@@ -1,6 +1,6 @@
 data pcie_disks = query! {
     from(ic::SERVER_DISK as d)
-    |> filter((d.interface_type == ic::ServerDiskInterfaceType::ServerDiskInterfaceTypePcieType) |> unwrap_or(False))
+    |> filter((d.interface_type == ic::ServerDiskInterfaceType::Pcie) |> unwrap_or(False))
     |> connect(allow_none(d->device) as srv)
     |> connect(allow_none(srv->site) as site)
     |> project({
