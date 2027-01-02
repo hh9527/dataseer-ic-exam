@@ -1,0 +1,15 @@
+# focus-30 近 4 轮（v4–v7）集中难例短名单（2027-01-02）
+# 口径：results_focus30_v4..v7 共 120 题次；筛选标准 = v4–v7 有过编译/执行失败（7 题）或累计重试 >= 4 次（额外 3 题）
+# 分层：前 4 题为高重试硬骨头；后 6 题含近期已修复回归题及偶发波动题
+# 格式：<QID>  # v4-7失败 | shot0 | 重试 | v4..v7轨迹 | 现状/原因 | 题目摘要
+
+D5-044  # fail=0 | shot0=0/4 | retries=7 | v4:ok@2 v5:ok@2 v6:ok@1 v7:ok@2 | 高重试(未曾全败) | 与交换机 Core-SW-01 相连的交换机上的告警数
+D2-024  # fail=1 | shot0=0/4 | retries=8 | v4:ok@2 v5:FAIL v6:ok@1 v7:ok@2 | 高重试(上界已修/FK分组仍纠结) | 近 7 天流入利用率最高 5 台网络设备的登记接口全量
+D2-032  # fail=1 | shot0=1/4 | retries=5 | v4:ok@0 v5:ok@1 v6:FAIL v7:ok@1 | 偶发exists非等值/行界 | 创建时间 2026-06-15 07:13:44 站点下 MAC…
+D4-023  # fail=0 | shot0=1/4 | retries=4 | v4:ok@2 v5:ok@0 v6:ok@1 v7:ok@1 | pivot高重试(v3后未全败) | 江州总部的接口发送速率变化趋势（设备维度）
+D3-006  # fail=3 | shot0=1/4 | retries=9 | v4:FAIL v5:FAIL v6:FAIL v7:ok@0 | v7已转ok@0(关注稳定性) | 和 D3-空厂商存储-01 厂商相同的设备列表
+D2-035  # fail=2 | shot0=1/4 | retries=7 | v4:ok@1 v5:FAIL v6:FAIL v7:ok@0 | v7已转ok@0(关注稳定性) | 告警最多客户下告警最多站点的……（多层链式）
+D1-024  # fail=2 | shot0=1/4 | retries=5 | v4:ok@1 v5:EXEC! v6:FAIL v7:ok@0 | v7已转ok@0(pivot额外列已修) | CPU > 98% 且超 5 次的网络设备近一天 CPU 趋势
+D6-021  # fail=1 | shot0=3/4 | retries=2 | v4:ok@0 v5:ok@0 v6:ok@0 v7:EXEC! | 505d8b5已修(compose_from->connect->top_per) | 昨天单次连接终端数最高 3 个 AP 射频下的 SSID
+D3-025  # fail=1 | shot0=3/4 | retries=3 | v4:ok@0 v5:ok@0 v6:ok@0 v7:FAIL | 偶发波动(into_one/漏narrow) | 和 10.136.252.182 同类型且版本低于 V3.2 的设备
+D2-007  # fail=0 | shot0=2/4 | retries=4 | v4:ok@2 v5:ok@0 v6:ok@0 v7:ok@2 | 偶发高重试(含v7 internal: fallback) | 江州总部站点下接入在线设备的终端列表
