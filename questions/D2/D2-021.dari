@@ -2,7 +2,7 @@ data active = query! {
     from(ic::CURRENT_ALARM as a)
     |> filter(a.cleared == ic::AlarmCleared::Uncleared)
     |> connect(deny_none(a->main_network_device) as d)
-    |> filter(in_subnet(d.ip_address_ipv4, "10.0.0.0/8"))
+    |> filter(in_subnet(d.ip_address, "10.0.0.0/8"))
     |> project({level: a.severity})
 };
 
