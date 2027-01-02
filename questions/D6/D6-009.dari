@@ -4,7 +4,7 @@ data ts_format = { time_zone: ctx.tz, date_style: DateStyle::DateTime };
 data switches = query! {
     from(ic::ALL_DEVICES as d)
     |> narrow(ic::IsManaged)
-    |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
+    |> filter(d.resource_class == ic::ResourceClass::Switch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::FcSwitch)
     |> project({id: d.device_id, name: d.name, ip: d.ip_address})
 };
 

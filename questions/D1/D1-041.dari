@@ -4,7 +4,7 @@ data switches = query! {
     |> unwrap_or(False))
     |> connect(deny_none(a->main_device) as d)
     |> filter(d.unified_status == ic::DeviceStatus::Alarm)
-    |> filter(d.resource_class == ic::ResourceClass::NetworkSwitch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::StorageFcSwitch)
+    |> filter(d.resource_class == ic::ResourceClass::Switch || d.resource_class == ic::ResourceClass::StorageEthernetSwitch || d.resource_class == ic::ResourceClass::FcSwitch)
     |> project({device: d.name, alarm: a.alarm_name, severity: a.severity, ts: a.occurred_at, id: a.alarm_sequence_number})
     |> order_by(desc($.ts), asc($.id))
     |> fit_to_view()
